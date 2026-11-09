@@ -42,6 +42,9 @@ const (
 	// media session on Windows (#960); Data is DefaultPlayer when it is the
 	// player the build records by default.
 	CodeNoMediaSession = -32008
+	// CodePlayURL is a link the player did not play: the session it
+	// started for it has ended.
+	CodePlayURL = -32009
 )
 
 // DefaultPlayer marks a missing media session (#960) of the player the build

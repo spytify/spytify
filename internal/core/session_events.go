@@ -28,6 +28,7 @@ func (s *Session) onMeta(ctx context.Context, ev meta.Event) {
 		s.formatChange(s.defaultFormat())
 	}
 	at := s.ring.End()
+	watched := s.gotStatus
 	switch ev.Kind {
 	case meta.TrackChanged:
 		s.claimCover(ctx, ev.Track.ArtURL)
@@ -71,6 +72,10 @@ func (s *Session) onMeta(ctx context.Context, ev meta.Event) {
 		s.deps.log.Infof("the player's media session is there, or the player quit")
 		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoMediaSession})
 	}
+	if moved := ev.Kind == meta.TrackChanged || ev.Kind == meta.StatusChanged || ev.Kind == meta.Seeked; watched && moved && s.status == meta.Playing {
+		s.plays.Add(1)
+	}
+	s.watching.Store(s.gotStatus)
 	s.progress()
 }
 
