@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/spytify/spytify/internal/pcm"
@@ -37,6 +38,32 @@ type FFmpeg struct {
 
 // ErrMissing means ffmpeg could not be run; session.start is refused.
 var ErrMissing = errors.New("ffmpeg not found; install it or set SPYTIFY_FFMPEG")
+
+// ErrBlocked means Windows' application control, Smart App Control or a
+// policy set by whoever manages the computer, refused to run ffmpeg: the
+// file is there. Find's error is then ErrMissing as well.
+var ErrBlocked = errors.New("ffmpeg blocked by Windows' application control")
+
+// errPolicyBlocked is Windows' ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION,
+// what starting a program that application control refuses returns (#935).
+// The number, not x/sys/windows' name, so that the check builds everywhere.
+const errPolicyBlocked = syscall.Errno(4551)
+
+// alsoMissing is an error that is ErrMissing too, with its own words.
+type alsoMissing struct{ error }
+
+func (e alsoMissing) Unwrap() error { return e.error }
+
+func (alsoMissing) Is(target error) bool { return target == ErrMissing }
+
+// probeFailed is Find's error when running path -version failed: ErrMissing,
+// and ErrBlocked when application control refused to start it.
+func probeFailed(path string, err error) error {
+	if errors.Is(err, errPolicyBlocked) {
+		return alsoMissing{fmt.Errorf("%w: %s -version: %w", ErrBlocked, path, err)}
+	}
+	return fmt.Errorf("%w: %s -version: %v", ErrMissing, path, err)
+}
 
 // besideProgram is the copy the macOS app and the Windows zip ship, in
 // the folder of spytifyd and the app.
@@ -92,7 +119,7 @@ func Find(name string) (*FFmpeg, error) {
 	probe := proc.Command(path, "-hide_banner", "-version")
 	out, err := probe.Output()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s -version: %v", ErrMissing, path, err)
+		return nil, probeFailed(path, err)
 	}
 	version := strings.SplitN(string(out), "\n", 2)[0]
 	return &FFmpeg{Path: path, Version: strings.TrimSpace(version)}, nil
@@ -331,8 +358,8 @@ func (f *FFmpeg) Encode(ctx context.Context, j Job) (*Shortfall, error) {
 		}
 	}
 	args = append(args, "-f", p.Muxer, j.Out)
-	if out, err := f.run(ctx, args); err != nil {
-		return nil, fmt.Errorf("ffmpeg: %w: %s", err, tail(out))
+	if _, err := f.run(ctx, "ffmpeg", args); err != nil {
+		return nil, err
 	}
 	return short, nil
 }
@@ -362,9 +389,9 @@ func coverFile(dir string, data []byte, mime string) (string, error) {
 
 func (f *FFmpeg) measure(ctx context.Context, j Job, filters []string) (*loudness, error) {
 	af := append(append([]string{}, filters...), "loudnorm=I="+num(j.TargetLUFS)+":TP="+num(TruePeak)+":LRA=11:print_format=json")
-	out, err := f.run(ctx, []string{"-nostdin", "-hide_banner", "-i", j.In, "-af", strings.Join(af, ","), "-f", "null", "-"})
+	out, err := f.run(ctx, "encode: loudness pass", []string{"-nostdin", "-hide_banner", "-i", j.In, "-af", strings.Join(af, ","), "-f", "null", "-"})
 	if err != nil {
-		return nil, fmt.Errorf("encode: loudness pass: %w: %s", err, tail(out))
+		return nil, err
 	}
 	start := strings.LastIndex(out, "{")
 	end := strings.LastIndex(out, "}")
@@ -444,9 +471,9 @@ func (p *progress) idle() time.Duration {
 	return time.Since(p.last)
 }
 
-// run runs ffmpeg and returns its error output. It is stopped once it
-// made no progress for stallAfter.
-func (f *FFmpeg) run(ctx context.Context, args []string) (string, error) {
+// run runs ffmpeg and returns its error output, and a *RunError named what
+// when it fails. It is stopped once it made no progress for stallAfter.
+func (f *FFmpeg) run(ctx context.Context, what string, args []string) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := stallAfter
@@ -456,7 +483,7 @@ func (f *FFmpeg) run(ctx context.Context, args []string) (string, error) {
 	cmd.Stdout, cmd.Stderr = p, &stderr
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return "", runError(what, err, "")
 	}
 	done := make(chan struct{})
 	var stuck atomic.Bool
@@ -478,13 +505,54 @@ func (f *FFmpeg) run(ctx context.Context, args []string) (string, error) {
 	}()
 	err := cmd.Wait()
 	close(done)
+	out := stderr.String()
 	if stuck.Load() {
-		return stderr.String(), fmt.Errorf("%w for %v, stopped", ErrStalled, stall)
+		return out, runError(what, fmt.Errorf("%w for %v, stopped", ErrStalled, stall), out)
 	}
-	return stderr.String(), err
+	if err != nil {
+		return out, runError(what, err, out)
+	}
+	return out, nil
+}
+
+// RunError is an ffmpeg run that failed. Its text keeps the end of what
+// ffmpeg wrote; Head keeps the start, where ffmpeg names the first thing
+// that went wrong, which a long output pushes out of the text (#936).
+type RunError struct {
+	msg string
+	err error
+	// Head is ffmpeg's first lines, paths and all, as the text holds them.
+	Head string
+}
+
+func (e *RunError) Error() string { return e.msg }
+
+func (e *RunError) Unwrap() error { return e.err }
+
+func runError(what string, err error, stderr string) *RunError {
+	return &RunError{msg: fmt.Sprintf("%s: %v: %s", what, err, tail(stderr)), err: err, Head: head(stderr)}
 }
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// Heads keep at most headLines lines and headBytes bytes.
+const (
+	headLines = 5
+	headBytes = 600
+)
+
+// head is the first lines of s, as tail is its end.
+func head(s string) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	lines := strings.SplitN(s, "\n", headLines+1)
+	if len(lines) > headLines {
+		s = strings.Join(lines[:headLines], "\n") + "\n..."
+	}
+	if len(s) > headBytes {
+		s = strings.ToValidUTF8(s[:headBytes], "") + "..."
+	}
+	return s
+}
 
 func tail(s string) string {
 	s = strings.TrimSpace(s)

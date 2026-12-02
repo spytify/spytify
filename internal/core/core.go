@@ -133,7 +133,9 @@ func (c *Core) emit(method string, payload any) {
 		return
 	}
 	c.emitMu.Lock()
-	if method != proto.EventLevel {
+	// Log lines stay out of the backlog: a late client reads them from
+	// log.tail, and here they would push track events out.
+	if method != proto.EventLevel && method != proto.EventLog {
 		c.recent = append(c.recent, proto.Event{Method: method, Params: raw})
 		if len(c.recent) > recentEvents {
 			c.recent = c.recent[len(c.recent)-recentEvents:]
@@ -365,7 +367,11 @@ func (c *Core) Info() proto.CoreInfoResult {
 		add(proto.CheckPlayerRunning, "player running", false, "not running")
 	}
 	if c.ffErr != nil {
-		add(proto.CheckFFmpeg, "ffmpeg found", false, c.ffErr.Error())
+		var args []string
+		if errors.Is(c.ffErr, encode.ErrBlocked) {
+			args = []string{"blocked"}
+		}
+		add(proto.CheckFFmpeg, "ffmpeg found", false, c.ffErr.Error(), args...)
 	} else {
 		add(proto.CheckFFmpeg, "ffmpeg found", true, c.ffmpeg.Version)
 		if preset, ok := encode.PresetFor(v.String(settings.EncodeFormat)); ok && preset.Encoder != "" && preset.Encoder != "flac" {

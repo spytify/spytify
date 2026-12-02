@@ -131,7 +131,8 @@ const (
 	CheckTarget CheckID = "target"
 	// CheckPlayerRunning is the player running: its pid when it runs.
 	CheckPlayerRunning CheckID = "player_running"
-	// CheckFFmpeg is ffmpeg found; Detail: its version, or why not.
+	// CheckFFmpeg is ffmpeg found; Detail: its version, or why not. Args:
+	// "blocked" when Windows' application control refused to run it.
 	CheckFFmpeg CheckID = "ffmpeg"
 	// CheckEncoder is ffmpeg having encode.format's encoder: the encoder,
 	// then the format.
@@ -149,7 +150,7 @@ const (
 	// CheckWindows is Windows 10 2004 or later: the build.
 	CheckWindows CheckID = "windows"
 	// CheckHelper is Windows' capture helper found: its path; Detail: why
-	// not.
+	// not. Args: "missing" when it is neither next to spytifyd nor on PATH.
 	CheckHelper CheckID = "capture_helper"
 	// CheckTapHelper is macOS' capture helper found: its path; Detail: why
 	// not.
