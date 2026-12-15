@@ -1,0 +1,38 @@
+# cases/same-song-twice-told-late
+# option EndOnStop
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player Playing pos=-1 (ring at -)
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at 0)
+       0ms  > audio silence, 22050(500ms)
+     500ms  > audio music 1 at 0ms, 132300(3000ms)
+     510ms  log debug: cut for "A" at 500 ms (kind 0, noticed at 0 ms, window 0..0 ms)
+     510ms  started t-001 "A" artist="Artist" album="Album" length=3000ms cut=first/first_sound offset=500ms source=44100/2
+     510ms  state recording
+     510ms  take t-001 "A" start=22061(500.25ms) length=132300(3000ms)
+    3500ms  > audio silence, 4410(100ms)
+    3600ms  > audio music 1 at 0ms, 66150(1500ms)
+    5100ms  > player TrackChanged "A" id=/x/a length=3000ms pos=1500 restart (ring at 224910)
+    5100ms  log debug: "A" started over: the player is at 1500 ms
+    5100ms  log debug: cut for "A" at 3500 ms (kind 1, noticed at 5100 ms, window 3200..3801 ms)
+    5100ms  started t-002 "A" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-1600ms source=44100/2
+    5100ms  skipped t-002 duplicate of=t-001
+    5100ms  take t-002 "A" start=154350(3500ms) length=132300(3000ms) no-file reason=duplicate
+    5100ms  > audio music 1 at 1500ms, 66150(1500ms)
+    6600ms  > audio silence, 4410(100ms)
+    6700ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 295470)
+    6700ms  > audio music 2 at 0ms, 132300(3000ms)
+    6920ms  log debug: cut for "B" at 6600 ms (kind 1, noticed at 6700 ms, window 6200..6901 ms)
+    6920ms  started t-003 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-100ms source=44100/2
+    6920ms  take t-003 "B" start=291060(6600ms) length=132300(3000ms)
+    9700ms  > audio silence, 66150(1500ms)
+   11200ms  > player Stopped pos=-1 (ring at 493920)
+   11200ms  state waiting
+   11200ms  state stopping
+   11200ms  state idle
+   11200ms  take none
+--- jobs
+job t-001 "A" played=132289(2999.75ms) length=132300(3000ms) wav=132289 crc=d270d060
+job t-003 "B" played=137192(3110.93ms) length=132300(3000ms) wav=137192 crc=a6d88e1e
+--- end: idle, 1 skipped, 0 ads, 0 overruns

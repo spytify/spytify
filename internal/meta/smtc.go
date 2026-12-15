@@ -200,6 +200,7 @@ func (p *smtcPoller) poll(api smtcAPI, names []string, now time.Time) playerPoll
 	}
 	out.Running = true
 	out.State = s.Status
+	out.readPos, out.readAt = s.Position, s.Updated
 	pos := s.Position
 	if s.Status == "playing" && !s.Updated.IsZero() {
 		pos += now.Sub(s.Updated)
