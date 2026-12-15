@@ -191,7 +191,15 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 				s.adopt(c, info)
 				return
 			}
-			if c.length == 0 && info.LengthMs > 0 && !s.warnedLen {
+			switch {
+			case info.LengthMs <= 0:
+			case c.length > 0 && info.LengthMs != c.info.LengthMs:
+				// The length the item was named with may be the previous
+				// item's: Windows' media session updates its timeline apart
+				// from the title, often a poll later. The item's own length
+				// replaces it, or a whole take reads as cut short.
+				c.length = c.format.FramesFromMs(info.LengthMs)
+			case c.length == 0 && !s.warnedLen:
 				c.length = c.format.FramesFromMs(info.LengthMs)
 			}
 			c.info = info
