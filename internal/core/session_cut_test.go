@@ -353,6 +353,25 @@ func TestPinnedCutCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// The same song twice in a row: its title never changes, and the
+		// player's position, back at 0, tells the second play 1.5 s into
+		// it. Both plays are whole takes, cut at A's end.
+		"same-song-twice-told-late": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(info("/x/a", "A", 3000), 0)
+			r.quiet(500)
+			r.sound(1, 3000)
+			r.quiet(100)
+			r.rewind(1)
+			r.sound(1, 1500)
+			r.send(meta.Event{Kind: meta.TrackChanged, Track: info("/x/a", "A", 3000), PositionMs: 1500, Restart: true})
+			r.sound(1, 1500)
+			r.quiet(100)
+			r.track(b, 0)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// The player stops 1 s after A's declared end, which carries the
 		// start of whatever came next: A ends at its declared length.
 		"stopped-late-with-audio-after-the-end": func(r *rig) {
