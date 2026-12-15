@@ -341,6 +341,25 @@ func TestPinnedCutCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// B is named with A's length, as Windows' media session gives the
+		// title before the timeline; B's own length follows once B's take
+		// has started. B is
+		// whole at its own length, not cut short of A's.
+		"stale-length-from-the-previous-track": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(info("/x/a", "A", 8000), 0)
+			r.quiet(500)
+			r.sound(1, 8000)
+			r.track(info("/x/b", "B", 8000), 0)
+			r.sound(2, 1500)
+			r.track(b, -1)
+			r.sound(2, 1500)
+			r.quiet(500)
+			r.track(info("/x/c", "C", 3000), 0)
+			r.sound(3, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// A chunk larger than the ring.
 		"chunk-larger-than-the-ring": func(r *rig) {
 			r.status(meta.Playing)
