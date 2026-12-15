@@ -181,6 +181,11 @@ type playerPoll struct {
 	skip bool
 	// app is the media session's app id, for a skipped read.
 	app string
+	// readPos is the position the player last reported, as of readAt, for
+	// a player that dates its reports (Windows' media session). A zero
+	// readAt leaves seeks and restarts to the wall clock.
+	readPos time.Duration
+	readAt  time.Time
 }
 
 // explain turns a scripting error into what the user can do about it.
@@ -263,6 +268,12 @@ type pollTracker struct {
 	volumeKnown bool
 	// ask is the backend's restart asked by Spytify, nil for none.
 	ask *restartAsk
+	// readPos and readAt are the last dated report of the position, for a
+	// player that dates them; readStale marks one that came with an
+	// earlier item and is no measure of this one.
+	readPos   time.Duration
+	readAt    time.Time
+	readStale bool
 }
 
 // expected is where the player should be at p from the last poll: as far
@@ -301,7 +312,45 @@ const (
 	// between two polls before it counts as a seek.
 	seekSlackMs = 2000
 	restartToMs = 1500
+	// A dated report this close to an item's end, then one under
+	// repeatToMs of the same item, is the item played again: a repeat, or
+	// the same song twice in a row, whose title never changes.
+	endReportMs = 8000
+	repeatToMs  = 3000
 )
+
+// datedReport compares a player's new dated report of the position with
+// its last one, rather than with the wall clock: Windows' media session
+// reports the position every few seconds, and its playing or paused status
+// up to ten seconds late, so a position worked out from that status
+// drifts. Between two reports a playing item moves on as far as the time
+// between them and a paused one stays put; only a move that is neither is
+// a seek.
+func (k *pollTracker) datedReport(p playerPoll, info TrackInfo, pos int64) []Event {
+	if info.Empty() || p.readAt.Equal(k.readAt) {
+		return nil
+	}
+	wasPos, wasAt, stale := k.readPos.Milliseconds(), k.readAt, k.readStale
+	k.readPos, k.readAt, k.readStale = p.readPos, p.readAt, false
+	if stale || wasAt.IsZero() {
+		return nil
+	}
+	now := p.readPos.Milliseconds()
+	elapsed := p.readAt.Sub(wasAt).Milliseconds()
+	switch {
+	case info.LengthMs > 0 && wasPos >= info.LengthMs-endReportMs && wasPos+elapsed >= info.LengthMs-endResetMs && now < repeatToMs:
+		// The item ended and began again with no other named: it plays
+		// a second time.
+		return []Event{{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true}}
+	case now < restartToMs && wasPos-now > restartFromMs:
+		return []Event{{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true}}
+	}
+	moved := now - wasPos
+	if d := moved - elapsed; (d > seekSlackMs || d < -seekSlackMs) && (moved > seekSlackMs || moved < -seekSlackMs) {
+		return []Event{{Kind: Seeked, Track: info, PositionMs: pos}}
+	}
+	return nil
+}
 
 func (k *pollTracker) next(p playerPoll) []Event {
 	pos := int64(-1)
@@ -315,6 +364,7 @@ func (k *pollTracker) next(p playerPoll) []Event {
 			return []Event{{Kind: TrackChanged, PositionMs: -1}, {Kind: StatusChanged, Status: Stopped, PositionMs: -1}}
 		}
 		k.last, k.status, k.lastPos = p.info(k.unit), p.status(), pos
+		k.readPos, k.readAt = p.readPos, p.readAt
 		return append([]Event{{Kind: TrackChanged, Track: k.last, PositionMs: pos}, {Kind: StatusChanged, Status: k.status, PositionMs: pos}}, k.volumeChange(p)...)
 	}
 	if !p.Running {
@@ -330,11 +380,25 @@ func (k *pollTracker) next(p playerPoll) []Event {
 		out = append(out, Event{Kind: PlayerAppeared, PositionMs: -1})
 	}
 	info := p.info(k.unit)
+	dated := !p.readAt.IsZero()
 	if !equalInfo(info, k.last) {
+		if dated && !sameItem(info, k.last) {
+			// Windows' media session names the next item seconds before
+			// it reports that item's position: the report it comes with
+			// is still the last item's.
+			k.readPos, k.readAt, k.readStale = p.readPos, p.readAt, true
+		}
 		k.last = info
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos})
+		if dated {
+			out = append(out, k.datedReport(p, info, pos)...)
+		}
 	} else if !info.Empty() && k.status == Playing && k.ask.made(p.at, pos, k.expected(p)) {
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+		// The report that made the restart is not judged again.
+		k.readPos, k.readAt, k.readStale = p.readPos, p.readAt, false
+	} else if dated {
+		out = append(out, k.datedReport(p, info, pos)...)
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && info.LengthMs > 0 && k.lastPos >= info.LengthMs-endResetMs {
 		// The item ended; the next one's metadata follows.
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && k.lastPos-pos > restartFromMs {
