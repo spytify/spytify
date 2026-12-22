@@ -211,7 +211,7 @@ func TestReportsLeaveTheOutputFolderOut(t *testing.T) {
 	a.render()
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorTempFile, Msg: "open " + filepath.Join(dir, ".spytify", "a.wav") + ": not found"}))
-	ev := srv.Wait(t, "event", 1)[0].JSON()
+	ev := reported(t, a, srv).JSON()
 	contexts, _ := ev["contexts"].(map[string]any)
 	problem, _ := contexts["problem"].(map[string]any)
 	if want := "open " + filepath.Join("<output>", ".spytify", "a.wav") + ": not found"; problem["detail"] != want {
@@ -229,7 +229,7 @@ func TestALowQualityDeviceLeavesNoReport(t *testing.T) {
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: "The player plays to a device at 16 kHz mono"}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled, Msg: "No audio from the player for 10 s"}))
-	srv.Wait(t, "event", 1)
+	reported(t, a, srv)
 	quiet(a, srv)
 	for _, item := range srv.Items("event") {
 		if ev := item.JSON(); ev["message"] != "blocked: capture_stalled" {
@@ -247,7 +247,7 @@ func TestANoTimelineIsReportedWithItsFacts(t *testing.T) {
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoTimeline, Msg: "the player's media session had no timeline for 2 reads",
 		Facts: map[string]string{"smtc.reads": "2", "smtc.since_wake_s": "90"}}))
-	ev := srv.Wait(t, "event", 1)[0].JSON()
+	ev := reported(t, a, srv).JSON()
 	contexts, _ := ev["contexts"].(map[string]any)
 	problem, _ := contexts["problem"].(map[string]any)
 	if ev["message"] != "blocked: no_timeline" || problem["smtc.reads"] != "2" || problem["smtc.since_wake_s"] != "90" {
