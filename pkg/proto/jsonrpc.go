@@ -38,6 +38,9 @@ const (
 	CodeUnsupported      = -32005
 	CodeNotAvailable     = -32006
 	CodeOutputDir        = -32007
+	// CodeNoMediaSession is a player command to a player that runs with no
+	// media session on Windows (#960).
+	CodeNoMediaSession = -32008
 )
 
 // Error is a JSON-RPC error object.

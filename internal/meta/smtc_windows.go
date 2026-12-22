@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -170,17 +169,44 @@ func (w *winSMTC) find(names []string) (*control.GlobalSystemMediaTransportContr
 			return nil, err
 		}
 		s := (*control.GlobalSystemMediaTransportControlsSession)(p)
-		if id, err := s.GetSourceAppUserModelId(); err == nil {
-			id = strings.ToLower(id)
-			for _, name := range names {
-				if name != "" && strings.Contains(id, name) {
-					return s, nil
-				}
-			}
+		if id, err := s.GetSourceAppUserModelId(); err == nil && sessionOf(id, names) {
+			return s, nil
 		}
 		s.Release()
 	}
 	return nil, nil
+}
+
+func (w *winSMTC) apps() ([]string, error) {
+	var out []string
+	err := w.do(func() error {
+		m, err := w.sessionManager()
+		if err != nil {
+			return err
+		}
+		list, err := m.GetSessions()
+		if err != nil {
+			return err
+		}
+		defer list.Release()
+		n, err := list.GetSize()
+		if err != nil {
+			return err
+		}
+		for i := range n {
+			p, err := list.GetAt(i)
+			if err != nil {
+				return err
+			}
+			s := (*control.GlobalSystemMediaTransportControlsSession)(p)
+			if id, err := s.GetSourceAppUserModelId(); err == nil {
+				out = append(out, id)
+			}
+			s.Release()
+		}
+		return nil
+	})
+	return out, err
 }
 
 func (w *winSMTC) session(names []string) (*smtcSession, error) {

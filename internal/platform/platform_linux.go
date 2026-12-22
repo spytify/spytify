@@ -29,7 +29,7 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 }
 
 // Probe checks what the Linux backends need.
-func (b Backends) Probe() []proto.Check {
+func (b Backends) Probe(target.Target) []proto.Check {
 	var checks []proto.Check
 	tools := func(names ...string) bool {
 		for _, n := range names {

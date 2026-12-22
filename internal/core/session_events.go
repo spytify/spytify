@@ -58,6 +58,13 @@ func (s *Session) onMeta(ctx context.Context, ev meta.Event) {
 		s.onVolume(ev.Volume)
 	case meta.NoTimeline:
 		s.onNoTimeline(ev.Facts)
+	case meta.NoMediaSession:
+		msg := "the player runs but publishes no Windows media session, so nothing tells what it plays"
+		s.deps.log.Errorf("%s; sessions: %s", msg, ev.Facts["smtc.sessions"])
+		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoMediaSession, Msg: msg, Facts: ev.Facts})
+	case meta.MediaSessionFound:
+		s.deps.log.Infof("the player's media session is there, or the player quit")
+		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoMediaSession})
 	}
 	s.progress()
 }

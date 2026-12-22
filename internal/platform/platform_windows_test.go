@@ -1,9 +1,11 @@
 package platform
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
+	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -12,7 +14,7 @@ import (
 // in Detail for the CLI.
 func TestAMissingCaptureHelperIsMarkedMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	for _, c := range (Backends{}).Probe() {
+	for _, c := range (Backends{}).Probe(target.Target{}) {
 		if c.ID != proto.CheckHelper {
 			continue
 		}
@@ -22,4 +24,37 @@ func TestAMissingCaptureHelperIsMarkedMissing(t *testing.T) {
 		return
 	}
 	t.Fatal("no capture helper check")
+}
+
+// The media sessions check fails for a running player with no session of
+// its own, which then tells Windows nothing of what it plays, and names the
+// sessions there are (#960). A player not running is not looked for.
+func TestMediaSessionsCheckLooksForThePlayersSession(t *testing.T) {
+	apps := []string{"Browser.App"}
+	asked := false
+	none := func() (bool, []string, error) { asked = true; return false, apps, nil }
+	found := func() (bool, []string, error) { return true, append(apps, "Player.App"), nil }
+	failed := func() (bool, []string, error) { return false, nil, errors.New("no answer in 10s") }
+	for _, c := range []struct {
+		name      string
+		answers   error
+		running   bool
+		sessionOf func() (bool, []string, error)
+		ok        bool
+		args      []string
+	}{
+		{"no session", nil, true, none, false, []string{"no_session", "Browser.App"}},
+		{"session", nil, true, found, true, nil},
+		{"read failed", nil, true, failed, false, nil},
+		{"API silent", errors.New("Class not registered"), true, none, false, nil},
+	} {
+		c2 := mediaSessionsCheck(c.answers, c.running, c.sessionOf)
+		if c2.ID != proto.CheckMediaSessions || c2.OK != c.ok || !slices.Equal(c2.Args, c.args) || c2.Detail == "" {
+			t.Errorf("%s: %+v", c.name, c2)
+		}
+	}
+	asked = false
+	if c := mediaSessionsCheck(nil, false, none); !c.OK || asked {
+		t.Errorf("player not running: %+v, sessions read: %v", c, asked)
+	}
 }

@@ -7,6 +7,7 @@ package meta
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/spytify/spytify/internal/target"
@@ -90,6 +91,13 @@ const (
 	// NoTimeline says the player's media session answered with no
 	// timeline, in Facts: Windows only, once per watch (#933).
 	NoTimeline
+	// NoMediaSession says the player runs but publishes no media session,
+	// so nothing tells what it plays; Facts name the sessions there are.
+	// Windows only, once until MediaSessionFound (#960).
+	NoMediaSession
+	// MediaSessionFound says a NoMediaSession is over: the player's media
+	// session is there, or the player quit.
+	MediaSessionFound
 )
 
 // Event is one change reported by a backend. The core stamps it with the
@@ -122,4 +130,7 @@ type NowPlaying interface {
 var (
 	ErrUnsupported = errors.New("not supported by this backend")
 	ErrNoPlayer    = errors.New("player interface not found")
+	// ErrNoMediaSession is a player that runs with no media session on
+	// Windows; it is an ErrNoPlayer too.
+	ErrNoMediaSession = fmt.Errorf("%w: the player runs but publishes no Windows media session", ErrNoPlayer)
 )

@@ -158,7 +158,8 @@ const (
 	// CheckAppleScript is osascript found; Detail: why not.
 	CheckAppleScript CheckID = "applescript"
 	// CheckMediaSessions is Windows' media session API answering, which
-	// tells what plays; Detail: why not.
+	// tells what plays; Detail: why not. Args: "no_session" when the player
+	// runs with no media session of its own, then the sessions there are.
 	CheckMediaSessions CheckID = "media_sessions"
 	// CheckCapture is a Linux capture found: pipewire or pulseaudio.
 	CheckCapture CheckID = "capture"
@@ -434,6 +435,11 @@ const (
 	// timeline, on Windows, in Facts: for the bug tracker only, the window
 	// shows nothing of it (#933).
 	ErrorNoTimeline ErrorCode = "no_timeline"
+	// ErrorNoMediaSession is the player running with no media session on
+	// Windows: it tells nothing of what it plays, so no track is recorded;
+	// Facts name the sessions there are. Sent again with no Msg, it
+	// withdraws the warning (#960).
+	ErrorNoMediaSession ErrorCode = "no_media_session"
 )
 
 // ErrorEvent is a failure or a warning, by its code. Msg is what the

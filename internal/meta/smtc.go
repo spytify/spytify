@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,8 @@ type smtcAPI interface {
 	control(names []string, cmd proto.PlayerCmd) error
 	// answers says whether the API gives its session manager.
 	answers() error
+	// apps gives the app id of every session there is.
+	apps() ([]string, error)
 }
 
 // SMTCAnswers says whether Windows' media session API answers: without
@@ -56,6 +59,36 @@ func SMTCAnswers() error {
 		return err
 	}
 	return api.answers()
+}
+
+// SMTCSessionOf says whether the player t names has a media session, with
+// the app ids of the sessions there are. A player can run without one: it
+// then tells Windows nothing of what it plays (#960).
+func SMTCSessionOf(t target.Target) (bool, []string, error) {
+	api, err := openSMTC()
+	if err != nil {
+		return false, nil, err
+	}
+	apps, err := api.apps()
+	if err != nil {
+		return false, nil, err
+	}
+	var m SMTC
+	m.Target(t)
+	names := m.current()
+	return slices.ContainsFunc(apps, func(id string) bool { return sessionOf(id, names) }), apps, nil
+}
+
+// sessionOf says whether the session of app id is the player's: its app
+// id, which holds the executable or package name, contains one of names.
+func sessionOf(id string, names []string) bool {
+	id = strings.ToLower(id)
+	for _, name := range names {
+		if name != "" && strings.Contains(id, name) {
+			return true
+		}
+	}
+	return false
 }
 
 var errRefused = errors.New("the player refused")
@@ -84,6 +117,10 @@ type SMTC struct {
 		SetVolume(v float64) error
 		Volumes() <-chan float64
 	}
+	// Running says whether the player's process runs: one with no media
+	// session then tells Windows nothing of what it plays. Nil, a missing
+	// session is never said.
+	Running func() bool
 
 	mu    sync.Mutex
 	names []string
@@ -137,6 +174,7 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 		defer tick.Stop()
 		lastErr := ""
 		var gap noTimeline
+		var missing noSession
 		for {
 			now := time.Now()
 			poll := p.poll(api, names, now)
@@ -154,6 +192,9 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 				evs = tracker.next(poll)
 			}
 			if e, ok := gap.next(poll, now); ok {
+				evs = append(evs, e)
+			}
+			if e, ok := missing.next(poll, now, m.Running, api.apps); ok {
 				evs = append(evs, e)
 			}
 			for _, e := range evs {
@@ -318,6 +359,8 @@ func (m *SMTC) Control(cmd proto.PlayerCmd) error {
 		m.ask.disarm()
 	}
 	switch {
+	case errors.Is(err, ErrNoPlayer) && m.Running != nil && m.Running():
+		return ErrNoMediaSession
 	case errors.Is(err, errRefused):
 		return fmt.Errorf("the player refused %q", cmd)
 	case err != nil:
@@ -381,4 +424,57 @@ func (g *noTimeline) next(p playerPoll, now time.Time) (Event, bool) {
 		"smtc.app":    g.app,
 	}}
 	return e, true
+}
+
+// noSessionFor is how long the player goes without a media session before
+// it is said; tests shorten it.
+var noSessionFor = 5 * time.Second
+
+// noSession says a player that runs with no media session for noSessionFor:
+// it tells Windows nothing of what it plays, so no track is ever seen
+// (#960). It says too when that is over: the session came, or the player
+// quit. Whether the player runs is asked once per noSessionFor at most, as
+// finding its process lists them all.
+type noSession struct {
+	since    time.Time
+	reported bool
+}
+
+func (n *noSession) next(p playerPoll, now time.Time, running func() bool, apps func() ([]string, error)) (Event, bool) {
+	if p.Running || p.skip {
+		n.since = time.Time{}
+		return n.over()
+	}
+	if running == nil || p.Error != "" {
+		return Event{}, false
+	}
+	if n.since.IsZero() {
+		n.since = now
+	}
+	if now.Sub(n.since) < noSessionFor {
+		return Event{}, false
+	}
+	n.since = now
+	if !running() {
+		return n.over()
+	}
+	if n.reported {
+		return Event{}, false
+	}
+	n.reported = true
+	sessions := "none"
+	if list, err := apps(); err != nil {
+		sessions = "unknown: " + err.Error()
+	} else if len(list) > 0 {
+		sessions = strings.Join(list, ", ")
+	}
+	return Event{Kind: NoMediaSession, PositionMs: -1, Facts: map[string]string{"smtc.sessions": sessions}}, true
+}
+
+func (n *noSession) over() (Event, bool) {
+	if !n.reported {
+		return Event{}, false
+	}
+	n.reported = false
+	return Event{Kind: MediaSessionFound, PositionMs: -1}, true
 }

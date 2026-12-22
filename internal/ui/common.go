@@ -22,6 +22,9 @@ func showError(w fyne.Window, err error) dialog.Dialog {
 	var perr *proto.Error
 	if errors.As(err, &perr) {
 		err = errors.New(perr.Message)
+		if perr.Code == proto.CodeNoMediaSession {
+			err = errors.New(lang.NoMediaSession)
+		}
 	}
 	return showText(w, lang.Error, capitalized(err.Error()), lang.OK, "", nil)
 }

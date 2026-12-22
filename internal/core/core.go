@@ -30,8 +30,9 @@ import (
 // Backends creates the capture and metadata backends for a session.
 type Backends interface {
 	New(t target.Target) (capture.Capture, meta.NowPlaying, error)
-	// Probe lists what the platform backends need, for core.info.
-	Probe() []proto.Check
+	// Probe lists what the platform backends need to record t, for
+	// core.info.
+	Probe(t target.Target) []proto.Check
 }
 
 // Options configure a Core.
@@ -378,7 +379,7 @@ func (c *Core) Info() proto.CoreInfoResult {
 			add(proto.CheckEncoder, "encoder "+preset.Encoder, c.ffmpeg.HasEncoder(preset.Encoder), "for encode.format="+preset.Format, preset.Encoder, preset.Format)
 		}
 	}
-	info.Checks = append(info.Checks, c.backends.Probe()...)
+	info.Checks = append(info.Checks, c.backends.Probe(t)...)
 	var silent map[string]string
 	if f := c.silent.Load(); f != nil {
 		silent = *f
@@ -676,6 +677,9 @@ func (c *Core) Control(cmd proto.PlayerCmd) error {
 	if err := send(cmd); err != nil {
 		if errors.Is(err, meta.ErrUnsupported) {
 			return proto.Errorf(proto.CodeUnsupported, "the player does not accept %q", cmd)
+		}
+		if errors.Is(err, meta.ErrNoMediaSession) {
+			return proto.Errorf(proto.CodeNoMediaSession, "%v", err)
 		}
 		return err
 	}

@@ -23,6 +23,7 @@ var warnings = map[proto.ErrorCode]warning{
 	proto.ErrorCaptureLowQuality: {lang.PhoneCall, perSystem(lang.PhoneCallMacOS, lang.PhoneCallWindows, lang.PhoneCallLinux)},
 	proto.ErrorDiskFull:          {found: lang.DiskFull},
 	proto.ErrorPlayerVolumeLow:   {found: lang.VolumeLow},
+	proto.ErrorNoMediaSession:    {found: lang.NoMediaSession},
 }
 
 func perSystem(macOS, windows, linux string) map[string]string {
