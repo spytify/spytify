@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -196,35 +195,6 @@ func (w *winSMTC) find(names []string) (*control.GlobalSystemMediaTransportContr
 		return nil, nil
 	}
 	return all[picked], nil
-}
-
-// unreadAppID stands for an app id that could not be read, which is not
-// the same as a session that has none.
-const unreadAppID = "?"
-
-// pickSession gives the index of the first app id that contains one of
-// names. Windows can leave the player's app id empty: with no match, the
-// only session with an empty id is taken for the player's while the player
-// is running. Two of them cannot be told apart, so neither is. -1 is none.
-func pickSession(ids, names []string, running func() bool) int {
-	blank, blanks := -1, 0
-	for i, id := range ids {
-		if id == "" {
-			blank = i
-			blanks++
-			continue
-		}
-		id = strings.ToLower(id)
-		for _, name := range names {
-			if name != "" && strings.Contains(id, name) {
-				return i
-			}
-		}
-	}
-	if blanks == 1 && running() {
-		return blank
-	}
-	return -1
 }
 
 func (w *winSMTC) session(names []string) (*smtcSession, error) {
