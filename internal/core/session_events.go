@@ -193,12 +193,22 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 			}
 			switch {
 			case info.LengthMs <= 0:
-			case c.length > 0 && info.LengthMs != c.info.LengthMs:
+			case c.length > 0 && c.info.LengthMs > 0 && info.LengthMs != c.info.LengthMs:
 				// The length the item was named with may be the previous
 				// item's: Windows' media session updates its timeline apart
 				// from the title, often a poll later. The item's own length
-				// replaces it, or a whole take reads as cut short.
-				c.length = c.format.FramesFromMs(info.LengthMs)
+				// replaces it, or a whole take reads as cut short. The take's
+				// end moves by the difference, which keeps what a seek or a
+				// stream made again took off it. A length that ends the item
+				// before what the take already played is not this item's: it
+				// is ignored, and the length the take had stays.
+				n := c.length + c.format.FramesFromMs(info.LengthMs) - c.format.FramesFromMs(c.info.LengthMs)
+				if played := at - c.start; n <= played {
+					s.deps.log.Debugf("%q: a length of %d ms ends before the %d ms played, kept %d ms", info.Title, info.LengthMs, c.format.MsFromFrames(played), c.info.LengthMs)
+					info.LengthMs = c.info.LengthMs
+				} else {
+					c.length = n
+				}
 			case c.length == 0 && !s.warnedLen:
 				c.length = c.format.FramesFromMs(info.LengthMs)
 			}

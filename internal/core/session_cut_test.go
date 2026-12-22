@@ -343,8 +343,7 @@ func TestPinnedCutCases(t *testing.T) {
 		},
 		// B is named with A's length, as Windows' media session gives the
 		// title before the timeline; B's own length follows once B's take
-		// has started. B is
-		// whole at its own length, not cut short of A's.
+		// has started. B is whole at its own length, not cut short of A's.
 		"stale-length-from-the-previous-track": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(info("/x/a", "A", 8000), 0)
@@ -357,6 +356,43 @@ func TestPinnedCutCases(t *testing.T) {
 			r.quiet(500)
 			r.track(info("/x/c", "C", 3000), 0)
 			r.sound(3, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// As above, with a jump 1 s ahead in B before its own length comes:
+		// the take's end moves by the difference between the two lengths,
+		// so what the jump took off stays off, and C, which follows B with
+		// no gap, is cut where B ends.
+		"stale-length-after-a-seek": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(info("/x/a", "A", 8000), 0)
+			r.quiet(500)
+			r.sound(1, 8000)
+			r.track(info("/x/b", "B", 8000), 0)
+			r.sound(2, 500)
+			r.send(meta.Event{Kind: meta.Seeked, Track: info("/x/b", "B", 8000), PositionMs: 1500})
+			r.played[2] = 1500
+			r.sound(2, 500)
+			r.track(b, -1)
+			r.sound(2, 1000)
+			r.track(info("/x/c", "C", 3000), 0)
+			r.sound(3, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// A refresh of A late in its take brings a length A has already
+		// played past, as a player that gave the next item's timeline
+		// before its title would. It is not A's: A keeps its length, and B
+		// is cut where A ends.
+		"length-shorter-than-the-take-played": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(info("/x/a", "A", 8000), 0)
+			r.quiet(500)
+			r.sound(1, 6000)
+			r.track(info("/x/a", "A", 3000), -1)
+			r.sound(1, 2000)
+			r.track(b, 0)
+			r.sound(2, 3000)
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
