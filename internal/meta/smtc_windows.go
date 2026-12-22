@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/saltosystems/winrt-go/windows/storage/streams"
 	"golang.org/x/sys/windows"
 
+	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -148,8 +148,8 @@ func (w *winSMTC) sessionManager() (*control.GlobalSystemMediaTransportControlsS
 	return w.manager, nil
 }
 
-// find gives the first session whose app id contains one of names, nil
-// when none does; the caller releases it.
+// find gives the player's session, as pickSession chooses it, nil when
+// there is none; the caller releases it.
 func (w *winSMTC) find(names []string) (*control.GlobalSystemMediaTransportControlsSession, error) {
 	m, err := w.sessionManager()
 	if err != nil {
@@ -164,23 +164,37 @@ func (w *winSMTC) find(names []string) (*control.GlobalSystemMediaTransportContr
 	if err != nil {
 		return nil, err
 	}
+	var all []*control.GlobalSystemMediaTransportControlsSession
+	var ids []string
+	picked := -1
+	defer func() {
+		for i, s := range all {
+			if i != picked {
+				s.Release()
+			}
+		}
+	}()
 	for i := range n {
 		p, err := list.GetAt(i)
 		if err != nil {
 			return nil, err
 		}
 		s := (*control.GlobalSystemMediaTransportControlsSession)(p)
-		if id, err := s.GetSourceAppUserModelId(); err == nil {
-			id = strings.ToLower(id)
-			for _, name := range names {
-				if name != "" && strings.Contains(id, name) {
-					return s, nil
-				}
-			}
+		all = append(all, s)
+		id, err := s.GetSourceAppUserModelId()
+		if err != nil {
+			id = unreadAppID
 		}
-		s.Release()
+		ids = append(ids, id)
 	}
-	return nil, nil
+	running := func() bool {
+		_, ok := target.FindProcess(target.Target{ProcessNames: names})
+		return ok
+	}
+	if picked = pickSession(ids, names, running); picked < 0 {
+		return nil, nil
+	}
+	return all[picked], nil
 }
 
 func (w *winSMTC) session(names []string) (*smtcSession, error) {

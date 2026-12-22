@@ -173,6 +173,35 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 	return out, nil
 }
 
+// unreadAppID stands for an app id that could not be read, which is not
+// the same as a session that has none.
+const unreadAppID = "?"
+
+// pickSession gives the index of the first app id that contains one of
+// names. Windows can leave the player's app id empty: with no match, the
+// only session with an empty id is taken for the player's while the player
+// is running. Two of them cannot be told apart, so neither is. -1 is none.
+func pickSession(ids, names []string, running func() bool) int {
+	blank, blanks := -1, 0
+	for i, id := range ids {
+		if id == "" {
+			blank = i
+			blanks++
+			continue
+		}
+		id = strings.ToLower(id)
+		for _, name := range names {
+			if name != "" && strings.Contains(id, name) {
+				return i
+			}
+		}
+	}
+	if blanks == 1 && running() {
+		return blank
+	}
+	return -1
+}
+
 // smtcPoller turns session reads into polls, in the shape the macOS poller
 // gives, so pollTracker turns both into events. SMTC has no track id and
 // reports the position as of its last update; the cover is a thumbnail,
