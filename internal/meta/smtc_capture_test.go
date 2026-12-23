@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// captureRead is one change Spotify published to Windows' media session,
-// as smtcwatch recorded it: seen at seen, reporting position as of updated.
+// captureRead is one change the player published to Windows' media
+// session, as smtcwatch recorded it: seen at seen, reporting position as
+// of updated.
 type captureRead struct {
 	seen time.Time
 	s    smtcSession
@@ -50,13 +51,13 @@ func loadCapture(t *testing.T, path string) []captureRead {
 	return out
 }
 
-// Spotify on Windows, recorded: a playlist started from a paused track,
+// The player on Windows, recorded: a playlist started from a paused track,
 // whose first song plays twice in a row, then the next one, then a pause.
-// Spotify reports its status up to 10 s late and its position every 4.5 s,
-// and names each song before its position and length. None of it is a
-// seek; the second play of the first song is a restart, at its end.
-func TestSMTCSpotifyCapture(t *testing.T) {
-	reads := loadCapture(t, "testdata/smtc-spotify-capture.txt")
+// The player reports its status up to 10 s late and its position every
+// 4.5 s, and names each song before its position and length. None of it
+// is a seek; the second play of the first song is a restart, at its end.
+func TestSMTCCapture(t *testing.T) {
+	reads := loadCapture(t, "testdata/smtc-capture.txt")
 	var p smtcPoller
 	k := &pollTracker{unit: "ms"}
 	type seen struct {
@@ -71,7 +72,7 @@ func TestSMTCSpotifyCapture(t *testing.T) {
 		}
 		s := reads[i].s
 		api := &fakeSMTC{reads: []fakeRead{{s: &s}}}
-		for _, ev := range k.next(p.poll(api, []string{"spotify"}, now)) {
+		for _, ev := range k.next(p.poll(api, []string{"player"}, now)) {
 			got = append(got, seen{now, ev})
 		}
 	}
