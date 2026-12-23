@@ -118,8 +118,8 @@ jobs:
       - run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} CGO_ENABLED=0 go build ./cmd/spytifyd ./cmd/spytify-cli ./cmd/fakeplayer
 
   # Real Windows: the pure-Go packages and the media session poller in
-  # Windows PowerShell, with the ffmpeg.exe windows-build ships.
-  # windows-smoke runs the shipped executables.
+  # Windows PowerShell, with the ffmpeg.exe windows-build ships, then the
+  # desktop UI with cgo. windows-smoke runs the shipped executables.
   windows:
     needs: windows-build
     runs-on: windows-2022
@@ -145,11 +145,36 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ffmpeg"
           cp shipped/ffmpeg.exe "$RUNNER_TEMP/ffmpeg/"
           cygpath -w "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
-      - name: Unit tests (all but the desktop UI, which windows-build cross-compiles)
+      - name: Unit tests (all but the desktop UI, which needs cgo)
         run: CGO_ENABLED=0 go test $(go list ./... | grep -v -e /internal/ui$ -e /cmd/spytify-ui)
+      # The desktop UI's build cache, apart from setup-go's: that one is saved
+      # without cgo, and again only when go.sum changes, so Fyne's C code
+      # would compile on every run.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/go-build-ui
+          key: go-build-ui-windows-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-build-ui-windows-
+      # The tests' Windows guards run only here: a test that writes the real
+      # %APPDATA% (#964) or shows a message box (#998) fails.
+      - name: Desktop UI tests, with cgo and the runner's MinGW-w64 GCC
+        env:
+          CGO_ENABLED: "1"
+          GOCACHE: ${{ runner.temp }}/go-build-ui
+        run: |
+          echo "$(command -v gcc): $(gcc -dumpmachine) $(gcc -dumpfullversion)"
+          go vet ./internal/ui ./cmd/spytify-ui
+          go run gotest.tools/gotestsum@v1.12.3 --format testname -- -count=1 ./internal/ui ./cmd/spytify-ui
+      # -race needs cgo. The fake media session's tests panicked under it
+      # (#988); the desktop UI's run under it on Linux and macOS.
+      - name: Media session tests under -race
+        env:
+          CGO_ENABLED: "1"
+          GOCACHE: ${{ runner.temp }}/go-build-ui
+        run: go test -race -count=1 ./internal/meta
 
   # staticcheck for Windows, from Linux with MinGW-w64, as windows-build
-  # compiles: the desktop UI needs cgo, which the windows job goes without.
+  # compiles.
   windows-staticcheck:
     runs-on: ubuntu-24.04
     steps:
