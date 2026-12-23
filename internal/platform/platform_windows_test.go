@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/target"
@@ -58,5 +59,22 @@ func TestMediaSessionsCheckLooksForThePlayersSession(t *testing.T) {
 	asked = false
 	if c := mediaSessionsCheck(nil, false, true, none); !c.OK || asked {
 		t.Errorf("player not running: %+v, sessions read: %v", c, asked)
+	}
+}
+
+// Windows can list the player's session with no app id (#965): the check
+// fails marked no_app_id, not no_session, whichever player it is, and its
+// detail names that session instead of leaving a blank.
+func TestMediaSessionsCheckSaysASessionWithNoAppID(t *testing.T) {
+	blank := func() (bool, []string, error) { return false, []string{""}, nil }
+	for _, isDefault := range []bool{true, false} {
+		whose := "other_player"
+		if isDefault {
+			whose = proto.DefaultPlayer
+		}
+		c := mediaSessionsCheck(nil, true, isDefault, blank)
+		if c.OK || !slices.Equal(c.Args, []string{proto.NoAppID, whose, ""}) || !strings.HasSuffix(c.Detail, "sessions: (no app id)") {
+			t.Errorf("default player %v: %+v", isDefault, c)
+		}
 	}
 }

@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/meta"
@@ -35,5 +37,56 @@ func TestAMissingMediaSessionIsAWarning(t *testing.T) {
 		if got[0].DefaultPlayer != def {
 			t.Errorf("default player %v: the warning says %v", def, got[0].DefaultPlayer)
 		}
+	}
+}
+
+// refusingNP is a player watch whose commands fail with err.
+type refusingNP struct {
+	meta.NowPlaying
+	err error
+}
+
+func (r refusingNP) Control(proto.PlayerCmd) error { return r.err }
+
+// A player command with no media session to send it to answers
+// CodeNoMediaSession, its Data saying why: a session with no app id (#965)
+// names no setting, whichever player it is.
+func TestAPlayerCommandWithNoSessionSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		data any
+	}{
+		{meta.ErrNoMediaSession, nil},
+		{meta.ErrNoAppID, proto.NoAppID},
+	} {
+		core, _ := newTestCore(t, true)
+		core.mu.Lock()
+		core.np = refusingNP{err: c.err}
+		core.mu.Unlock()
+		err := core.Control(proto.CmdRestart)
+		perr, ok := errors.AsType[*proto.Error](err)
+		if !ok || perr.Code != proto.CodeNoMediaSession || perr.Data != c.data {
+			t.Errorf("%v: %#v", c.err, err)
+		}
+	}
+}
+
+// A missing session while Windows lists one with no app id goes to the
+// window marked NoAppID, and says so in the log, rather than that the
+// player publishes none (#965).
+func TestASessionWithNoAppIDIsToldApart(t *testing.T) {
+	r := bareRig(t, nil, endOnStop)
+	s := r.s
+	var got []proto.ErrorEvent
+	emit := s.deps.emit
+	s.deps.emit = func(method string, payload any) {
+		if e, ok := payload.(proto.ErrorEvent); ok && e.Code == proto.ErrorNoMediaSession {
+			got = append(got, e)
+		}
+		emit(method, payload)
+	}
+	s.onMeta(context.Background(), meta.Event{Kind: meta.NoMediaSession, PositionMs: -1, NoAppID: true, Facts: map[string]string{"smtc.sessions": "(no app id)"}})
+	if len(got) != 1 || !got[0].NoAppID || !strings.Contains(got[0].Msg, "no app id") || strings.Contains(got[0].Msg, "publishes no") {
+		t.Fatalf("warnings %+v", got)
 	}
 }

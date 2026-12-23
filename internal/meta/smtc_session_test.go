@@ -185,3 +185,47 @@ func TestSMTCSessionOf(t *testing.T) {
 		t.Error("an API that does not answer gives no error")
 	}
 }
+
+// Windows can list the player's session with no app id (#965): no player's
+// name is found in it, so the missing session is said, marked NoAppID, and
+// the sessions name the one with no app id instead of leaving a blank.
+func TestNoSessionWithNoAppIDSaysSo(t *testing.T) {
+	t0 := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	running := func() bool { return true }
+	for _, c := range []struct {
+		sessions []string
+		text     string
+		noAppID  bool
+	}{
+		{[]string{""}, "(no app id)", true},
+		{[]string{"Browser.App", " "}, "Browser.App, (no app id)", true},
+		{[]string{"Browser.App"}, "Browser.App", false},
+		{nil, "none", false},
+	} {
+		apps := func() ([]string, error) { return c.sessions, nil }
+		var n noSession
+		n.next(playerPoll{}, t0, running, apps)
+		e, ok := n.next(playerPoll{}, t0.Add(noSessionFor), running, apps)
+		if !ok || e.Kind != NoMediaSession || e.Facts["smtc.sessions"] != c.text || e.NoAppID != c.noAppID {
+			t.Errorf("sessions %q: %+v, %v; want %q, NoAppID %v", c.sessions, e, ok, c.text, c.noAppID)
+		}
+	}
+}
+
+// A command to a running player while Windows lists a session with no app
+// id says that, not a missing session: the player's settings are not the
+// answer (#965). It is still no player for whoever asks.
+func TestSMTCControlSaysASessionWithNoAppID(t *testing.T) {
+	api := &fakeSMTC{replies: []error{ErrNoPlayer, ErrNoPlayer}, sessions: []string{""}}
+	useSMTC(t, api)
+	m := NewSMTC()
+	m.Running = func() bool { return true }
+	m.Target(target.Target{ProcessNames: []string{"player"}})
+	if err := m.Control(proto.CmdRestart); !errors.Is(err, ErrNoAppID) || errors.Is(err, ErrNoMediaSession) || !errors.Is(err, ErrNoPlayer) {
+		t.Fatalf("session with no app id: %v", err)
+	}
+	api.sessions = []string{"Browser.App"}
+	if err := m.Control(proto.CmdRestart); !errors.Is(err, ErrNoMediaSession) || errors.Is(err, ErrNoAppID) {
+		t.Fatalf("no session of the player's: %v", err)
+	}
+}

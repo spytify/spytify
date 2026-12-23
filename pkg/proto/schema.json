@@ -159,6 +159,9 @@
         "msg": {
           "type": "string"
         },
+        "no_app_id": {
+          "type": "boolean"
+        },
         "source": {
           "$ref": "#/$defs/AudioSource"
         },

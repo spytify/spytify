@@ -29,7 +29,12 @@ var warnings = map[proto.ErrorCode]warning{
 // NoMediaSessionText is a player that runs on Windows with no media session
 // (#960), with what to turn on: the setting of the player builds record by
 // default when it is that player, the kinds of setting to look for when not.
-func NoMediaSessionText(defaultPlayer bool) string {
+// A session with no app id says that instead: no setting is the answer
+// (#965).
+func NoMediaSessionText(defaultPlayer, noAppID bool) string {
+	if noAppID {
+		return lang.NoMediaSessionNoAppID
+	}
 	if defaultPlayer {
 		return lang.NoMediaSession + " " + lang.NoMediaSessionDefault
 	}
@@ -91,7 +96,7 @@ func wording(e proto.ErrorEvent, goos string) string {
 		}
 		found = fmt.Sprintf(found, *e.FreeMB)
 	case proto.ErrorNoMediaSession:
-		return NoMediaSessionText(e.DefaultPlayer)
+		return NoMediaSessionText(e.DefaultPlayer, e.NoAppID)
 	case proto.ErrorPlayerVolumeLow:
 		switch {
 		case e.Volume == nil:

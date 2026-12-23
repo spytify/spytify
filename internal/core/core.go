@@ -679,9 +679,12 @@ func (c *Core) Control(cmd proto.PlayerCmd) error {
 		if errors.Is(err, meta.ErrUnsupported) {
 			return proto.Errorf(proto.CodeUnsupported, "the player does not accept %q", cmd)
 		}
-		if errors.Is(err, meta.ErrNoMediaSession) {
+		if errors.Is(err, meta.ErrNoMediaSession) || errors.Is(err, meta.ErrNoAppID) {
 			perr := proto.Errorf(proto.CodeNoMediaSession, "%v", err)
-			if c.env.Target.IsDefault() {
+			switch {
+			case errors.Is(err, meta.ErrNoAppID):
+				perr.Data = proto.NoAppID
+			case c.env.Target.IsDefault():
 				perr.Data = proto.DefaultPlayer
 			}
 			return perr

@@ -113,8 +113,12 @@ type Event struct {
 	Restart bool
 	// Volume is the player's own volume, for VolumeChanged.
 	Volume float64
-	// Facts say what the backend knew, for NoTimeline.
+	// Facts say what the backend knew, for NoTimeline and NoMediaSession.
 	Facts map[string]string
+	// NoAppID marks a NoMediaSession while Windows lists a media session
+	// with no app id: it cannot be told to be the player's, and the
+	// player's settings are then not the answer (#965).
+	NoAppID bool
 }
 
 // NowPlaying is one OS metadata backend.
@@ -133,4 +137,8 @@ var (
 	// ErrNoMediaSession is a player that runs with no media session on
 	// Windows; it is an ErrNoPlayer too.
 	ErrNoMediaSession = fmt.Errorf("%w: the player runs but publishes no Windows media session", ErrNoPlayer)
+	// ErrNoAppID is a player that runs while Windows lists a media session
+	// with no app id, which cannot be told to be the player's (#965); it is
+	// an ErrNoPlayer too.
+	ErrNoAppID = fmt.Errorf("%w: Windows lists a media session with no app id, which cannot be matched to the player", ErrNoPlayer)
 )

@@ -316,6 +316,11 @@ const (
 	NoMediaSession        = "The player tells Windows nothing about what it plays, so no track can be recorded."
 	NoMediaSessionDefault = "In the player's settings, turn on \"Show desktop overlay when using media keys\"."
 	NoMediaSessionOther   = "Look in the player's settings for media controls, media keys or media session."
+	// NoMediaSessionNoAppID is a player that runs on Windows while Windows
+	// lists a media session with no app id, which cannot be told to be the
+	// player's (#965). The player does publish a session, its settings are
+	// not the answer, so none is named.
+	NoMediaSessionNoAppID = "Windows lists a media session without the app it comes from, so Spytify can't tell it's the player's and no track can be recorded."
 
 	// OutputDeniedWindows follows a write to the output folder that Windows
 	// refused, access denied. Spytify never reads Defender's settings: the

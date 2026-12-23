@@ -91,6 +91,28 @@ func sessionOf(id string, names []string) bool {
 	return false
 }
 
+// NoAppID says whether Windows lists a media session with no app id among
+// the app ids of the sessions there are: no player's name can be found in
+// it, so the player's own session may be that one (#965).
+func NoAppID(apps []string) bool {
+	return slices.ContainsFunc(apps, func(id string) bool { return strings.TrimSpace(id) == "" })
+}
+
+// SessionsText lists the app ids of the sessions there are, for the log and
+// the checks: "none" without any, "(no app id)" for a session with none.
+func SessionsText(apps []string) string {
+	if len(apps) == 0 {
+		return "none"
+	}
+	out := make([]string, len(apps))
+	for i, id := range apps {
+		if out[i] = id; strings.TrimSpace(id) == "" {
+			out[i] = "(no app id)"
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 var errRefused = errors.New("the player refused")
 
 // errNoTimeline is a session that answers its timeline with nothing: the
@@ -360,6 +382,9 @@ func (m *SMTC) Control(cmd proto.PlayerCmd) error {
 	}
 	switch {
 	case errors.Is(err, ErrNoPlayer) && m.Running != nil && m.Running():
+		if apps, aerr := api.apps(); aerr == nil && NoAppID(apps) {
+			return ErrNoAppID
+		}
 		return ErrNoMediaSession
 	case errors.Is(err, errRefused):
 		return fmt.Errorf("the player refused %q", cmd)
@@ -462,13 +487,14 @@ func (n *noSession) next(p playerPoll, now time.Time, running func() bool, apps 
 		return Event{}, false
 	}
 	n.reported = true
-	sessions := "none"
+	e := Event{Kind: NoMediaSession, PositionMs: -1}
 	if list, err := apps(); err != nil {
-		sessions = "unknown: " + err.Error()
-	} else if len(list) > 0 {
-		sessions = strings.Join(list, ", ")
+		e.Facts = map[string]string{"smtc.sessions": "unknown: " + err.Error()}
+	} else {
+		e.Facts = map[string]string{"smtc.sessions": SessionsText(list)}
+		e.NoAppID = NoAppID(list)
 	}
-	return Event{Kind: NoMediaSession, PositionMs: -1, Facts: map[string]string{"smtc.sessions": sessions}}, true
+	return e, true
 }
 
 func (n *noSession) over() (Event, bool) {

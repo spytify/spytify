@@ -268,8 +268,9 @@ type recordingCore struct {
 	// fails.
 	silent bool
 	// noSession is a player with no media session on Windows: a player
-	// command fails with CodeNoMediaSession, its Data noSession, as
-	// proto.DefaultPlayer for the player builds record by default.
+	// command fails with CodeNoMediaSession, its Data noSession: as
+	// proto.DefaultPlayer for the player builds record by default, as
+	// proto.NoAppID for a session with no app id (#965).
 	noSession string
 }
 

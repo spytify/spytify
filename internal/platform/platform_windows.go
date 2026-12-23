@@ -5,7 +5,6 @@ package platform
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
@@ -107,12 +106,17 @@ func mediaSessionsCheck(answers error, running, isDefault bool, sessionOf func()
 	}
 	if !found {
 		c.OK = false
-		c.Detail = "the player runs but publishes no media session; sessions: " + strings.Join(apps, ", ")
+		why := "no_session"
+		c.Detail = "the player runs but publishes no media session; sessions: " + meta.SessionsText(apps)
+		if meta.NoAppID(apps) {
+			why = proto.NoAppID
+			c.Detail = "the player runs, and Windows lists a media session with no app id, which cannot be matched to the player; sessions: " + meta.SessionsText(apps)
+		}
 		whose := "other_player"
 		if isDefault {
 			whose = proto.DefaultPlayer
 		}
-		c.Args = append([]string{"no_session", whose}, apps...)
+		c.Args = append([]string{why, whose}, apps...)
 	}
 	return c
 }
