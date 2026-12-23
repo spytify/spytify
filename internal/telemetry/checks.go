@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/getsentry/sentry-go"
 
@@ -37,6 +38,13 @@ func (r Checks) failingNames() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// tagValue says whether Sentry keeps v as a tag's value: 200 characters at
+// most and no newline. It drops one that is not, as the capture helper's
+// last lines.
+func tagValue(v string) bool {
+	return utf8.RuneCountInString(v) <= 200 && !strings.Contains(v, "\n")
 }
 
 func sortedKeys(m map[string]string) []string {
@@ -83,15 +91,21 @@ func (c *Client) SendChecks(r Checks, message string) (err error) {
 	ev.Message = "stuck: " + strings.Join(names, ", ")
 	ev.Fingerprint = append([]string{"stuck"}, names...)
 	ev.Tags["checks"] = strings.Join(names, ", ")
-	details := sentry.Context{}
+	details, facts := sentry.Context{}, sentry.Context{}
 	for _, ch := range r.Failing {
 		details[ch.Name] = ch.Detail
-		// As tags, Sentry counts them across the issue's events.
 		for k, v := range ch.Facts {
-			ev.Tags[k] = v
+			facts[k] = v
+			// As tags, Sentry counts them across the issue's events.
+			if tagValue(v) {
+				ev.Tags[k] = v
+			}
 		}
 	}
 	ev.Contexts["checks"] = details
+	if len(facts) > 0 {
+		ev.Contexts["facts"] = facts
+	}
 	if len(r.Log) > 0 {
 		ev.Attachments = []*sentry.Attachment{{Filename: "spytifyd.log", ContentType: "text/plain", Payload: []byte(c.scrub.String(strings.Join(r.Log, "\n")))}}
 	}

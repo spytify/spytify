@@ -426,6 +426,37 @@ func TestCheckFactsLeaveAsTags(t *testing.T) {
 	}
 }
 
+// Every fact leaves in the event's facts context, the capture helper's last
+// lines too, which Sentry drops as a tag: a tag value holds 200 characters
+// at most and no newline. The facts that fit stay tags.
+func TestCheckFactsATagCannotHoldLeaveInAContext(t *testing.T) {
+	srv := fakesentry.New(t)
+	c := newClient(t, srv, Options{})
+	c.SetEnabled(true)
+	stderr := "process 24776 has no active audio session\nonly zeros from process 24776"
+	long := strings.Repeat("é", 201)
+	r := Checks{Failing: []proto.Check{{ID: proto.CheckPlayerHeard, Name: "player heard", Detail: "only silence from the capture while the player played",
+		Facts: map[string]string{"silent.any_sound": "no", "capture.stderr": stderr, "capture.long": long}}}}
+	if err := c.SendChecks(r, ""); err != nil {
+		t.Fatal(err)
+	}
+	ev := srv.Wait(t, "event", 1)[0].JSON()
+	tags, _ := ev["tags"].(map[string]any)
+	for k, v := range tags {
+		if s, _ := v.(string); strings.Contains(s, "\n") || utf8.RuneCountInString(s) > 200 {
+			t.Errorf("tag %s = %q: Sentry drops it", k, s)
+		}
+	}
+	if tags["silent.any_sound"] != "no" {
+		t.Errorf("tags %v lack silent.any_sound", tags)
+	}
+	contexts, _ := ev["contexts"].(map[string]any)
+	facts, _ := contexts["facts"].(map[string]any)
+	if facts["capture.stderr"] != stderr || facts["capture.long"] != long || facts["silent.any_sound"] != "no" {
+		t.Errorf("facts context %v", facts)
+	}
+}
+
 // A message is cut to the 4096 characters Sentry takes, not bytes, and a
 // blank one is not sent; the fake server holds the rest of the feedback
 // to Sentry's spec.
