@@ -27,9 +27,10 @@ var Methods = []MethodSpec{
 	{MethodPlayerControl, PlayerControlParams{}, Empty{}, "play, pause, next, previous, restart (from 0:00) or full_volume (the player's own volume to 100%) through the player's local interface"},
 	{MethodPlayerLaunch, nil, Empty{}, "opens the player if it is not running: SPYTIFY_TARGET_LAUNCH, else the OS's way"},
 	{MethodLogTail, LogTailParams{}, LogTailResult{}, "last N log lines"},
-	{MethodEventsRecent, nil, EventsRecentResult{}, "the last 200 events but level and log, for a client that connects mid-session (log lines come from log.tail)"},
+	{MethodEventsRecent, nil, EventsRecentResult{}, "the last 200 events but level, log and track.encoding, then the last track.encoding of each take still on its way to its file, for a client that connects mid-session (log lines come from log.tail)"},
 	{MethodTrackKeep, TrackKeepParams{}, Empty{}, "saves a keepable take after all, as \"<title> (partial)\", or \"<title> (low quality)\" for one skipped as low_quality; fails once it is no longer keepable"},
-	{MethodCoreShutdown, nil, Empty{}, "stops the session first"},
+	{MethodTrackStopEncode, TrackStopEncodeParams{}, Empty{}, "stops a take on its way to its file, waiting or under way: it is not saved (track.skipped, encode_stopped); fails once it is no longer on its way"},
+	{MethodCoreShutdown, CoreShutdownParams{}, Empty{}, "stops the session, then exits once the takes still on their way to their files are saved; with stop_encodes, at once, and those takes are not saved"},
 }
 
 // Events is every notification the core broadcasts.
@@ -37,8 +38,9 @@ var Events = []EventSpec{
 	{EventSessionState, SessionStateEvent{}, "every transition"},
 	{EventTrackStarted, TrackStartedEvent{}, "boundary committed"},
 	{EventTrackFinished, TrackFinishedEvent{}, "file closed and tagged"},
-	{EventTrackSkipped, TrackSkippedEvent{}, "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent"},
+	{EventTrackSkipped, TrackSkippedEvent{}, "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent, encode_stopped"},
 	{EventTrackKeepable, TrackKeepableEvent{}, "a take cut short, stopped, moved along its track bar or recorded in low quality can be saved with track.keep, or no longer"},
+	{EventTrackEncoding, TrackEncodingEvent{}, "a take on its way to its file, during the session or after it: once as it waits behind another (phase waiting), then twice a second while ffmpeg runs a pass on it (loudness, then encode), with the percent of the take done, eta_s once the speed is known, and stalled_s while ffmpeg does not move, which stops it at 60; events.recent ends with the last one of each take still on its way"},
 	{EventLevel, LevelEvent{}, "10 Hz while recording"},
 	{EventSettingsChanged, SettingsValues{}, "after any successful settings.set or settings.reset"},
 	{EventTargetState, TargetStateEvent{}, "player process appears or exits"},

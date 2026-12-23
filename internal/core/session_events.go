@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -147,11 +149,39 @@ func (s *Session) claimCover(ctx context.Context, u string) {
 	if mime == "image/png" {
 		ext = ".png"
 	}
-	dst := filepath.Join(s.tmpDir, fmt.Sprintf("cover-%d%s", len(s.covers), ext))
-	if err := os.WriteFile(dst, data, 0o600); err != nil {
+	dst, err := newCoverCopy(s.tmpDir, len(s.covers), ext, data)
+	if err != nil {
 		return
 	}
 	s.covers[u] = dst
+}
+
+// newCoverCopy writes data to a new cover-N file in dir, from N = n on: a
+// name already there is the copy of a session before, whose takes may
+// still be on their way to their files. Overwritten, they would take this
+// session's picture, and its going once they are saved would take this
+// one's copy away.
+func newCoverCopy(dir string, n int, ext string, data []byte) (string, error) {
+	for last := n + 1000; n < last; n++ {
+		dst := filepath.Join(dir, fmt.Sprintf("cover-%d%s", n, ext))
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = os.Remove(dst)
+			return "", err
+		}
+		return dst, nil
+	}
+	return "", fmt.Errorf("no free cover name in %s", dir)
 }
 
 // coverURL is the file URL of a local path: file:///C:/x on Windows.

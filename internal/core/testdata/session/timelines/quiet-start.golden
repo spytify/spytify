@@ -34,7 +34,6 @@
    21120ms  take t-004 "Right on Cue" start=881999(19999.98ms) length=220500(5000ms)
    26100ms  > player Stopped pos=-1 (ring at 1151010)
    26100ms  state waiting
-   26100ms  state stopping
    26100ms  state idle
    26100ms  take none
 --- jobs

@@ -24,7 +24,6 @@
     8000ms  log debug: cut for "Track C" at 6000 ms (kind 1, noticed at 6500 ms, window 4000..8000 ms)
     8000ms  started t-003 "Track C" artist="Artist" album="Album" length=2000ms cut=boundary/length offset=-500ms source=44100/2
     8000ms  state waiting
-    8000ms  state stopping
     8000ms  state idle
     8000ms  take none
 --- jobs

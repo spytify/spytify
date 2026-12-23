@@ -27,7 +27,6 @@
     6500ms  take none
     6500ms  > capture stream closed
     6500ms  log info: capture stream ended
-    6500ms  state stopping
     6500ms  state idle
 --- jobs
 job t-001 "A" played=44089(999.75ms) length=132300(3000ms) wav=44089 crc=ca044bb4

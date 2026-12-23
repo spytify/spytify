@@ -39,7 +39,6 @@
    22320ms  take t-004 "Chapter Four" start=926099(20999.98ms) length=198450(4500ms)
    27500ms  > player Stopped pos=-1 (ring at 1212750)
    27500ms  state waiting
-   27500ms  state stopping
    27500ms  state idle
    27500ms  take none
 --- jobs

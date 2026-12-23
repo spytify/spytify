@@ -18,7 +18,6 @@
     4500ms  > capture stream closed
     4500ms  log info: capture stream ended
     4500ms  state waiting
-    4500ms  state stopping
     4500ms  state idle
     4500ms  take none
 --- jobs

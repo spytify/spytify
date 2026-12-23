@@ -24,7 +24,6 @@
     9700ms  take t-003 "Flip" start=401309(9099.98ms) length=176400(4000ms)
    14300ms  > player Stopped pos=-1 (ring at 630630)
    14300ms  state waiting
-   14300ms  state stopping
    14300ms  state idle
    14300ms  take none
 --- jobs

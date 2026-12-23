@@ -45,7 +45,6 @@
    33500ms  take t-004 "After the Break - Remastered" start=992244(22499.86ms) length=176400(4000ms)
    38500ms  > player Stopped pos=-1 (ring at 1256850)
    38500ms  state waiting
-   38500ms  state stopping
    38500ms  state idle
    38500ms  take none
 --- jobs

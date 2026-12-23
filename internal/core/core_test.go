@@ -79,7 +79,7 @@ func TestShutdownStopsTheSessionThenCallsTheHook(t *testing.T) {
 	}
 	state := make(chan proto.SessionState, 1)
 	c.SetShutdown(func() { state <- c.Status().State })
-	c.Shutdown()
+	c.Shutdown(false)
 	select {
 	case st := <-state:
 		if st != proto.StateIdle {

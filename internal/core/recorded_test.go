@@ -695,7 +695,7 @@ func TestASkippedTrackNamesTheFileItHas(t *testing.T) {
 				t.Fatal(err)
 			}
 			if c.indexed {
-				r.fin.records.saved(trackB, path)
+				r.fin.records.saved(r.out, trackB, path)
 			}
 			playA(r)
 			thenB(r)

@@ -16,7 +16,6 @@
     2500ms  > player gone (ring at 110250)
     2500ms  log info: player interface gone
     2500ms  state waiting
-    2500ms  state stopping
     2500ms  state idle
     2500ms  take none
 --- jobs

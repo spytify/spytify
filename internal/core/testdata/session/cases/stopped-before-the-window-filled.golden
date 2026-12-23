@@ -17,7 +17,6 @@
     3600ms  log debug: cut for "B" at 3501 ms (kind 1, noticed at 3500 ms, window 3200..3801 ms)
     3600ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/length offset=1ms source=44100/2
     3600ms  state waiting
-    3600ms  state stopping
     3600ms  state idle
     3600ms  take none
 --- jobs

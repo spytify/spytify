@@ -36,7 +36,6 @@
    21120ms  take t-005 "Short Clip" start=851129(19299.98ms) length=132300(3000ms) no-file reason=ad
    23500ms  > player Stopped pos=-1 (ring at 1036350)
    23500ms  state waiting
-   23500ms  state stopping
    23500ms  state idle
    23500ms  take none
 --- jobs

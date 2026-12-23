@@ -21,7 +21,6 @@
     8400ms  take t-002 "Episode 12: The Sound of Rain" start=72011(1500.23ms) origin=0(0ms) length=336000(7000ms) format=48000/2
    16000ms  > player Stopped pos=-1 (ring at 456000)
    16000ms  state waiting
-   16000ms  state stopping
    16000ms  state idle
    16000ms  take none
 --- jobs

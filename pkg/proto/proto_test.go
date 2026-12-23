@@ -70,7 +70,7 @@ func TestTheContractListsEachMethodAndEventOnce(t *testing.T) {
 	}
 	for _, name := range []string{MethodCoreInfo, MethodCoreShutdown, MethodSessionStart, MethodSessionStop, MethodSessionStatus,
 		MethodSettingsGet, MethodSettingsSet, MethodSettingsReset, MethodPlayerControl, MethodPlayerLaunch,
-		MethodLogTail, MethodEventsRecent, MethodTrackKeep} {
+		MethodLogTail, MethodEventsRecent, MethodTrackKeep, MethodTrackStopEncode} {
 		if !seen[name] {
 			t.Errorf("method %s is missing from Methods", name)
 		}
@@ -82,7 +82,7 @@ func TestTheContractListsEachMethodAndEventOnce(t *testing.T) {
 		}
 		seen[e.Name] = true
 	}
-	for _, name := range []string{EventSessionState, EventTrackStarted, EventTrackFinished, EventTrackSkipped, EventTrackKeepable,
+	for _, name := range []string{EventSessionState, EventTrackStarted, EventTrackFinished, EventTrackSkipped, EventTrackKeepable, EventTrackEncoding,
 		EventLevel, EventSettingsChanged, EventTargetState, EventLog, EventError} {
 		if !seen[name] {
 			t.Errorf("event %s is missing from Events", name)
@@ -98,7 +98,7 @@ func TestTheContractNamesEachSkipReason(t *testing.T) {
 			doc = e.Doc
 		}
 	}
-	for _, r := range []SkipReason{SkipDuplicate, SkipTooShort, SkipAd, SkipIncomplete, SkipSeeked, SkipLowQuality, SkipSilent} {
+	for _, r := range []SkipReason{SkipDuplicate, SkipTooShort, SkipAd, SkipIncomplete, SkipSeeked, SkipLowQuality, SkipSilent, SkipEncodeStopped} {
 		if !strings.Contains(doc, string(r)) {
 			t.Errorf("track.skipped's doc %q lacks %s", doc, r)
 		}

@@ -129,6 +129,8 @@ func ReasonText(r proto.SkipReason) string {
 		return lang.ReasonLowQuality
 	case proto.SkipSilent:
 		return lang.ReasonSilent
+	case proto.SkipEncodeStopped:
+		return lang.ReasonStopped
 	}
 	return string(r)
 }

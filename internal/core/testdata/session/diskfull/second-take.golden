@@ -19,7 +19,6 @@
     4000ms  error disk_full "only 10 MB free in the output folder" free_mb=10
     4000ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
     4000ms  skipped t-002 incomplete
-    4000ms  state stopping
     4000ms  state idle
     4000ms  take none
 --- jobs

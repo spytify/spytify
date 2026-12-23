@@ -173,13 +173,20 @@ func TestDaemonAndCLI(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	files := fake.AudioFiles(e.out)
+	// The session ends with the capture: its last takes go on to their
+	// files after it.
 	want := []string{"001 Neon Harbor - Midnight Ferry.wav", "002 Juno Vale - Paper Lanterns.wav", "003 Marlow Keys - Golden Hour - 2011 Remaster.wav"}
-	if strings.Join(files, "|") != strings.Join(want, "|") {
-		t.Fatalf("files = %v, want %v\nlog:\n%s", files, want, logs)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		out := e.mustCLI("tail", "-n", "200")
+		if strings.Contains(out, "saved "+filepath.Join(e.out, want[2])) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tail:\n%s", out)
+		}
 	}
-	if out := e.mustCLI("tail", "-n", "200"); !strings.Contains(out, "saved "+filepath.Join(e.out, want[2])) {
-		t.Fatalf("tail:\n%s", out)
+	if files := fake.AudioFiles(e.out); strings.Join(files, "|") != strings.Join(want, "|") {
+		t.Fatalf("files = %v, want %v\nlog:\n%s", files, want, logs)
 	}
 	if out := e.mustCLI("--json", "status"); !strings.Contains(out, `"state":"idle"`) {
 		t.Fatalf("json status: %s", out)

@@ -20,8 +20,8 @@ import (
 // where, before it records it, and the finisher whether a name is taken
 // as it names a file.
 type records struct {
-	// mu guards claims: the session reads them while the finisher's jobs
-	// run.
+	// mu guards claims and index: the session reads them while the
+	// finisher's jobs run.
 	mu sync.Mutex
 	// claims are the tracks whose jobs were handed to the finisher and are
 	// not done, by the ID of their take: their files are not there yet.
@@ -36,11 +36,30 @@ type recordedFile struct {
 	of   string
 }
 
+// indexFile is the index of the files saved in the output folder root.
+func indexFile(root string) string { return filepath.Join(root, ".spytify", "recorded.jsonl") }
+
 func openRecords(root string) *records {
 	return &records{
 		claims: map[string]string{},
-		index:  openIndex(filepath.Join(root, ".spytify", "recorded.jsonl")),
+		index:  openIndex(indexFile(root)),
 	}
+}
+
+// reopen reads the index of root's .spytify folder, for a session that may
+// record to another folder than the last. The claims of the takes still
+// being saved stay.
+func (r *records) reopen(root string) {
+	idx := openIndex(indexFile(root))
+	r.mu.Lock()
+	r.index = idx
+	r.mu.Unlock()
+}
+
+func (r *records) idx() *recordIndex {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.index
 }
 
 // claim marks a track as being saved by take id, from the moment its job
@@ -69,7 +88,7 @@ func (r *records) find(info meta.TrackInfo, v settings.Values) (recordedFile, bo
 	if claimed {
 		return recordedFile{of: of}, true
 	}
-	if path, ok := r.index.lookup(key); ok {
+	if path, ok := r.idx().lookup(key); ok {
 		return recordedFile{path: path}, true
 	}
 	o := namingOptions(v)
@@ -86,9 +105,15 @@ func (r *records) taken(path string) bool {
 	return err == nil
 }
 
-// saved adds a track's file to the index.
-func (r *records) saved(info meta.TrackInfo, path string) {
-	r.index.add(trackKey(info.Artist(), info.Title), path)
+// saved adds a track's file to the index of root, the output folder it
+// was saved in: a take still on its way when the next session began in
+// another folder is not indexed there.
+func (r *records) saved(root string, info meta.TrackInfo, path string) {
+	idx := r.idx()
+	if p := indexFile(root); p != idx.path {
+		idx = &recordIndex{path: p, m: map[string]string{}}
+	}
+	idx.add(trackKey(info.Artist(), info.Title), path)
 }
 
 func trackKey(artist, title string) string {

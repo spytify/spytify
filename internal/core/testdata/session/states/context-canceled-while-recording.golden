@@ -14,7 +14,6 @@
      510ms  take t-001 "A" start=22061(500.25ms) length=132300(3000ms)
     1500ms  > context canceled
     1500ms  skipped t-001 incomplete
-    1500ms  state stopping
     1500ms  state idle
     1500ms  take none
 --- jobs

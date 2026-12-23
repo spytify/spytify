@@ -24,7 +24,6 @@
     6500ms  take t-002 "Track B" start=176400(4000ms) length=132300(3000ms)
    10500ms  > player Stopped pos=-1 (ring at 440924)
    10500ms  state waiting
-   10500ms  state stopping
    10500ms  state idle
    10500ms  take none
 --- jobs

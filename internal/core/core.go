@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +68,11 @@ type Core struct {
 	emitMu    sync.Mutex
 	broadcast func(method string, payload any)
 	recent    []proto.Event
+	// encoding is the last track.encoding of each take on its way to its
+	// file, which events.recent ends with: twice a second, they would push
+	// the track events out of recent.
+	encoding []proto.Event
+	encodeOf []string
 
 	// keep holds the last take cut short, across sessions.
 	keep *keeper
@@ -77,16 +83,26 @@ type Core struct {
 	// wakes is when the computer last woke from sleep: a capture may hear
 	// nothing after it.
 	wakes wakes
-	// playlist is the last session's, which keeps following track.keep
-	// until the next session starts.
+	// playlist is the last session's, which keeps following the core's
+	// events until the next session starts.
 	playlist atomic.Pointer[playlist]
+	// saving are the playlists of the sessions whose takes are still on
+	// their way to their files, kept ones included: each follows them after
+	// the next session began. A count of what each waits for.
+	savingMu sync.Mutex
+	saving   map[*playlist]int
+	// names are the playlist files the core's playlists took.
+	names playlistNames
+
+	// fin turns takes into files, one ffmpeg at a time, for every session
+	// and track.keep: a take goes on to its file after its session ended.
+	fin *finisher
 
 	mu   sync.Mutex
 	sess *Session
 	// starting is set while StartSession opens the player, until sess is
 	// set or the start failed: a start meanwhile is refused.
 	starting bool
-	fin      *finisher
 	np       meta.NowPlaying
 	done     chan struct{}
 	timer    *time.Timer
@@ -111,6 +127,7 @@ func New(o Options) *Core {
 	c.keep = &keeper{emit: c.emit}
 	c.ffmpeg, c.ffErr = encode.Find(o.Env.FFmpeg)
 	o.Log.SetEmitter(c.emit)
+	c.fin = c.newFinisher()
 	return c
 }
 
@@ -129,7 +146,7 @@ func (c *Core) SetShutdown(fn func()) {
 }
 
 func (c *Core) emit(method string, payload any) {
-	if list := c.playlist.Load(); list != nil {
+	for _, list := range c.playlists() {
 		list.observe(payload)
 	}
 	raw, err := json.Marshal(payload)
@@ -139,16 +156,44 @@ func (c *Core) emit(method string, payload any) {
 	c.emitMu.Lock()
 	// Log lines stay out of the backlog: a late client reads them from
 	// log.tail, and here they would push track events out.
-	if method != proto.EventLevel && method != proto.EventLog {
+	switch method {
+	case proto.EventLevel, proto.EventLog:
+	case proto.EventTrackEncoding:
+		if ev, ok := payload.(proto.TrackEncodingEvent); ok {
+			c.encodingNow(ev.ID, &proto.Event{Method: method, Params: raw})
+		}
+	default:
 		c.recent = append(c.recent, proto.Event{Method: method, Params: raw})
 		if len(c.recent) > recentEvents {
 			c.recent = c.recent[len(c.recent)-recentEvents:]
+		}
+		switch ev := payload.(type) {
+		case proto.TrackFinishedEvent:
+			c.encodingNow(ev.ID, nil)
+		case proto.TrackSkippedEvent:
+			c.encodingNow(ev.ID, nil)
 		}
 	}
 	b := c.broadcast
 	c.emitMu.Unlock()
 	if b != nil {
 		b(method, json.RawMessage(raw))
+	}
+}
+
+// encodingNow sets take id's last track.encoding, or forgets it (nil) once
+// the take is saved or skipped. emitMu is held.
+func (c *Core) encodingNow(id string, ev *proto.Event) {
+	i := slices.Index(c.encodeOf, id)
+	switch {
+	case ev == nil && i >= 0:
+		c.encodeOf = slices.Delete(c.encodeOf, i, i+1)
+		c.encoding = slices.Delete(c.encoding, i, i+1)
+	case ev != nil && i >= 0:
+		c.encoding[i] = *ev
+	case ev != nil:
+		c.encodeOf = append(c.encodeOf, id)
+		c.encoding = append(c.encoding, *ev)
 	}
 }
 
@@ -331,7 +376,7 @@ func (c *Core) Handle(ctx context.Context, method string, params json.RawMessage
 	case proto.MethodEventsRecent:
 		c.emitMu.Lock()
 		defer c.emitMu.Unlock()
-		return proto.EventsRecentResult{Events: append([]proto.Event(nil), c.recent...)}, nil
+		return proto.EventsRecentResult{Events: slices.Concat(c.recent, c.encoding)}, nil
 	case proto.MethodTrackKeep:
 		var p proto.TrackKeepParams
 		if err := decode(&p); err != nil {
@@ -341,8 +386,21 @@ func (c *Core) Handle(ctx context.Context, method string, params json.RawMessage
 			return nil, err
 		}
 		return proto.Empty{}, nil
+	case proto.MethodTrackStopEncode:
+		var p proto.TrackStopEncodeParams
+		if err := decode(&p); err != nil {
+			return nil, err
+		}
+		if !c.fin.stop(p.ID) {
+			return nil, proto.Errorf(proto.CodeNotAvailable, "this take is no longer on its way to its file: it was saved or skipped")
+		}
+		return proto.Empty{}, nil
 	case proto.MethodCoreShutdown:
-		go c.Shutdown()
+		var p proto.CoreShutdownParams
+		if err := decode(&p); err != nil {
+			return nil, err
+		}
+		go c.Shutdown(p.StopEncodes)
 		return proto.Empty{}, nil
 	}
 	return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method %q", method)
@@ -534,10 +592,11 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	}, started, func() bool {
 		return c.store.Values().Bool(settings.OutputPlaylist)
 	}, c.log)
+	list.names, list.session = &c.names, id
+	c.follow(list)
 	c.playlist.Store(list)
-	fin := c.newFinisher()
-	// Not on the finisher's goroutine: stopping waits for it.
-	fin.full = func() { go func() { _, _ = c.StopSession(true) }() }
+	fin := c.fin
+	tally := fin.begin()
 	s := newSession(id, sessionDeps{
 		values:       c.store.Values,
 		emit:         c.emit,
@@ -555,6 +614,7 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		},
 		sinceWake:     func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
 		playlist:      list.name,
+		list:          list,
 		health:        captureHealth(capt),
 		defaultPlayer: c.env.Target.IsDefault(),
 	}, opts)
@@ -564,7 +624,7 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 
 	done := make(chan struct{})
 	c.mu.Lock()
-	c.sess, c.fin, c.np, c.done = s, fin, np, done
+	c.sess, c.np, c.done = s, np, done
 	if d := c.store.Values().Duration(settings.RecorderSessionTimer); d > 0 {
 		c.timer = time.AfterFunc(d, func() {
 			c.log.Infof("session timer of %s reached", d)
@@ -579,14 +639,6 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		cancel()
 		capt.Close()
 		restore()
-		// track.keep stops handing jobs to this finisher before it closes.
-		c.mu.Lock()
-		c.fin = nil
-		c.mu.Unlock()
-		fin.close()
-		// The last tracks saved are in the playlist before the session is
-		// done.
-		list.flush()
 		c.mu.Lock()
 		if c.timer != nil {
 			c.timer.Stop()
@@ -594,11 +646,61 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		}
 		c.sess, c.np = nil, nil
 		c.mu.Unlock()
-		cnt := fin.counters()
-		c.log.Infof("session %s ended: %d recorded, %d skipped", id, cnt.Recorded, cnt.Skipped)
+		// Its takes still on their way to their files go on: the session
+		// is counted once they are saved.
+		fin.then(func() {
+			cnt := tally.get()
+			c.log.Infof("session %s ended: %d recorded, %d skipped", id, cnt.Recorded, cnt.Skipped)
+			// Its takes saved after it are in its playlist once it is counted.
+			c.unfollow(list)
+		})
 		close(done)
 	}()
 	return id, nil
+}
+
+// follow has list follow the core's events until as many unfollow.
+func (c *Core) follow(list *playlist) {
+	c.savingMu.Lock()
+	defer c.savingMu.Unlock()
+	if c.saving == nil {
+		c.saving = map[*playlist]int{}
+	}
+	c.saving[list]++
+}
+
+// unfollow undoes a follow: with none left, the playlist is written as it
+// stands.
+func (c *Core) unfollow(list *playlist) {
+	c.savingMu.Lock()
+	c.saving[list]--
+	done := c.saving[list] <= 0
+	if done {
+		delete(c.saving, list)
+	}
+	c.savingMu.Unlock()
+	if done {
+		list.flush()
+	}
+}
+
+// playlists are the ones that follow the core's events: the last
+// session's, and the earlier ones whose takes are still being saved. Each
+// takes in only its own session's tracks.
+func (c *Core) playlists() []*playlist {
+	last := c.playlist.Load()
+	c.savingMu.Lock()
+	defer c.savingMu.Unlock()
+	out := make([]*playlist, 0, len(c.saving)+1)
+	if last != nil {
+		out = append(out, last)
+	}
+	for l := range c.saving {
+		if l != last {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // StopSession stops the running session.
@@ -614,8 +716,9 @@ func (c *Core) StopSession(now bool) (proto.SessionStopResult, error) {
 	return proto.SessionStopResult{Recorded: st.Counters.Recorded, Skipped: st.Counters.Skipped, Stopping: !now}, nil
 }
 
-// newFinisher makes a finisher that moves the file counter on and holds
-// takes cut short for track.keep.
+// newFinisher makes the core's finisher, which moves the file counter on,
+// holds takes cut short for track.keep, and stops the recording when the
+// counter is full or the output folder lost.
 func (c *Core) newFinisher() *finisher {
 	fin := newFinisher(c.store.Values, c.ffmpeg, c.emit, c.log)
 	fin.keep = c.keep
@@ -624,8 +727,9 @@ func (c *Core) newFinisher() *finisher {
 			c.log.Errorf("the counter could not move on to %d: %v", next, err)
 		}
 	}
-	// Not on the finisher's goroutine: stopping waits for it.
-	fin.lost = func() { go func() { _, _ = c.StopSession(true) }() }
+	// Not on the finisher's goroutine: stopping waits for the session.
+	stop := func() { go func() { _, _ = c.StopSession(true) }() }
+	fin.full, fin.lost = stop, stop
 	return fin
 }
 
@@ -638,10 +742,6 @@ func (c *Core) Keep(id string) error {
 	if c.ffErr != nil {
 		return proto.Errorf(proto.CodeFFmpegMissing, "%v", c.ffErr)
 	}
-	// Under c.mu, so a session that ends cannot close its finisher between
-	// the check and the job.
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	j, ok := c.keep.claim(id)
 	if !ok {
 		return proto.Errorf(proto.CodeNotAvailable, "this take can no longer be saved: only the last one cut short or in low quality can, until the next track is saved")
@@ -652,17 +752,21 @@ func (c *Core) Keep(id string) error {
 	}
 	j.keep, j.partial, j.rejected = true, true, ""
 	j.suffix = suffix
-	if c.fin != nil {
+	// Counted in the running session, or the last one, as it is saved now,
+	// and in its own session's playlist, which follows it until it is.
+	j.tally = nil
+	if list := j.list; list != nil {
+		c.follow(list)
 		c.fin.enqueue(j)
+		c.fin.then(func() { c.unfollow(list) })
 		return nil
 	}
-	fin := c.newFinisher()
-	fin.enqueue(j)
-	go fin.close()
+	c.fin.enqueue(j)
 	return nil
 }
 
-// Wait blocks until the running session (if any) has ended.
+// Wait blocks until the running session (if any) has ended, and the takes
+// on their way to their files are saved or skipped.
 func (c *Core) Wait() {
 	c.mu.Lock()
 	done := c.done
@@ -670,6 +774,7 @@ func (c *Core) Wait() {
 	if done != nil {
 		<-done
 	}
+	c.fin.wait()
 }
 
 // Status is the session.status result.
@@ -732,11 +837,21 @@ func (c *Core) Control(cmd proto.PlayerCmd) error {
 	return nil
 }
 
-// Shutdown stops the session, then calls the shutdown hook.
-func (c *Core) Shutdown() {
-	if _, err := c.StopSession(true); err == nil {
-		c.Wait()
+// Shutdown stops the session, then calls the shutdown hook once the takes
+// on their way to their files are saved; stopEncodes stops them instead,
+// and they are not saved.
+func (c *Core) Shutdown(stopEncodes bool) {
+	_, _ = c.StopSession(true)
+	c.mu.Lock()
+	done := c.done
+	c.mu.Unlock()
+	if done != nil {
+		<-done
 	}
+	if stopEncodes {
+		c.fin.stopAll()
+	}
+	c.fin.wait()
 	c.keep.drop()
 	if list := c.playlist.Load(); list != nil {
 		list.flush()
