@@ -557,6 +557,9 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		c.fin = nil
 		c.mu.Unlock()
 		fin.close()
+		// The last tracks saved are in the playlist before the session is
+		// done.
+		list.flush()
 		c.mu.Lock()
 		if c.timer != nil {
 			c.timer.Stop()
@@ -708,6 +711,9 @@ func (c *Core) Shutdown() {
 		c.Wait()
 	}
 	c.keep.drop()
+	if list := c.playlist.Load(); list != nil {
+		list.flush()
+	}
 	c.mu.Lock()
 	fn := c.shutdown
 	c.mu.Unlock()
