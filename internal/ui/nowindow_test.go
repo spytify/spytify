@@ -109,6 +109,7 @@ func TestTheLaunchSaysWhetherTheWindowIsDrawnInSoftware(t *testing.T) {
 			a, m := privacyApp(t, srv, true)
 			a.opts.SoftwareOpenGL = software
 			connect(t, a, m, true)
+			a.reports.Wait()
 			a.tel.Flush(2 * time.Second)
 			if got := launchLog(t, srv).Attrs["software_opengl"]; got != strconv.FormatBool(software) {
 				t.Errorf("software_opengl %q, want %v", got, software)
