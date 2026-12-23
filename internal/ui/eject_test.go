@@ -21,8 +21,12 @@ func TestTheLibraryHoldsNothingInTheOutputFolder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(track), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(ff, "-v", "error", "-nostdin", "-f", "lavfi", "-t", "0.5", "-i", "anullsrc", "-f", "lavfi", "-i", "color=red:s=8x8:d=1",
-		"-map", "0:a", "-map", "1:v", "-frames:v", "1", "-c:a", "flac", "-c:v", "png", "-disposition:v", "attached_pic", track)
+	// The ffmpeg Spytify ships has no color source and no PNG encoder: the
+	// cover is drawn here and copied in.
+	cover := filepath.Join(t.TempDir(), "cover.png")
+	writeCover(t, cover)
+	cmd := exec.Command(ff, "-v", "error", "-nostdin", "-f", "lavfi", "-t", "0.5", "-i", "anullsrc", "-i", cover,
+		"-map", "0:a", "-map", "1:v", "-c:a", "flac", "-c:v", "copy", "-disposition:v", "attached_pic", track)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("make the FLAC: %v: %s", err, b)
 	}
