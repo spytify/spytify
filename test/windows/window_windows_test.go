@@ -193,6 +193,9 @@ func detached(cmd *exec.Cmd) {
 // cover) from a spytifyd started as the app starts it; none of it may
 // open a window.
 func TestSavingASongOpensNoWindow(t *testing.T) {
+	if os.Getenv("CI") == "" && os.Getenv("SPYTIFY_REAL_OPEN") == "" {
+		t.Skip("opens a console window for a second as its probe: set SPYTIFY_REAL_OPEN=1 to run it")
+	}
 	testkit.Need(t, "ffmpeg", exec.LookPath)
 	w := watchWindows(t)
 	// The hook has to see a console window on this runner for the check to

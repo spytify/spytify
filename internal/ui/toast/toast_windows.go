@@ -148,8 +148,12 @@ func show(appID, content string) error {
 		return err
 	}
 	defer toast.Release()
-	return pushToast(appID, toast)
+	return push(appID, toast)
 }
+
+// push hands a toast to Windows (pushToast), which shows it on the screen.
+// Tests replace it.
+var push = pushToast
 
 // pushToast shows toast under the app ID appID, which Windows names it by.
 // The thread must be in the Windows Runtime.
