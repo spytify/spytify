@@ -38,7 +38,7 @@ Spytify records the sound one application plays and saves each track as a tagged
 
 On Linux and macOS, as CI's `unit` job: `go test -race -timeout 40m ./...`. Under `-race`, `internal/ui` alone takes 7 to 10 minutes, and 16 to 19 on CI's macOS runner.
 
-On Windows with no C compiler, as CI's `windows` job (all but the window app). This takes about 2 minutes:
+On Windows with no C compiler, as the first test step of CI's `windows` job (all but the window app). This takes about 2 minutes:
 
 ```powershell
 $env:CGO_ENABLED = '0'
@@ -48,6 +48,18 @@ go test -count=1 $pkgs
 ```
 
 `-e` keeps `go list` quiet about the window app, which cannot build without cgo. The tests run the ffmpeg on `PATH`, and some read files with ffprobe. CI puts the shipped, smaller `ffmpeg.exe` first: a test that needs an ffmpeg component the shipped build leaves out passes with a full ffmpeg and fails there.
+
+CI's `windows` job also runs the window app's tests, with cgo and the runner's MinGW-w64 GCC, and `internal/meta` under `-race`. The pull request recipe below leaves them out: run them in both of its passes, with MSYS2's GCC ([Build](CONTRIBUTING.md#build)). As for the other packages, CI puts the shipped `ffmpeg.exe` first. The first build takes about 5 minutes; after it, they take about a minute on a machine doing nothing else:
+
+```powershell
+$env:Path = "C:\msys64\mingw64\bin;$env:Path"
+$env:CGO_ENABLED = '1'
+go vet ./internal/ui ./cmd/spytify-ui
+go test -count=1 ./internal/ui
+go test -race -count=1 ./internal/meta
+```
+
+They open no window or message box, and leave the settings of an installed Spytify alone. Tests replace `NoWindow`'s message box (`tellings`): one that reaches it panics instead of waiting for OK. Leave `CI` and `SPYTIFY_REAL_OPEN` unset: with either one, tests of the other packages (`internal/osopen`, `internal/ui/toast`, `test/windows`) open Notepad, Explorer, a toast or a console window on your desktop.
 
 **A pull request against `main`.** Run the same tests on `main` alone, then on `main` with the pull request merged, in a throwaway worktree:
 
