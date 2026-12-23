@@ -225,8 +225,9 @@ func (m *MPRIS) handle(conn *dbus.Conn, sig *dbus.Signal, at time.Time) []Event 
 		m.mu.Lock()
 		last := m.last
 		want := m.clock.read(at)
+		said := m.clock.said()
 		asked := m.clock.playing && m.ask.made(at, ms, want)
-		m.clock.ms, m.clock.at = ms, at
+		m.clock.ms, m.clock.at, m.clock.reckoned = ms, at, false
 		m.mu.Unlock()
 		if last.Empty() {
 			return nil
@@ -237,6 +238,13 @@ func (m *MPRIS) handle(conn *dbus.Conn, sig *dbus.Signal, at time.Time) []Event 
 		// Some players restate where they are, when their window comes back
 		// for one: a position where the clock says is no jump.
 		if want >= 0 && ms-want <= seekSlackMs && want-ms <= seekSlackMs {
+			// But a player saying again where it is never says less than it
+			// said last: back to the start, behind that, the item started over
+			// when it had barely played, as a track paused just after it began
+			// and played again from its start (#812).
+			if ms < restartToMs && said >= 0 && said-ms > restartBackMs {
+				return []Event{{Kind: TrackChanged, Track: last, PositionMs: ms, Restart: true}}
+			}
 			return nil
 		}
 		if us < 1_500_000 {
@@ -270,7 +278,7 @@ func (m *MPRIS) handle(conn *dbus.Conn, sig *dbus.Signal, at time.Time) []Event 
 			changedItem := !equalInfo(info, m.last)
 			if !sameItem(info, m.last) {
 				// A new item starts at its beginning.
-				m.clock.ms, m.clock.at = 0, at
+				m.clock.ms, m.clock.at, m.clock.reckoned = 0, at, false
 			}
 			m.last = info
 			m.mu.Unlock()
@@ -282,6 +290,7 @@ func (m *MPRIS) handle(conn *dbus.Conn, sig *dbus.Signal, at time.Time) []Event 
 			status := parseStatus(st)
 			m.mu.Lock()
 			if ms := m.clock.read(at); ms >= 0 {
+				m.clock.reckoned = m.clock.reckoned || m.clock.playing
 				m.clock.ms, m.clock.at = ms, at
 			}
 			m.clock.playing = status == Playing
@@ -321,6 +330,9 @@ type posClock struct {
 	ms      int64
 	at      time.Time
 	playing bool
+	// reckoned is when ms is the clock's own reading, taken as the status
+	// changed while it ran, rather than a position the player gave.
+	reckoned bool
 }
 
 // read is where the clock says the item stands at t, or -1 when it does not
@@ -331,6 +343,15 @@ func (c posClock) read(t time.Time) int64 {
 	}
 	if c.playing {
 		return c.ms + t.Sub(c.at).Milliseconds()
+	}
+	return c.ms
+}
+
+// said is the last position the player gave, or -1 when the clock only
+// reckoned it since.
+func (c posClock) said() int64 {
+	if c.reckoned || c.at.IsZero() {
+		return -1
 	}
 	return c.ms
 }

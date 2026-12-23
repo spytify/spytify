@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -186,5 +187,96 @@ func TestMPRISReportsTheVolume(t *testing.T) {
 	}
 	if got := m.handle(nil, changed(map[string]dbus.Variant{"Volume": dbus.MakeVariant("loud")}), at); got != nil {
 		t.Errorf("not a number: %+v", got)
+	}
+}
+
+// A track paused a moment in when the session starts, then played again
+// from its start in the player's own window (#812). Under 2 s in, the fall
+// is within the seek slack, but it lands behind the position the player
+// gave, which a player saying again where it is never does: it is a
+// restart, as further in. Back by no more than restartBackMs, or to where
+// it was, it is nothing.
+func TestAFallBehindWhereThePlayerSaidIsARestart(t *testing.T) {
+	const owner = ":1.42"
+	changed := func(props map[string]dbus.Variant) *dbus.Signal {
+		return &dbus.Signal{Sender: owner, Name: propsInterface + ".PropertiesChanged", Body: []any{mprisPlayer, props, []string{}}}
+	}
+	seeked := func(us int64) *dbus.Signal {
+		return &dbus.Signal{Sender: owner, Name: mprisPlayer + ".Seeked", Body: []any{us}}
+	}
+	status := func(s string) *dbus.Signal {
+		return changed(map[string]dbus.Variant{"PlaybackStatus": dbus.MakeVariant(s)})
+	}
+	metadata := dbus.MakeVariant(map[string]dbus.Variant{
+		"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath("/track/5")),
+		"mpris:length":  dbus.MakeVariant(uint64(88_000_000)),
+		"xesam:title":   dbus.MakeVariant("Last Hours"),
+	})
+	song := ParseMetadata(metadata)
+	t0 := time.Unix(1_700_000_000, 0)
+	// restarts is what the events say: "restart", "" for nothing, or
+	// the events themselves. A seek is an error.
+	restarts := func(t *testing.T, what string, got []Event) string {
+		var out []Event
+		for _, e := range got {
+			if e.Kind == Seeked {
+				t.Errorf("%s: a seek %+v", what, e)
+			}
+			if e.Kind == TrackChanged {
+				out = append(out, e)
+			}
+		}
+		if len(out) == 0 {
+			return ""
+		}
+		if len(out) == 1 && out[0].Restart && out[0].Track.Title == song.Title {
+			return "restart"
+		}
+		return fmt.Sprintf("%+v", out)
+	}
+	for _, c := range []struct {
+		pausedAt, toUs int64
+		want           string
+	}{
+		{400, 2000, "restart"}, {980, 2000, "restart"}, {1900, 2000, "restart"},
+		{2100, 2000, "restart"}, {5885, 2000, "restart"},
+		{200, 2000, ""}, {980, 980_000, ""}, {1400, 1_300_000, ""},
+	} {
+		for _, playedFirst := range []bool{false, true} {
+			m := NewMPRIS()
+			m.setOwner("org.mpris.MediaPlayer2.player", owner)
+			// As the snapshot at the session's start: paused pausedAt ms in.
+			m.mu.Lock()
+			m.last, m.clock = song, posClock{ms: c.pausedAt, at: t0}
+			m.mu.Unlock()
+			at := t0.Add(3 * time.Second)
+			var got []Event
+			if playedFirst {
+				got = append(got, m.handle(nil, status("Playing"), at)...)
+				got = append(got, m.handle(nil, seeked(c.toUs), at.Add(30*time.Millisecond))...)
+			} else {
+				got = append(got, m.handle(nil, seeked(c.toUs), at)...)
+				got = append(got, m.handle(nil, status("Playing"), at.Add(30*time.Millisecond))...)
+			}
+			what := fmt.Sprintf("paused at %d ms, back to %d µs, played first %v", c.pausedAt, c.toUs, playedFirst)
+			if r := restarts(t, what, got); r != c.want {
+				t.Errorf("%s: %q, want %q", what, r, c.want)
+			}
+		}
+	}
+
+	// Where the clock only reckons the item stands, at a pause, it may be
+	// ahead of the player, which may then say a little less: no restart.
+	m := NewMPRIS()
+	m.setOwner("org.mpris.MediaPlayer2.player", owner)
+	m.handle(nil, changed(map[string]dbus.Variant{"Metadata": metadata, "PlaybackStatus": dbus.MakeVariant("Playing")}), t0)
+	m.handle(nil, status("Paused"), t0.Add(1400*time.Millisecond))
+	if r := restarts(t, "reckoned", m.handle(nil, seeked(900_000), t0.Add(3*time.Second))); r != "" {
+		t.Errorf("1400 ms reckoned at the pause, the player at 900 ms: %q, want nothing", r)
+	}
+	// Given by the player, the same fall is a restart.
+	m.handle(nil, seeked(1_400_000), t0.Add(4*time.Second))
+	if r := restarts(t, "said", m.handle(nil, seeked(900_000), t0.Add(5*time.Second))); r != "restart" {
+		t.Errorf("1400 ms said by the player, then 900 ms: %q, want a restart", r)
 	}
 }
