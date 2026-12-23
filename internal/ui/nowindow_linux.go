@@ -8,8 +8,8 @@ import (
 
 const noWindowHelp = lang.NoWindowLinux
 
-// tell shows a desktop notification: started from its menu entry, the app
-// has no terminal to write to.
-func tell(fa fyne.App, title, text string) {
+// tellUser shows a desktop notification: started from its menu entry, the
+// app has no terminal to write to.
+func tellUser(fa fyne.App, title, text string) {
 	fa.SendNotification(fyne.NewNotification(title, text))
 }
