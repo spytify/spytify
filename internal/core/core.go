@@ -83,14 +83,16 @@ type Core struct {
 	// wakes is when the computer last woke from sleep: a capture may hear
 	// nothing after it.
 	wakes wakes
-	// playlist is the last session's, which keeps following track.keep
-	// until the next session starts.
+	// playlist is the last session's, which keeps following the core's
+	// events until the next session starts.
 	playlist atomic.Pointer[playlist]
 	// saving are the playlists of the sessions whose takes are still on
-	// their way to their files: each follows them after the next session
-	// began.
+	// their way to their files, kept ones included: each follows them after
+	// the next session began. A count of what each waits for.
 	savingMu sync.Mutex
-	saving   map[*playlist]bool
+	saving   map[*playlist]int
+	// names are the playlist files the core's playlists took.
+	names playlistNames
 
 	// fin turns takes into files, one ffmpeg at a time, for every session
 	// and track.keep: a take goes on to its file after its session ended.
@@ -590,12 +592,8 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	}, started, func() bool {
 		return c.store.Values().Bool(settings.OutputPlaylist)
 	}, c.log)
-	c.savingMu.Lock()
-	if c.saving == nil {
-		c.saving = map[*playlist]bool{}
-	}
-	c.saving[list] = true
-	c.savingMu.Unlock()
+	list.names = &c.names
+	c.follow(list)
 	c.playlist.Store(list)
 	fin := c.fin
 	tally := fin.begin()
@@ -616,6 +614,7 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		},
 		sinceWake:     func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
 		playlist:      list.name,
+		list:          list,
 		health:        captureHealth(capt),
 		defaultPlayer: c.env.Target.IsDefault(),
 	}, opts)
@@ -652,15 +651,37 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		fin.then(func() {
 			cnt := tally.get()
 			c.log.Infof("session %s ended: %d recorded, %d skipped", id, cnt.Recorded, cnt.Skipped)
-			c.savingMu.Lock()
-			delete(c.saving, list)
-			c.savingMu.Unlock()
 			// Its takes saved after it are in its playlist once it is counted.
-			list.flush()
+			c.unfollow(list)
 		})
 		close(done)
 	}()
 	return id, nil
+}
+
+// follow has list follow the core's events until as many unfollow.
+func (c *Core) follow(list *playlist) {
+	c.savingMu.Lock()
+	defer c.savingMu.Unlock()
+	if c.saving == nil {
+		c.saving = map[*playlist]int{}
+	}
+	c.saving[list]++
+}
+
+// unfollow undoes a follow: with none left, the playlist is written as it
+// stands.
+func (c *Core) unfollow(list *playlist) {
+	c.savingMu.Lock()
+	c.saving[list]--
+	done := c.saving[list] <= 0
+	if done {
+		delete(c.saving, list)
+	}
+	c.savingMu.Unlock()
+	if done {
+		list.flush()
+	}
 }
 
 // playlists are the ones that follow the core's events: the last
@@ -731,8 +752,15 @@ func (c *Core) Keep(id string) error {
 	}
 	j.keep, j.partial, j.rejected = true, true, ""
 	j.suffix = suffix
-	// Counted in the running session, or the last one, as it is saved now.
+	// Counted in the running session, or the last one, as it is saved now,
+	// and in its own session's playlist, which follows it until it is.
 	j.tally = nil
+	if list := j.list; list != nil {
+		c.follow(list)
+		c.fin.enqueue(j)
+		c.fin.then(func() { c.unfollow(list) })
+		return nil
+	}
 	c.fin.enqueue(j)
 	return nil
 }

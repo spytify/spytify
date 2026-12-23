@@ -62,6 +62,9 @@ type finishJob struct {
 	// tally is the counters of the session the take is counted in, which
 	// it goes on counting in after the session ends.
 	tally *tally
+	// list is the playlist of the session the take is from: kept after it,
+	// the take goes in.
+	list *playlist
 }
 
 // tally is a session's counters.

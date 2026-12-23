@@ -515,6 +515,7 @@ func (s *Session) closeSegment(c *segment, end int64) {
 		pauseFade: c.pauseFade,
 		lowVolume: c.lowVolume,
 		muted:     c.muted,
+		list:      s.deps.list,
 		ended:     time.Now(),
 	})
 	if s.opts.SingleTrack {

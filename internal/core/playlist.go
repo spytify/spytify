@@ -30,6 +30,9 @@ type playlist struct {
 	log   *Logger
 	// rename puts the playlist's new file in place of the last.
 	rename func(from, to string) error
+	// names are the files the core's playlists took; nil looks at the
+	// disk only.
+	names *playlistNames
 
 	mu sync.Mutex
 	// pending is the text to write next; the writer takes it off its own
@@ -146,7 +149,8 @@ func (p *playlist) name() string {
 
 // file is where the playlist is written: the output folder's Playlists,
 // named after the session's start, with " (2)" and up when another session
-// of that minute wrote one. The folder and name are picked once.
+// of that minute wrote one or took its name. The folder and name are
+// picked once.
 func (p *playlist) file() string {
 	if p.path != "" {
 		return p.path
@@ -154,10 +158,35 @@ func (p *playlist) file() string {
 	p.root = p.out()
 	base := p.start.Format("2006-01-02 15.04")
 	p.path = filepath.Join(p.root, playlistDir, base+".m3u8")
-	for n := 2; exists(p.path); n++ {
+	for n := 2; !p.names.claim(p.path); n++ {
 		p.path = filepath.Join(p.root, playlistDir, fmt.Sprintf("%s (%d).m3u8", base, n))
 	}
 	return p.path
+}
+
+// playlistNames are the playlist files taken, written or not yet: a
+// session's playlist is named as it ends, but written once its takes are
+// saved, which can be after the next session of that minute picked one.
+type playlistNames struct {
+	mu    sync.Mutex
+	taken map[string]bool
+}
+
+// claim takes path when no file is there and no playlist took it.
+func (n *playlistNames) claim(path string) bool {
+	if n == nil {
+		return !exists(path)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.taken[path] || exists(path) {
+		return false
+	}
+	if n.taken == nil {
+		n.taken = map[string]bool{}
+	}
+	n.taken[path] = true
+	return true
 }
 
 // write hands the writer the tracks whose files are known, in the order

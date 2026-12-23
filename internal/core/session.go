@@ -108,6 +108,8 @@ type sessionDeps struct {
 	sinceWake func() (time.Duration, bool)
 	// playlist is the session's playlist file as it ends, "" for none.
 	playlist func() string
+	// list is the session's playlist, which its takes kept after it follow.
+	list *playlist
 	// health is what the capture says of itself when it stalls; nil when
 	// it says nothing.
 	health func() map[string]string

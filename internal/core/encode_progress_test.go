@@ -525,22 +525,9 @@ func TestEachSessionKeepsItsOwnCovers(t *testing.T) {
 	}
 	// The next session records the same tracks again, beside the first ones.
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"tags.cover": true, "recorder.duplicates": "suffix"})
-	ended := func(n int) func() bool {
-		return func() bool {
-			idle := 0
-			for _, ev := range s.events.all() {
-				if isState(proto.StateIdle)(ev) {
-					idle++
-				}
-			}
-			return idle >= n
-		}
-	}
 	for n, picture := range pictures {
-		// A session's ID, which its takes' hold, is when it began to the
-		// second.
 		if n > 0 {
-			time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+			nextSecond()
 		}
 		if err := os.WriteFile(art, picture, 0o644); err != nil {
 			t.Fatal(err)
@@ -548,7 +535,7 @@ func TestEachSessionKeepsItsOwnCovers(t *testing.T) {
 		if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(t, ended(n+1), fmt.Sprintf("session %d ended", n+1))
+		awaitEnded(t, s, n+1)
 	}
 	ff.open(t)
 	s.core.Wait()
@@ -567,5 +554,107 @@ func TestEachSessionKeepsItsOwnCovers(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("covers given to ffmpeg, a session's 3 takes then the next's:\n got %v\nwant %v\n%s", got, want, s.logs)
+	}
+}
+
+// nextSecond waits for the next second: a session's ID, which its takes'
+// hold, is when it began to the second.
+func nextSecond() {
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+}
+
+// ended are the idle states the sessions ended with, in turn.
+func ended(s *scenario) []proto.SessionStateEvent {
+	var out []proto.SessionStateEvent
+	for _, ev := range s.events.all() {
+		var st proto.SessionStateEvent
+		if isState(proto.StateIdle)(ev) && ev.Decode(&st) == nil {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// awaitEnded waits until n sessions have ended.
+func awaitEnded(t *testing.T, s *scenario, n int) {
+	t.Helper()
+	waitFor(t, func() bool { return len(ended(s)) >= n }, fmt.Sprintf("session %d ended", n))
+}
+
+// Two sessions of one minute have a playlist each when the first one's
+// takes are saved after the next began: the name the first one took as it
+// ended, written once they are saved, stays its own.
+func TestTwoSessionsOfAMinuteHaveAPlaylistEach(t *testing.T) {
+	if now := time.Now(); now.Second() >= 50 {
+		time.Sleep(time.Until(now.Truncate(time.Minute).Add(time.Minute)))
+	}
+	tls := []*fake.Timeline{loadTimeline(t, "basic"), loadTimeline(t, "basic")}
+	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true, "recorder.duplicates": "suffix"})
+	for n := range 2 {
+		if n > 0 {
+			nextSecond()
+		}
+		if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+			t.Fatal(err)
+		}
+		awaitEnded(t, s, n+1)
+	}
+	ff.open(t)
+	s.core.Wait()
+	states := ended(s)
+	if a, b := states[0].Playlist, states[1].Playlist; a == "" || a == b {
+		t.Fatalf("the sessions named %q and %q", a, b)
+	}
+	var lists []string
+	for _, st := range states {
+		data, err := os.ReadFile(st.Playlist)
+		if err != nil {
+			t.Fatalf("the playlist a session named: %v", err)
+		}
+		if n := strings.Count(string(data), "#EXTINF:"); n != 3 {
+			t.Errorf("%s lists %d tracks, want its session's 3:\n%s", filepath.Base(st.Playlist), n, data)
+		}
+		lists = append(lists, string(data))
+	}
+	if lists[0] == lists[1] {
+		t.Errorf("both list the same files:\n%s", lists[0])
+	}
+}
+
+// A take kept after the next session began goes in its own session's
+// playlist, as one kept before it: with the take saved after its session,
+// Keep anyway comes once it is.
+func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
+	tls := []*fake.Timeline{loadTimeline(t, "basic"), loadTimeline(t, "basic")}
+	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true})
+	// Paper Lanterns starts at 6.5 s: stop 2 s into it, which leaves it to
+	// keep. The next session stops before its first track.
+	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 1)
+	nextSecond()
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.core.StopSession(true); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 2)
+	ff.open(t)
+	s.core.Wait()
+	id := idOf(s, "Paper Lanterns")
+	if err := s.core.Keep(id); err != nil {
+		t.Fatalf("keep %s: %v\n%s", id, err, s.logs)
+	}
+	s.core.Wait()
+	named := ended(s)[0].Playlist
+	data, err := os.ReadFile(named)
+	if err != nil {
+		t.Fatalf("the playlist the session named: %v", err)
+	}
+	if !strings.Contains(string(data), "Paper Lanterns (partial)") {
+		t.Errorf("the kept take is not in its session's playlist:\n%s", data)
 	}
 }
