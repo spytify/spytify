@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -151,12 +152,14 @@ func TestClearListDeletesTheCoversOfTheRowsItClears(t *testing.T) {
 	}
 }
 
-// A new session starts a new list: the last session's copies go.
+// A new session starts a new list: the last session's copies go, once its
+// last take, saved after the session ended, is in its file.
 func TestANewSessionDeletesTheLastSessionsCovers(t *testing.T) {
 	r := newCoverRig(t)
 	r.play(1)
 	r.play(2)
 	r.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
+	r.m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: trackID(2), Path: filepath.Join(r.out, "y.mp3"), DurationMs: 1000, Bytes: 4}))
 	r.a.render()
 	if got := r.copied(); len(got) != 2 {
 		t.Fatalf("copies %v, want the ended session's two while its list shows", got)
@@ -164,6 +167,20 @@ func TestANewSessionDeletesTheLastSessionsCovers(t *testing.T) {
 	r.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	r.a.render()
 	eventually(t, "the last session's covers were kept", func() bool { return len(r.copied()) == 0 })
+}
+
+// A take still on its way to its file as the next session starts keeps
+// its row, cover included; the saved takes' copies go.
+func TestATakeStillEncodingKeepsItsCoverInTheNextSession(t *testing.T) {
+	r := newCoverRig(t)
+	r.play(1)
+	r.play(2)
+	r.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
+	r.m.Apply(event(t, proto.EventTrackEncoding, proto.TrackEncodingEvent{ID: trackID(2), Phase: proto.PhaseEncode, Percent: 40}))
+	r.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	r.a.render()
+	kept := func() bool { got := r.copied(); return len(got) == 1 && strings.Contains(got[0], trackID(2)) }
+	eventually(t, "the covers are not the encoding take's alone", kept)
 }
 
 // A window opening replays the session's tracks: their copies stay and
