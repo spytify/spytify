@@ -195,6 +195,23 @@ func TestKeepableTakes(t *testing.T) {
 	}
 }
 
+// A take recorder.auto_save_partial saves goes from skipped to "Saved:
+// partial" with no Keep anyway: the recorder never offers it.
+func TestAnAutoSavedTakeReadsSavedPartial(t *testing.T) {
+	m := New()
+	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(started(t, "a", "First"))
+	m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "a", Reason: proto.SkipSeeked}))
+	m.Apply(started(t, "b", "Second"))
+	if r := m.Snapshot().Rows[0]; r.Keepable || r.StatusText() != fmt.Sprintf(lang.SkippedFor, lang.ReasonSeeked) {
+		t.Fatalf("before its file %+v", r)
+	}
+	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "a", Path: "/m/First (partial).flac", Partial: true}))
+	if r := m.Snapshot().Rows[0]; r.Keepable || r.Status != Saved || r.StatusText() != fmt.Sprintf(lang.SavedWith, "partial") {
+		t.Fatalf("saved %+v", r)
+	}
+}
+
 // A take in low quality says so, offers Keep anyway like a take cut short,
 // and once kept reads "Saved: low quality", not partial.
 func TestALowQualityTakeSaysSo(t *testing.T) {

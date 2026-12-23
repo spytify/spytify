@@ -53,6 +53,8 @@ var (
 	RecorderSkipDuplicatesForward = Key{"recorder.skip_duplicates_forward"}
 	// RecorderStopAtRecorded is recorder.stop_at_recorded, "Stop the session at the first track already recorded" in Settings.
 	RecorderStopAtRecorded = Key{"recorder.stop_at_recorded"}
+	// RecorderAutoSavePartial is recorder.auto_save_partial, "Auto-save partial tracks" in Settings.
+	RecorderAutoSavePartial = Key{"recorder.auto_save_partial"}
 	// RecorderSingleTrack is recorder.single_track, "Record a single track then stop" in Settings.
 	RecorderSingleTrack = Key{"recorder.single_track"}
 	// RecorderStopWithPlayer is recorder.stop_with_player, "Stop the session when the player stops or quits" in Settings.
@@ -67,6 +69,8 @@ var (
 	RecorderBoundaryWindowMs = Key{"recorder.boundary_window_ms"}
 	// RecorderPauseFadeDb is recorder.pause_fade_db, "Pause fade threshold (dB, 0 = off)" in Settings.
 	RecorderPauseFadeDb = Key{"recorder.pause_fade_db"}
+	// RecorderMinTakeS is recorder.min_take_s, "Shortest take to save (s, 0 = any)" in Settings.
+	RecorderMinTakeS = Key{"recorder.min_take_s"}
 	// RecorderSessionTimer is recorder.session_timer, "Stop the session after (0s = never)" in Settings.
 	RecorderSessionTimer = Key{"recorder.session_timer"}
 	// RecorderTargetLufs is recorder.target_lufs, "Target loudness (LUFS)" in Settings.

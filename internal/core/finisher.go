@@ -28,11 +28,6 @@ import (
 // short (a skip, a seek, a stop) and is not kept.
 const completeToleranceMs = 2000
 
-// An item with no declared length cannot be told whole, so one shorter
-// than this is taken for a bit of one. A whole track is kept whatever its
-// length.
-const minUnknownLengthMs = 30_000
-
 type finishJob struct {
 	id      string
 	info    meta.TrackInfo
@@ -223,6 +218,10 @@ type take struct {
 	// held is set once the audio is held for track.keep, which then owns
 	// the temp WAV.
 	held bool
+	// auto is a take cut short that recorder.auto_save_partial saves
+	// without track.keep: unlike a kept one, it is still checked for low
+	// quality.
+	auto bool
 
 	// soundStart and soundEnd are the take's first and last frames above
 	// recorder.silence_db; trimStart and trimEnd are what trim keeps of it.
@@ -236,6 +235,9 @@ type take struct {
 	final, part string
 	tagged      bool
 }
+
+// tagTimeout bounds the cover download and the WAV sidecar, each.
+var tagTimeout = 2 * time.Minute
 
 // process makes j's file, one step after the other. A step that reports
 // false ended the job: it skipped, held or failed the take.
@@ -260,13 +262,17 @@ func (f *finisher) process(j finishJob) {
 	if !f.complete(t) || !f.trim(t) || !f.goodQuality(t) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), tagTimeout)
 	f.fetchCover(ctx, t)
-	if !f.takeNumber(t) || !f.pickName(t) || !f.encode(ctx, t) {
+	cancel()
+	// No deadline on ffmpeg: a long track on a slow computer takes the time
+	// it takes; encode stops only a run that stopped moving (#956).
+	if !f.takeNumber(t) || !f.pickName(t) || !f.encode(context.Background(), t) {
 		return
 	}
 	if t.timings.Format == "wav" {
+		ctx, cancel := context.WithTimeout(context.Background(), tagTimeout)
+		defer cancel()
 		f.writeSidecar(ctx, t)
 	}
 	f.save(t)
@@ -275,15 +281,33 @@ func (f *finisher) process(j finishJob) {
 func msSince(t time.Time) int64 { return time.Since(t).Milliseconds() }
 
 // tooShort reports whether frames of an item with no declared length are
-// too few to be taken for a whole track.
+// too few to be taken for a whole track: under recorder.min_take_s, as it
+// cannot be told whole. A whole track is kept whatever its length.
 func (t *take) tooShort(frames int64) bool {
-	return t.length == 0 && !t.keep && t.format.MsFromFrames(frames) < minUnknownLengthMs
+	return t.length == 0 && !t.keep && t.format.MsFromFrames(frames) < t.minTakeMs()
+}
+
+// minTakeMs is recorder.min_take_s, in milliseconds.
+func (t *take) minTakeMs() int64 { return t.v.Int(settings.RecorderMinTakeS) * 1000 }
+
+// autoSave saves a take cut short as "<title> (partial)" without waiting
+// for track.keep, when recorder.auto_save_partial is on and at least
+// recorder.min_take_s of it played; it reports whether it does. A shorter
+// take is held for track.keep, as with the setting off.
+func (f *finisher) autoSave(t *take) bool {
+	if !t.v.Bool(settings.RecorderAutoSavePartial) || t.format.MsFromFrames(t.played) < t.minTakeMs() {
+		return false
+	}
+	f.log.Infof("%q: cut short after %d ms, saved as partial", t.info.Title, t.format.MsFromFrames(t.played))
+	t.keep, t.auto, t.partial, t.rejected, t.suffix = true, true, true, "", " (partial)"
+	return true
 }
 
 // complete reports whether the take is to be saved. One the session
 // rejected is held for track.keep, one with only silence is skipped
 // whatever its length or recorder.trim_silence, one cut short is skipped
-// and held, and one too short is skipped.
+// and held, and one too short is skipped. A take cut short, moved along
+// its track bar or stopped is saved partial instead when autoSave says so.
 func (f *finisher) complete(t *take) bool {
 	playedMs := t.format.MsFromFrames(t.played)
 	heard, err := f.sound(t)
@@ -293,6 +317,9 @@ func (f *finisher) complete(t *take) bool {
 		if !heard && err == nil {
 			f.log.Infof("%q: only silence, nothing to keep", t.info.Title)
 			return false
+		}
+		if err == nil && (t.rejected == proto.SkipIncomplete || t.rejected == proto.SkipSeeked) && f.autoSave(t) {
+			return true
 		}
 		t.held = f.keep.hold(t.finishJob, t.rejected)
 		return false
@@ -307,13 +334,16 @@ func (f *finisher) complete(t *take) bool {
 		return false
 	}
 	if !t.keep && (t.partial || (t.length > 0 && t.played < t.length-t.format.FramesFromMs(completeToleranceMs))) {
+		if f.autoSave(t) {
+			return true
+		}
 		f.log.Infof("%q: only %d of %d ms played, not kept", t.info.Title, playedMs, t.format.MsFromFrames(t.length))
 		f.skip(t.id, proto.SkipIncomplete)
 		t.held = f.keep.hold(t.finishJob, proto.SkipIncomplete)
 		return false
 	}
 	if t.tooShort(t.played) {
-		f.log.Infof("%q: %d ms of an item with no length, under %d s", t.info.Title, playedMs, minUnknownLengthMs/1000)
+		f.log.Infof("%q: %d ms of an item with no length, under %d s", t.info.Title, playedMs, t.minTakeMs()/1000)
 		f.skip(t.id, proto.SkipTooShort)
 		return false
 	}
@@ -359,10 +389,11 @@ func (f *finisher) trim(t *take) bool {
 }
 
 // goodQuality skips a take recorded too poorly for music, and holds it for
-// track.keep. Low quality skips a take that nothing before skipped, before
-// it takes a cover, a counter number or a name.
+// track.keep. Low quality skips a take that nothing before skipped, or one
+// autoSave would save partial, before it takes a cover, a counter number
+// or a name.
 func (f *finisher) goodQuality(t *take) bool {
-	if !t.keep && poorFormat(t.format) {
+	if (!t.keep || t.auto) && poorFormat(t.format) {
 		f.log.Infof("%q: recorded at %s, too poor for music, not kept", t.info.Title, t.format)
 		f.skip(t.id, proto.SkipLowQuality)
 		t.held = f.keep.hold(t.finishJob, proto.SkipLowQuality)
@@ -486,7 +517,7 @@ func (f *finisher) encode(ctx context.Context, t *take) bool {
 	}
 	short, err := f.ffmpeg.Encode(ctx, job)
 	t.tagged = job.Tags != nil
-	if err != nil && job.Tags != nil && ctx.Err() == nil {
+	if err != nil && job.Tags != nil && ctx.Err() == nil && !errors.Is(err, encode.ErrStalled) {
 		tagErr := err
 		job.Tags, t.tagged = nil, false
 		if short, err = f.ffmpeg.Encode(ctx, job); err == nil {
