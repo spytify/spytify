@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/spytify/spytify/internal/capture"
@@ -165,8 +166,8 @@ func (s *Session) write(c *segment, from, to int64) {
 		if _, err := c.w.Write(data); err != nil {
 			s.dropWriter(c)
 			c.reason = proto.SkipIncomplete
-			if !s.outOfRoom(err) && !s.outputLost(err) {
-				s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorWrite, Msg: err.Error(), Denied: denied(err)})
+			if !s.outOfRoom(err) {
+				s.writeFailed(c, proto.ErrorWrite, err)
 			}
 		}
 	}
@@ -290,12 +291,10 @@ func (s *Session) classify(seg *segment) {
 		w, err := s.tempWAV(seg.id, seg.format)
 		if err != nil {
 			seg.reason = proto.SkipIncomplete
-			if !s.outputLost(err) {
-				s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorTempFile, Msg: err.Error(), Denied: denied(err)})
-			}
+			s.writeFailed(seg, proto.ErrorTempFile, err)
 			return
 		}
-		seg.w = w
+		seg.w, seg.opened = w, time.Now()
 	}
 }
 
@@ -357,16 +356,59 @@ func (s *Session) outOfRoom(err error) bool {
 	return true
 }
 
+// writeFailed reports a temp file that could not be created or written
+// to, with what may have broken it: code, or output_dir when the output
+// folder went with it.
+func (s *Session) writeFailed(c *segment, code proto.ErrorCode, err error) {
+	facts := s.writeFacts(c, err)
+	if !s.outputLost(err, facts) {
+		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: code, Msg: err.Error(), Denied: denied(err), Facts: facts})
+	}
+}
+
+// writeFacts say what may have broken a temp file, for the bug tracker:
+// the error number and where the output folder is, never its path; how
+// long the player's last pause lasted, and how long ago it ended; how long
+// the take's file had been open; and how long ago the computer woke from
+// sleep. A share that dropped, or a drive that went to sleep, during a
+// long pause breaks the file held open over it, even with the folder back
+// (#971).
+func (s *Session) writeFacts(c *segment, err error) map[string]string {
+	v := s.deps.values()
+	facts := outputFacts(v.Path(settings.OutputDir), err, v.String(settings.OutputDir) == settings.Defaults().String(settings.OutputDir))
+	now := time.Now()
+	facts["write.pause_s"], facts["write.since_pause_s"] = "none", "none"
+	switch {
+	case !s.pausedAt.IsZero():
+		facts["write.pause_s"], facts["write.since_pause_s"] = wholeSeconds(now.Sub(s.pausedAt)), "paused"
+	case !s.resumedAt.IsZero():
+		facts["write.pause_s"], facts["write.since_pause_s"] = wholeSeconds(s.pause), wholeSeconds(now.Sub(s.resumedAt))
+	}
+	facts["write.file_age_s"] = "none"
+	if !c.opened.IsZero() {
+		facts["write.file_age_s"] = wholeSeconds(now.Sub(c.opened))
+	}
+	facts["write.since_wake_s"] = "none"
+	if s.deps.sinceWake != nil {
+		if d, ok := s.deps.sinceWake(); ok {
+			facts["write.since_wake_s"] = wholeSeconds(d)
+		}
+	}
+	return facts
+}
+
+func wholeSeconds(d time.Duration) string { return strconv.FormatInt(int64(d.Seconds()), 10) }
+
 // outputLost tells, once a temp file could not be created or written to,
 // whether the output folder went with it: its drive unplugged or its share
 // gone. Nothing more can be recorded then, this track included, and the
 // recording stops at once. The folder is only looked at after such an
 // error.
-func (s *Session) outputLost(err error) bool {
+func (s *Session) outputLost(err error, facts map[string]string) bool {
 	if _, gone := os.Stat(s.tmpDir); gone == nil {
 		return false
 	}
-	s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorOutputDir, Msg: "the output folder cannot be reached, so the recording stopped: " + err.Error()})
+	s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorOutputDir, Msg: "the output folder cannot be reached, so the recording stopped: " + err.Error(), Facts: facts})
 	s.Stop(true)
 	return true
 }
@@ -454,7 +496,7 @@ func (s *Session) closeSegment(c *segment, end int64) {
 			}
 			return
 		}
-		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorWrite, Msg: err.Error(), Denied: denied(err)})
+		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorWrite, Msg: err.Error(), Denied: denied(err), Facts: s.writeFacts(c, err)})
 	}
 	c.w = nil
 	info := c.info
