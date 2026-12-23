@@ -16,10 +16,18 @@ const (
 
 // WAVWriter streams PCM to a WAV file and fixes the header sizes on Close.
 type WAVWriter struct {
-	f      *os.File
+	f      File
 	w      *bufio.Writer
 	format Format
 	frames int64
+}
+
+// File is what a WAVWriter writes to: an *os.File, or, in tests, one whose
+// writes fail as a full disk's do.
+type File interface {
+	io.WriteSeeker
+	io.Closer
+	Name() string
 }
 
 // CreateWAV creates path and writes a header for format.
@@ -28,6 +36,11 @@ func CreateWAV(path string, format Format) (*WAVWriter, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewWAV(f, format)
+}
+
+// NewWAV writes a header for format to f, which the writer then owns.
+func NewWAV(f File, format Format) (*WAVWriter, error) {
 	w := &WAVWriter{f: f, w: bufio.NewWriterSize(f, 1<<20), format: format}
 	if err := w.header(0); err != nil {
 		f.Close()
