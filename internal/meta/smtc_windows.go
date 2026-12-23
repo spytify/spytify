@@ -99,33 +99,58 @@ func (w *winSMTC) do(f func() error) error {
 	return <-done
 }
 
-// await waits for op and gives its result, which the caller releases
-// when it is an object.
+// await waits for op and gives its result, an object the caller
+// releases.
 func await(op *foundation.IAsyncOperation) (unsafe.Pointer, error) {
 	defer op.Release()
+	if err := waitFor(op); err != nil {
+		return nil, err
+	}
+	return op.GetResults()
+}
+
+// awaitBool waits for op, whose result is a boolean.
+func awaitBool(op *foundation.IAsyncOperation) (bool, error) {
+	defer op.Release()
+	if err := waitFor(op); err != nil {
+		return false, err
+	}
+	// The boolean is one byte. Through op.GetResults it would be a
+	// pointer: true is 0x1 there, and the runtime stops the program when
+	// it finds that as it moves the stack (#968).
+	var b byte
+	hr, _, _ := syscall.SyscallN(op.VTable().GetResults, uintptr(unsafe.Pointer(op)), uintptr(unsafe.Pointer(&b)))
+	if hr != 0 {
+		return false, ole.NewError(hr)
+	}
+	return b != 0, nil
+}
+
+// waitFor waits for op to complete.
+func waitFor(op *foundation.IAsyncOperation) error {
 	info := (*foundation.IAsyncInfo)(unsafe.Pointer(op.MustQueryInterface(ole.NewGUID(foundation.GUIDIAsyncInfo))))
 	defer info.Release()
 	deadline := time.Now().Add(smtcCallTimeout)
 	for wait := awaitFirst; ; wait = nextAwait(wait) {
 		st, err := info.GetStatus()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		switch st {
 		case foundation.AsyncStatusCompleted:
-			return op.GetResults()
+			return nil
 		case foundation.AsyncStatusCanceled:
-			return nil, errors.New("the call was canceled")
+			return errors.New("the call was canceled")
 		case foundation.AsyncStatusError:
 			code, err := info.GetErrorCode()
 			if err != nil {
-				return nil, err
+				return err
 			}
-			return nil, ole.NewError(uintptr(uint32(code.Value)))
+			return ole.NewError(uintptr(uint32(code.Value)))
 		}
 		if time.Now().After(deadline) {
 			info.Cancel()
-			return nil, fmt.Errorf("no answer in %s", smtcCallTimeout)
+			return fmt.Errorf("no answer in %s", smtcCallTimeout)
 		}
 		time.Sleep(wait)
 	}
@@ -420,12 +445,11 @@ func (w *winSMTC) control(names []string, cmd proto.PlayerCmd) error {
 		if err != nil {
 			return err
 		}
-		// The result is a boolean, in the first byte of the pointer.
-		ok, err := await(op)
+		ok, err := awaitBool(op)
 		if err != nil {
 			return err
 		}
-		if byte(uintptr(ok)) == 0 {
+		if !ok {
 			return errRefused
 		}
 		return nil
