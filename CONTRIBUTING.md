@@ -119,6 +119,7 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
 - **macOS capture**, against what `afplay` plays. It needs the System Audio Recording permission, so not in CI: `go test -tags macos_capture -v ./test/macos/`.
 - **AppleScript**, against FakePlayer ([`macos/fakeplayer`](macos/fakeplayer)), a scriptable app that plays a timeline: `scripts/build-fakeplayer-macos.sh && SPYTIFY_FAKE_APP=$PWD/bin/FakePlayer.app go test -run TestJXAWithTheFakePlayer -v ./internal/meta/`.
 - **Sentry**, against a fake server ([`internal/telemetry/fakesentry`](internal/telemetry/fakesentry)): with the bug tracker off, nothing may reach it; with Sentry out of reach, every call must return. Against a real test project: `SPYTIFY_SENTRY_LIVE_DSN=<dsn> go test -run TestLiveSentry -v ./internal/telemetry/`.
+- **The Windows desktop.** The tests that put something on the screen of whoever runs them (a file opened in Notepad, an Explorer window, a toast, a console window) run only on CI or with `SPYTIFY_REAL_OPEN=1`. Elsewhere, the toast is handed to a stand-in for Windows.
 - **A real player.** `gate1` writes ten test tracks to play from the player's local files, then compares each recording with its track by the same rule:
 
   ```sh
