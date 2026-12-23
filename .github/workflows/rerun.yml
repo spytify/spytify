@@ -4,7 +4,8 @@ name: rerun
 # none of them picks up within some 15 to 60 minutes, and the required
 # unit (macos-15) check most often ends that way. Once a ci run is over,
 # this runs again the jobs it lost for want of a runner, and only when they
-# are all it lost: three times at most (scripts/ci/rerun-no-runner.sh).
+# are all it lost and its commit is still the head of its open pull request
+# or branch: three times at most (scripts/ci/rerun-no-runner.sh).
 #
 # workflow_run takes this file from main, and the job runs no code of the
 # pull request: it reads the run's jobs and asks GitHub to run them again.
@@ -20,7 +21,18 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'
+    # A run that a newer push replaced starts no job: its pull request's
+    # head, as the event gives it, is another commit (or the pull request
+    # is closed, and the event links to none), and on main github.sha is
+    # the branch's head. A fork's pull request, which the event links to
+    # none either, is left to the script.
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+      && (github.event.workflow_run.event != 'pull_request'
+        || github.event.workflow_run.head_repository.full_name != github.repository
+        || github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha)
+      && (github.event.workflow_run.event != 'push' || github.event.workflow_run.head_branch != 'main'
+        || github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
