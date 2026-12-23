@@ -424,3 +424,42 @@ func TestATakeSavedAfterTheNextSessionBeganIsIndexedInItsFolder(t *testing.T) {
 		t.Errorf("the old folder's index has no line for the track: %q", idx)
 	}
 }
+
+// A session's takes saved after it ended go in its playlist, the one it
+// named as it ended, once they are saved: with no session after it, and
+// with the next one begun meanwhile, whose playlist they are not in.
+func TestTakesSavedAfterTheSessionAreInItsPlaylist(t *testing.T) {
+	for _, next := range []bool{false, true} {
+		t.Run(map[bool]string{false: "alone", true: "next session begun"}[next], func(t *testing.T) {
+			s, ff := fakeScenario(t, "basic", "gate", map[string]any{"output.playlist": true})
+			if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+				t.Fatal(err)
+			}
+			idle := awaitEvent(t, s, "idle session", isState(proto.StateIdle))
+			var st proto.SessionStateEvent
+			if s.events.all()[idle].Decode(&st) != nil || st.Playlist == "" {
+				t.Fatalf("the session named no playlist: %+v", st)
+			}
+			if next {
+				if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.core.StopSession(true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ff.open(t)
+			s.core.Wait()
+			if saved, _ := outcome(t, s); len(saved) != 3 {
+				t.Fatalf("saved %v\n%s", saved, s.logs)
+			}
+			data, err := os.ReadFile(st.Playlist)
+			if err != nil {
+				t.Fatalf("the playlist the session named: %v", err)
+			}
+			if n := strings.Count(string(data), "#EXTINF:"); n != 3 {
+				t.Errorf("the playlist lists %d tracks, want the session's 3:\n%s", n, data)
+			}
+		})
+	}
+}

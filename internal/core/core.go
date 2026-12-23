@@ -86,6 +86,11 @@ type Core struct {
 	// playlist is the last session's, which keeps following track.keep
 	// until the next session starts.
 	playlist atomic.Pointer[playlist]
+	// saving are the playlists of the sessions whose takes are still on
+	// their way to their files: each follows them after the next session
+	// began.
+	savingMu sync.Mutex
+	saving   map[*playlist]bool
 
 	// fin turns takes into files, one ffmpeg at a time, for every session
 	// and track.keep: a take goes on to its file after its session ended.
@@ -139,7 +144,7 @@ func (c *Core) SetShutdown(fn func()) {
 }
 
 func (c *Core) emit(method string, payload any) {
-	if list := c.playlist.Load(); list != nil {
+	for _, list := range c.playlists() {
 		list.observe(payload)
 	}
 	raw, err := json.Marshal(payload)
@@ -585,6 +590,12 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	}, started, func() bool {
 		return c.store.Values().Bool(settings.OutputPlaylist)
 	}, c.log)
+	c.savingMu.Lock()
+	if c.saving == nil {
+		c.saving = map[*playlist]bool{}
+	}
+	c.saving[list] = true
+	c.savingMu.Unlock()
 	c.playlist.Store(list)
 	fin := c.fin
 	tally := fin.begin()
@@ -641,10 +652,34 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		fin.then(func() {
 			cnt := tally.get()
 			c.log.Infof("session %s ended: %d recorded, %d skipped", id, cnt.Recorded, cnt.Skipped)
+			c.savingMu.Lock()
+			delete(c.saving, list)
+			c.savingMu.Unlock()
+			// Its takes saved after it are in its playlist once it is counted.
+			list.flush()
 		})
 		close(done)
 	}()
 	return id, nil
+}
+
+// playlists are the ones that follow the core's events: the last
+// session's, and the earlier ones whose takes are still being saved. A
+// take's ID holds its session's, so each takes in only its own.
+func (c *Core) playlists() []*playlist {
+	last := c.playlist.Load()
+	c.savingMu.Lock()
+	defer c.savingMu.Unlock()
+	out := make([]*playlist, 0, len(c.saving)+1)
+	if last != nil {
+		out = append(out, last)
+	}
+	for l := range c.saving {
+		if l != last {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // StopSession stops the running session.
