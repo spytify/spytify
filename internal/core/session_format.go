@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/pcm"
@@ -64,7 +65,7 @@ func (s *Session) formatChange(f pcm.Format) {
 		c.awaitStart, c.startDeadline = true, s.ms(startTimeoutMs)
 		if c.reason == "" {
 			if w, err := s.tempWAV(c.id, f); err == nil {
-				c.w = w
+				c.w, c.opened = w, time.Now()
 			} else {
 				c.reason = proto.SkipIncomplete
 			}
@@ -104,7 +105,7 @@ func (s *Session) reformat(f pcm.Format) {
 		if c.w != nil {
 			s.dropWriter(c)
 			if w, err := s.tempWAV(c.id, f); err == nil {
-				c.w = w
+				c.w, c.opened = w, time.Now()
 			} else {
 				c.reason = proto.SkipIncomplete
 			}

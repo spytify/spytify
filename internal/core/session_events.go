@@ -237,6 +237,9 @@ func (s *Session) onStatus(st meta.Status, positionMs, at int64, first bool) {
 	case meta.Playing:
 		s.seen = true
 		s.lastSound = time.Now()
+		if !s.pausedAt.IsZero() {
+			s.pause, s.resumedAt, s.pausedAt = time.Since(s.pausedAt), time.Now(), time.Time{}
+		}
 		if s.pausing {
 			// The audio may already be flowing, or start a moment later;
 			// in that case the silence before it is still cut.
@@ -247,6 +250,9 @@ func (s *Session) onStatus(st meta.Status, positionMs, at int64, first bool) {
 		}
 	case meta.Paused:
 		s.pausing, s.resumed = true, false
+		if s.pausedAt.IsZero() {
+			s.pausedAt = time.Now()
+		}
 		s.trimPause()
 	case meta.Stopped:
 		s.pausing, s.excising = false, false

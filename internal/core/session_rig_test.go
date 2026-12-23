@@ -71,6 +71,7 @@ type rig struct {
 	jobs     []string
 	controls []proto.PlayerCmd
 	levels   []proto.LevelEvent
+	errs     []proto.ErrorEvent
 	take     string
 }
 
@@ -181,6 +182,9 @@ func (r *rig) emit(method string, payload any) {
 			line += " of=" + p.Of
 		}
 	case proto.ErrorEvent:
+		r.mu.Lock()
+		r.errs = append(r.errs, p)
+		r.mu.Unlock()
 		msg := p.Msg
 		switch p.Code {
 		case "output_dir", "temp_file", "write":

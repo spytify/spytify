@@ -55,7 +55,9 @@ type segment struct {
 	outlived bool
 	drained  int64
 	w        *pcm.WAVWriter
-	reason   proto.SkipReason
+	// opened is when w's file was opened.
+	opened time.Time
+	reason proto.SkipReason
 	// recorded is where the file of a track skipped as already recorded
 	// is.
 	recorded recordedFile
@@ -177,7 +179,12 @@ type Session struct {
 	// warning is once per session. The take loses its length; others keep
 	// theirs (segment.outlived).
 	warnedLen bool
-	adMuted   bool
+	// pausedAt is when the player paused, zero while it plays; pause is
+	// how long its last pause lasted, and resumedAt when it ended. A temp
+	// file that cannot be written to says them (#971).
+	pausedAt, resumedAt time.Time
+	pause               time.Duration
+	adMuted             bool
 	// resolving is the change whose cut is being made, while cutAt runs:
 	// a mute or unmute it causes says how long after the player named the
 	// item it came.
