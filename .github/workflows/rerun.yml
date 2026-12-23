@@ -4,7 +4,8 @@ name: rerun
 # none of them picks up within some 15 to 60 minutes, and the required
 # unit (macos-15) check most often ends that way. Once a ci run is over,
 # this runs again the jobs it lost for want of a runner, and only when they
-# are all it lost: three times at most (scripts/ci/rerun-no-runner.sh).
+# are all it lost and no newer run of its branch or pull request exists:
+# three times at most (scripts/ci/rerun-no-runner.sh).
 #
 # workflow_run takes this file from main, and the job runs no code of the
 # pull request: it reads the run's jobs and asks GitHub to run them again.
