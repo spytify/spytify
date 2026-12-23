@@ -530,6 +530,24 @@ func TestPinnedSeeks(t *testing.T) {
 			r.send(meta.Event{Kind: meta.Seeked, Track: trackA, PositionMs: -1})
 			thenB(r)
 		}},
+		// #812 on Linux: A paused 980 ms in when the session starts, then
+		// played again from its start in the player's own window, which says
+		// it is back at its start before it plays: A is taken from its first
+		// sound.
+		"restart-from-the-player-while-paused": {endOnStop, nil, func(r *rig) {
+			r.track(trackA, 980)
+			r.status(meta.Paused)
+			r.quiet(500)
+			r.send(meta.Event{Kind: meta.TrackChanged, Track: trackA, PositionMs: 2, Restart: true})
+			r.quiet(300)
+			r.status(meta.Playing)
+			r.sound(1, 3000)
+			r.quiet(500)
+			r.track(trackB, 0)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		}},
 		// #812: A paused 980 ms in when the session starts, then started
 		// over from Spytify. The player gives no sign of it under 2 s in,
 		// and plays only 920 ms after Play: A is taken from its first
