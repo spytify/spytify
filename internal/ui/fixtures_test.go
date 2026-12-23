@@ -261,6 +261,10 @@ type recordingCore struct {
 	stops []proto.SessionStopParams
 	// controls are the player.control commands, in order.
 	controls []proto.PlayerCmd
+	// stopEncodes are the takes track.stop_encode named, shutdowns each
+	// core.shutdown's params, in order.
+	stopEncodes []string
+	shutdowns   []proto.CoreShutdownParams
 	// noOutput is an output folder that cannot be written to: its check
 	// fails and no session starts.
 	noOutput bool
@@ -312,6 +316,16 @@ func (c *recordingCore) handle(ctx context.Context, method string, params json.R
 		var p proto.PlayerControlParams
 		_ = json.Unmarshal(params, &p)
 		c.controls = append(c.controls, p.Cmd)
+	}
+	if method == proto.MethodTrackStopEncode {
+		var p proto.TrackStopEncodeParams
+		_ = json.Unmarshal(params, &p)
+		c.stopEncodes = append(c.stopEncodes, p.ID)
+	}
+	if method == proto.MethodCoreShutdown {
+		var p proto.CoreShutdownParams
+		_ = json.Unmarshal(params, &p)
+		c.shutdowns = append(c.shutdowns, p)
 	}
 	noOutput, silent, noSession, starting := c.noOutput, c.silent, c.noSession, c.starting
 	c.mu.Unlock()

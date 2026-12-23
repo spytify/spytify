@@ -195,3 +195,50 @@ func TestEveryNotificationGoesThroughSystemToast(t *testing.T) {
 		}
 	}
 }
+
+// The session ends with its capture: its counts are told once its last
+// take, still on its way to its file, is saved, and not twice. A session
+// started meanwhile is the news instead.
+func TestASessionEndedIsToldOnceItsLastTakeIsSaved(t *testing.T) {
+	a, m, _ := connectedApp(t)
+	sink := listen(a)
+	m.SetSettings(defaults())
+	a.hideToTray()
+	ended := []proto.Event{
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateWaiting}),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-001", Artist: "M83", Title: "Intro"}}),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-002", Artist: "M83", Title: "Outro"}}),
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}),
+		event(t, proto.EventTrackEncoding, proto.TrackEncodingEvent{ID: "s-001", Phase: proto.PhaseEncode, Percent: 50}),
+		event(t, proto.EventTrackEncoding, proto.TrackEncodingEvent{ID: "s-002", Phase: proto.PhaseWaiting}),
+	}
+	for _, ev := range ended {
+		m.Apply(ev)
+	}
+	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-001", Path: "/music/M83 - Intro.mp3"}))
+	if got := sink.noticed(); len(got) != 0 {
+		t.Fatalf("sent %q with a take still on its way", got)
+	}
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-002", Reason: proto.SkipEncodeStopped}))
+	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-009", Path: "/music/elsewhere.mp3"}))
+	want := []string{lang.RecordingStopped + ": " + fmt.Sprintf(lang.SavedSkipped, 1, 1)}
+	if got := sink.noticed(); !slices.Equal(got, want) {
+		t.Fatalf("sent %q, want %q", got, want)
+	}
+
+	// The next session starts before its last take is saved: no counts.
+	for _, ev := range []proto.Event{
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateWaiting}),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "t-001", Artist: "M83", Title: "Wait"}}),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "t-002", Artist: "M83", Title: "Reunion"}}),
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}),
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateWaiting}),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "t-001", Path: "/music/M83 - Wait.mp3"}),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "t-002", Path: "/music/M83 - Reunion.mp3"}),
+	} {
+		m.Apply(ev)
+	}
+	if got := sink.noticed(); !slices.Equal(got, want) {
+		t.Fatalf("sent %q for a session followed by the next", got)
+	}
+}

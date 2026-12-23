@@ -113,8 +113,53 @@ func showDialog(w fyne.Window, title string, content fyne.CanvasObject, dismiss,
 // centred and wrapped, the dialog as wide as it reads on one line, up to
 // 600 or nine tenths of the window, as Fyne's is.
 func showText(w fyne.Window, title, message, dismiss, confirm string, answered func(bool)) *dialog.CustomDialog {
-	label := &widget.Label{Text: message, Alignment: fyne.TextAlignCenter, Wrapping: fyne.TextWrapWord}
-	d, no := newDialog(w, title, label, dismiss, confirm, answered)
+	d, no := newDialog(w, title, textLabel(message), dismiss, confirm, answered)
+	showWide(w, d, message, no)
+	return d
+}
+
+// choice is a button of choose: its words and icon, whether it stands out,
+// and what it does once the dialog closed.
+type choice struct {
+	text string
+	icon fyne.Resource
+	lit  bool
+	do   func()
+}
+
+// choose is showText with a button for each choice, in order, the first
+// answering as Escape does.
+func choose(w fyne.Window, title, message string, choices ...choice) *dialog.CustomDialog {
+	d := dialog.NewCustomWithoutButtons(title, textLabel(message), w)
+	answer := func(c choice) func() {
+		return func() {
+			d.Hide()
+			if c.do != nil {
+				c.do()
+			}
+		}
+	}
+	var buttons []fyne.CanvasObject
+	for _, c := range choices {
+		if c.lit {
+			buttons = append(buttons, newLitButton(c.text, c.icon, widget.HighImportance, answer(c)).lit)
+		} else {
+			buttons = append(buttons, newIconButton(c.text, c.icon, answer(c)))
+		}
+	}
+	d.SetButtons(buttons)
+	showWide(w, d, message, answer(choices[0]))
+	return d
+}
+
+func textLabel(message string) *widget.Label {
+	return &widget.Label{Text: message, Alignment: fyne.TextAlignCenter, Wrapping: fyne.TextWrapWord}
+}
+
+// showWide shows d, its message centred and wrapped, as wide as the
+// message reads on one line, up to 600 or nine tenths of the window, as
+// Fyne's is; Escape does no.
+func showWide(w fyne.Window, d *dialog.CustomDialog, message string, no func()) {
 	// Fyne's dialog pads its content with 32 across, and a padding each side.
 	oneLine := widget.NewLabel(message).MinSize().Width + 32 + theme.Padding()*2
 	size := fyne.NewSize(min(oneLine, 600, w.Canvas().Size().Width*.9), 0)
@@ -127,7 +172,6 @@ func showText(w fyne.Window, title, message, dismiss, confirm string, answered f
 		top.Refresh()
 	}
 	closesOnEscape(w, no)
-	return d
 }
 
 // ask is dialog.ShowConfirm: No, then Yes.
