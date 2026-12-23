@@ -35,6 +35,17 @@ scripts/build-windows.sh                                             # Windows, 
   - Linux: `gcc`, `libgl1-mesa-dev`, `xorg-dev`, `libwayland-dev`, `libxkbcommon-dev`, `wayland-protocols` (Debian names).
   - macOS: the Xcode command line tools, which also build `spytify-tap`.
   - Windows: MinGW-w64 (`x86_64-w64-mingw32-gcc`, `-g++` and `-windres`), from Linux or macOS; it also builds `spytify-tap.exe` and puts the icon and version information in `Spytify.exe` ([`windows/spytify.rc`](windows/spytify.rc)). 7-Zip (`7z` or `7zz`) unpacks Mesa into `opengl\`: with no graphics driver offering OpenGL, the app draws its window with Mesa's, in software. For that, `Spytify.exe` must not link `opengl32.dll`, which go-gl/gl does: the script builds it with a copy of go-gl/gl whose loader is [`windows/go-gl-procaddr.go.in`](windows/go-gl-procaddr.go.in), and `checkexe` fails the build otherwise. A plain `go build` of the app links it, and draws without Mesa. `checkexe` also fails it when a binary carries data past its last section, as an unstripped link leaves its symbol table, or an export table, which cgo gives `Spytify.exe` for go-gl/glfw's callbacks and the script clears with `noexports`: antivirus engines take them for a hidden payload and a loader's entry points.
+  - On Windows itself, [MSYS2](https://www.msys2.org)'s MinGW-w64 GCC builds the app for a local run, in PowerShell:
+
+    ```powershell
+    C:\msys64\usr\bin\bash.exe -lc 'pacman -Syu --noconfirm'   # again when it first updates MSYS2 itself
+    C:\msys64\usr\bin\bash.exe -lc 'pacman -S --needed --noconfirm mingw-w64-x86_64-gcc'
+    $env:Path = "C:\msys64\mingw64\bin;$env:Path"
+    $env:CGO_ENABLED = '1'
+    go build -o bin/ ./cmd/spytify-ui
+    ```
+
+    That `bin\spytify-ui.exe` is a plain `go build`: no icon or version information, no Mesa, and the symbol and export tables `checkexe` refuses. It is not one to ship.
   - The ffmpeg of the Windows zip and of the macOS app is built from source by [`scripts/build-ffmpeg.sh`](scripts/build-ffmpeg.sh) (it needs `make` and `nasm`; on a Mac, `brew install nasm`), with only the encoders, filters and formats Spytify runs. The Mac's is universal and runs from macOS 14.2, as the app. `SPYTIFY_NO_FFMPEG=1` leaves it out of either build. Code that runs ffmpeg for something new adds the component to the script's list, with a test that runs it, and runs the tests with that build: the script says how.
 - What the app needs at run time (ffmpeg, PipeWire, the macOS permissions) is on the [Install](https://spytify.github.io/spytify/v2/install.html) page.
 - The macOS app is ad-hoc signed: macOS asks for its permissions again after every rebuild, and another Mac refuses it until it is signed and notarised.
@@ -47,6 +58,37 @@ Build variables, read from the environment or an untracked `build.env`; CI takes
 | `SPYTIFY_SENTRY_DSN` | the Sentry project of the [bug tracker](PRIVACY.md) | nothing is sent and the switch is hidden; a crash shows a dialog to report by hand |
 
 A version with `dev` or `+` in it, such as CI's, reports as the `development` environment. Run-time variables (`SPYTIFY_TARGET_*`, `SPYTIFY_FFMPEG`, `SPYTIFY_SOCKET`…) are on the [Advanced](https://spytify.github.io/spytify/v2/advanced.html#configuration) page.
+
+### Run from source
+
+`spytifyd --fake` plays a timeline of [`testdata/timelines`](testdata/timelines) through a scripted player inside the recorder, so a build from source runs with no player and no C compiler, only ffmpeg on `PATH`. On Windows, in PowerShell, from the repository:
+
+```powershell
+$env:CGO_ENABLED = '0'
+go build -o bin/ ./cmd/spytifyd ./cmd/spytify-cli
+$dev = "$env:TEMP\spytify-dev"
+$env:SPYTIFY_CONFIG = "$dev\config.toml"; $env:SPYTIFY_SOCKET = "$dev\spytify.sock"
+$env:LOCALAPPDATA = "$dev\local"; $env:APPDATA = "$dev\roaming"
+.\bin\spytifyd.exe --fake testdata\timelines\basic.json --fake-realtime --set "output.dir=$dev\out"
+```
+
+The four variables keep the run apart from an installed Spytify. `SPYTIFY_CONFIG` and `SPYTIFY_SOCKET` move the settings and the socket. `LOCALAPPDATA` moves the log, the crash reports and the session marker, which an installed app would take for its own. `APPDATA` moves the `.env`. They last as long as the window. Build before setting them, as `go build` keeps its cache under `LOCALAPPDATA` too. The log, debug lines included, goes to the console and to `%TEMP%\spytify-dev\local\Spytify\spytifyd.log`. In a second window:
+
+```powershell
+$env:SPYTIFY_SOCKET = "$env:TEMP\spytify-dev\spytify.sock"
+.\bin\spytify-cli.exe start      # three tagged MP3 files in %TEMP%\spytify-dev\out within 20 s
+.\bin\spytify-cli.exe events     # every event, as JSON lines
+.\bin\spytify-cli.exe shutdown
+```
+
+The app, built as above, joins that recorder from a third window. Set the same four variables, then:
+
+```powershell
+$env:SPYTIFY_TARGET_PROCESS = 'fakeplayer'
+.\bin\spytify-ui.exe
+```
+
+On Linux and macOS, the recorder and the client take the same flags. There, `SPYTIFY_CONFIG` and `SPYTIFY_SOCKET` move the settings and the socket. On Linux, `XDG_STATE_HOME` moves the log and the crash reports and `XDG_CONFIG_HOME` moves the `.env`.
 
 ## Settings
 
@@ -64,7 +106,7 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
 
 `internal/ui` takes 7 to 10 minutes under `-race`, and `go test` stops a package at 10 by default: give it 20, as CI does.
 
-- **Scenarios.** [`testdata/timelines`](testdata/timelines) drive the real core with a scripted player: notifications from 300 ms early to 800 ms late, gapless albums, ads, a sample-rate change, a pause, duplicates, skips, seeks. Each file must match its source by cross-correlation: peak within 2 ms of zero, residual under −50 dBFS. `spytifyd --fake <timeline>` plays one by hand.
+- **Scenarios.** [`testdata/timelines`](testdata/timelines) drive the real core with a scripted player: notifications from 300 ms early to 800 ms late, gapless albums, ads, a sample-rate change, a pause, duplicates, skips, seeks. Each file must match its source by cross-correlation: peak within 2 ms of zero, residual under −50 dBFS. `spytifyd --fake <timeline>` plays one by hand ([Run from source](#run-from-source)).
 - **Real PipeWire and MPRIS**, through `cmd/fakeplayer`; CI runs it in a container with no sound card:
 
   ```sh

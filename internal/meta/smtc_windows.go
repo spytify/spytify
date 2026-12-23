@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -170,17 +169,44 @@ func (w *winSMTC) find(names []string) (*control.GlobalSystemMediaTransportContr
 			return nil, err
 		}
 		s := (*control.GlobalSystemMediaTransportControlsSession)(p)
-		if id, err := s.GetSourceAppUserModelId(); err == nil {
-			id = strings.ToLower(id)
-			for _, name := range names {
-				if name != "" && strings.Contains(id, name) {
-					return s, nil
-				}
-			}
+		if id, err := s.GetSourceAppUserModelId(); err == nil && sessionOf(id, names) {
+			return s, nil
 		}
 		s.Release()
 	}
 	return nil, nil
+}
+
+func (w *winSMTC) apps() ([]string, error) {
+	var out []string
+	err := w.do(func() error {
+		m, err := w.sessionManager()
+		if err != nil {
+			return err
+		}
+		list, err := m.GetSessions()
+		if err != nil {
+			return err
+		}
+		defer list.Release()
+		n, err := list.GetSize()
+		if err != nil {
+			return err
+		}
+		for i := range n {
+			p, err := list.GetAt(i)
+			if err != nil {
+				return err
+			}
+			s := (*control.GlobalSystemMediaTransportControlsSession)(p)
+			if id, err := s.GetSourceAppUserModelId(); err == nil {
+				out = append(out, id)
+			}
+			s.Release()
+		}
+		return nil
+	})
+	return out, err
 }
 
 func (w *winSMTC) session(names []string) (*smtcSession, error) {
@@ -198,20 +224,8 @@ func (w *winSMTC) session(names []string) (*smtcSession, error) {
 		defer s.Release()
 		r := &smtcSession{Status: "stopped"}
 		r.App, _ = s.GetSourceAppUserModelId()
-		info, err := s.GetPlaybackInfo()
-		if err != nil {
+		if err := readPlaybackStatus(s, r); err != nil {
 			return err
-		}
-		st, err := info.GetPlaybackStatus()
-		info.Release()
-		if err != nil {
-			return err
-		}
-		switch st {
-		case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying:
-			r.Status = "playing"
-		case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused:
-			r.Status = "paused"
 		}
 		if err := readTimeline(s, r); err != nil {
 			if errors.Is(err, errNoTimeline) {
@@ -226,6 +240,30 @@ func (w *winSMTC) session(names []string) (*smtcSession, error) {
 		return w.readProperties(s, r)
 	})
 	return out, err
+}
+
+func readPlaybackStatus(s *control.GlobalSystemMediaTransportControlsSession, r *smtcSession) error {
+	info, err := s.GetPlaybackInfo()
+	if err != nil {
+		return err
+	}
+	// As with its timeline, the player can answer with no playback info
+	// and no error.
+	if info == nil {
+		return errNoPlaybackInfo
+	}
+	st, err := info.GetPlaybackStatus()
+	info.Release()
+	if err != nil {
+		return err
+	}
+	switch st {
+	case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying:
+		r.Status = "playing"
+	case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused:
+		r.Status = "paused"
+	}
+	return nil
 }
 
 func readTimeline(s *control.GlobalSystemMediaTransportControlsSession, r *smtcSession) error {

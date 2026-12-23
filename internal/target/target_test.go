@@ -72,6 +72,27 @@ func TestDefaultPlayerWhenUnset(t *testing.T) {
 	}
 }
 
+// The default player is known however its name was set; another process,
+// or a build without a default player, is not it (#960).
+func TestIsDefault(t *testing.T) {
+	defer func(p string) { DefaultProcess = p }(DefaultProcess)
+	DefaultProcess = "player"
+	for _, names := range [][]string{{"player"}, {"Player.exe"}, {"PLAYER"}, {"other", "player.exe"}} {
+		if !(Target{ProcessNames: names}).IsDefault() {
+			t.Errorf("%v is not the default player", names)
+		}
+	}
+	for _, names := range [][]string{{"other"}, {"other.exe"}, {"player2"}, nil} {
+		if (Target{ProcessNames: names}).IsDefault() {
+			t.Errorf("%v is the default player", names)
+		}
+	}
+	DefaultProcess = ""
+	if (Target{ProcessNames: []string{"player"}}).IsDefault() {
+		t.Error("a build without a default player has one")
+	}
+}
+
 func TestSaveUserTarget(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

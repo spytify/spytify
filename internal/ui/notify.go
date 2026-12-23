@@ -42,11 +42,13 @@ const (
 var stopCodes = map[proto.ErrorCode]bool{proto.ErrorDiskFull: true, proto.ErrorOutputDir: true, proto.ErrorCounterFull: true}
 
 // warnTitles title the problems that leave a session running with nothing
-// worth keeping: tracks that sound like a phone call, or no audio at all.
+// worth keeping: tracks that sound like a phone call, no audio at all, or
+// a player that tells nothing of what it plays.
 var warnTitles = map[proto.ErrorCode]string{
 	proto.ErrorCaptureLowQuality: lang.RecordingLowQuality,
 	proto.ErrorCaptureStalled:    lang.NothingRecorded,
 	proto.ErrorCaptureSilent:     lang.NothingRecorded,
+	proto.ErrorNoMediaSession:    lang.NothingRecorded,
 }
 
 // notify tells, while the window is hidden in the tray, what would

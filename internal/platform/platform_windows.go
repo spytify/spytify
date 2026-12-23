@@ -25,6 +25,7 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 	}
 	m := meta.NewSMTC()
 	m.Logf = b.logf
+	m.Running = func() bool { _, ok := target.FindProcess(t); return ok }
 	m.Target(t)
 	if helper, err := capture.FindTapHelper(b.TapHelper); err == nil {
 		m.Mixer = mixer{helper: helper, t: t, capture: c}
@@ -68,7 +69,7 @@ func (x mixer) SetVolume(v float64) error {
 }
 
 // Probe checks what the Windows backends need.
-func (b Backends) Probe() []proto.Check {
+func (b Backends) Probe(t target.Target) []proto.Check {
 	build := capture.WindowsBuild()
 	checks := []proto.Check{{ID: proto.CheckWindows, Name: "Windows 10 2004 or later", OK: capture.LoopbackSupported(build), Detail: fmt.Sprintf("build %d", build), Args: []string{fmt.Sprint(build)}}}
 	if p, err := capture.FindTapHelper(b.TapHelper); err != nil {
@@ -80,10 +81,42 @@ func (b Backends) Probe() []proto.Check {
 	} else {
 		checks = append(checks, proto.Check{ID: proto.CheckHelper, Name: "capture helper", OK: true, Detail: p, Args: []string{p}})
 	}
-	if err := meta.SMTCAnswers(); err != nil {
-		checks = append(checks, proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions", OK: false, Detail: err.Error()})
-	} else {
-		checks = append(checks, proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions", OK: true, Detail: "reads what plays through the media session API"})
+	_, running := target.FindProcess(t)
+	return append(checks, mediaSessionsCheck(meta.SMTCAnswers(), running, t.IsDefault(), func() (bool, []string, error) { return meta.SMTCSessionOf(t) }))
+}
+
+// mediaSessionsCheck is the media session API answering, and when the
+// player runs, the player's own session in it: without one, the player
+// tells Windows nothing of what it plays (#960). isDefault is the player
+// the build records by default, whose setting the window can name.
+func mediaSessionsCheck(answers error, running, isDefault bool, sessionOf func() (bool, []string, error)) proto.Check {
+	c := proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions"}
+	if answers != nil {
+		c.Detail = answers.Error()
+		return c
 	}
-	return checks
+	c.OK, c.Detail = true, "reads what plays through the media session API"
+	if !running {
+		return c
+	}
+	found, apps, err := sessionOf()
+	if err != nil {
+		c.OK, c.Detail = false, err.Error()
+		return c
+	}
+	if !found {
+		c.OK = false
+		why := "no_session"
+		c.Detail = "the player runs but publishes no media session; sessions: " + meta.SessionsText(apps)
+		if meta.NoAppID(apps) {
+			why = proto.NoAppID
+			c.Detail = "the player runs, and Windows lists a media session with no app id, which cannot be matched to the player; sessions: " + meta.SessionsText(apps)
+		}
+		whose := "other_player"
+		if isDefault {
+			whose = proto.DefaultPlayer
+		}
+		c.Args = append([]string{why, whose}, apps...)
+	}
+	return c
 }

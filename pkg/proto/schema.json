@@ -138,6 +138,9 @@
         "code": {
           "type": "string"
         },
+        "default_player": {
+          "type": "boolean"
+        },
         "denied": {
           "type": "boolean"
         },
@@ -155,6 +158,9 @@
         },
         "msg": {
           "type": "string"
+        },
+        "no_app_id": {
+          "type": "boolean"
         },
         "source": {
           "$ref": "#/$defs/AudioSource"

@@ -25,7 +25,7 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 }
 
 // Probe checks what the macOS backends need.
-func (b Backends) Probe() []proto.Check {
+func (b Backends) Probe(target.Target) []proto.Check {
 	var checks []proto.Check
 	v := capture.MacOSVersion()
 	checks = append(checks, proto.Check{ID: proto.CheckMacOS, Name: "macOS 14.2 or later", OK: capture.TapSupported(v), Detail: "macOS " + v, Args: []string{v}})

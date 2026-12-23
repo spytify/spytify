@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,8 @@ type smtcAPI interface {
 	control(names []string, cmd proto.PlayerCmd) error
 	// answers says whether the API gives its session manager.
 	answers() error
+	// apps gives the app id of every session there is.
+	apps() ([]string, error)
 }
 
 // SMTCAnswers says whether Windows' media session API answers: without
@@ -58,11 +61,68 @@ func SMTCAnswers() error {
 	return api.answers()
 }
 
+// SMTCSessionOf says whether the player t names has a media session, with
+// the app ids of the sessions there are. A player can run without one: it
+// then tells Windows nothing of what it plays (#960).
+func SMTCSessionOf(t target.Target) (bool, []string, error) {
+	api, err := openSMTC()
+	if err != nil {
+		return false, nil, err
+	}
+	apps, err := api.apps()
+	if err != nil {
+		return false, nil, err
+	}
+	var m SMTC
+	m.Target(t)
+	names := m.current()
+	return slices.ContainsFunc(apps, func(id string) bool { return sessionOf(id, names) }), apps, nil
+}
+
+// sessionOf says whether the session of app id is the player's: its app
+// id, which holds the executable or package name, contains one of names.
+func sessionOf(id string, names []string) bool {
+	id = strings.ToLower(id)
+	for _, name := range names {
+		if name != "" && strings.Contains(id, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// NoAppID says whether Windows lists a media session with no app id among
+// the app ids of the sessions there are: no player's name can be found in
+// it, so the player's own session may be that one (#965).
+func NoAppID(apps []string) bool {
+	return slices.ContainsFunc(apps, func(id string) bool { return strings.TrimSpace(id) == "" })
+}
+
+// SessionsText lists the app ids of the sessions there are, for the log and
+// the checks: "none" without any, "(no app id)" for a session with none.
+func SessionsText(apps []string) string {
+	if len(apps) == 0 {
+		return "none"
+	}
+	out := make([]string, len(apps))
+	for i, id := range apps {
+		if out[i] = id; strings.TrimSpace(id) == "" {
+			out[i] = "(no app id)"
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 var errRefused = errors.New("the player refused")
 
 // errNoTimeline is a session that answers its timeline with nothing: the
 // player is there, but says nothing of where it is for a moment.
 var errNoTimeline = errors.New("the session has no timeline")
+
+// errNoPlaybackInfo is a session that answers its playback info with
+// nothing: as with no timeline, the player is there but says nothing of
+// itself for a moment (#967).
+var errNoPlaybackInfo = errors.New("the session has no playback info")
 
 // noTimelineFor is how long a session with no timeline lasts before it is
 // reported while still going on; tests shorten it.
@@ -84,6 +144,10 @@ type SMTC struct {
 		SetVolume(v float64) error
 		Volumes() <-chan float64
 	}
+	// Running says whether the player's process runs: one with no media
+	// session then tells Windows nothing of what it plays. Nil, a missing
+	// session is never said.
+	Running func() bool
 
 	mu    sync.Mutex
 	names []string
@@ -137,6 +201,7 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 		defer tick.Stop()
 		lastErr := ""
 		var gap noTimeline
+		var missing noSession
 		for {
 			now := time.Now()
 			poll := p.poll(api, names, now)
@@ -146,14 +211,18 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 					m.Logf("now playing: %s", poll.Error)
 				}
 			}
-			// A session with no timeline says nothing of the player: the
-			// tracker keeps what it knew until the next read, rather than
-			// see the player gone and back in the middle of a track.
+			// A session with no timeline, or no playback info, says
+			// nothing of the player: the tracker keeps what it knew until
+			// the next read, rather than see the player gone and back in
+			// the middle of a track.
 			var evs []Event
 			if !poll.skip {
 				evs = tracker.next(poll)
 			}
 			if e, ok := gap.next(poll, now); ok {
+				evs = append(evs, e)
+			}
+			if e, ok := missing.next(poll, now, m.Running, api.apps); ok {
 				evs = append(evs, e)
 			}
 			for _, e := range evs {
@@ -188,8 +257,9 @@ func (p *smtcPoller) poll(api smtcAPI, names []string, now time.Time) playerPoll
 	if err != nil {
 		out.Error = err.Error()
 	}
-	if errors.Is(err, errNoTimeline) {
+	if errors.Is(err, errNoTimeline) || errors.Is(err, errNoPlaybackInfo) {
 		out.skip = true
+		out.noTimeline = errors.Is(err, errNoTimeline)
 		if s != nil {
 			out.State, out.app = s.Status, s.App
 		}
@@ -318,6 +388,11 @@ func (m *SMTC) Control(cmd proto.PlayerCmd) error {
 		m.ask.disarm()
 	}
 	switch {
+	case errors.Is(err, ErrNoPlayer) && m.Running != nil && m.Running():
+		if apps, aerr := api.apps(); aerr == nil && NoAppID(apps) {
+			return ErrNoAppID
+		}
+		return ErrNoMediaSession
 	case errors.Is(err, errRefused):
 		return fmt.Errorf("the player refused %q", cmd)
 	case err != nil:
@@ -363,6 +438,10 @@ type noTimeline struct {
 }
 
 func (g *noTimeline) next(p playerPoll, now time.Time) (Event, bool) {
+	// A read with no playback info says nothing of the timeline either.
+	if p.skip && !p.noTimeline {
+		return Event{}, false
+	}
 	if p.skip {
 		if g.reads == 0 {
 			g.from, g.state, g.app = now, p.State, p.app
@@ -381,4 +460,58 @@ func (g *noTimeline) next(p playerPoll, now time.Time) (Event, bool) {
 		"smtc.app":    g.app,
 	}}
 	return e, true
+}
+
+// noSessionFor is how long the player goes without a media session before
+// it is said; tests shorten it.
+var noSessionFor = 5 * time.Second
+
+// noSession says a player that runs with no media session for noSessionFor:
+// it tells Windows nothing of what it plays, so no track is ever seen
+// (#960). It says too when that is over: the session came, or the player
+// quit. Whether the player runs is asked once per noSessionFor at most, as
+// finding its process lists them all.
+type noSession struct {
+	since    time.Time
+	reported bool
+}
+
+func (n *noSession) next(p playerPoll, now time.Time, running func() bool, apps func() ([]string, error)) (Event, bool) {
+	if p.Running || p.skip {
+		n.since = time.Time{}
+		return n.over()
+	}
+	if running == nil || p.Error != "" {
+		return Event{}, false
+	}
+	if n.since.IsZero() {
+		n.since = now
+	}
+	if now.Sub(n.since) < noSessionFor {
+		return Event{}, false
+	}
+	n.since = now
+	if !running() {
+		return n.over()
+	}
+	if n.reported {
+		return Event{}, false
+	}
+	n.reported = true
+	e := Event{Kind: NoMediaSession, PositionMs: -1}
+	if list, err := apps(); err != nil {
+		e.Facts = map[string]string{"smtc.sessions": "unknown: " + err.Error()}
+	} else {
+		e.Facts = map[string]string{"smtc.sessions": SessionsText(list)}
+		e.NoAppID = NoAppID(list)
+	}
+	return e, true
+}
+
+func (n *noSession) over() (Event, bool) {
+	if !n.reported {
+		return Event{}, false
+	}
+	n.reported = false
+	return Event{Kind: MediaSessionFound, PositionMs: -1}, true
 }

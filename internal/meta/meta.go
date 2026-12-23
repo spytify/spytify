@@ -7,6 +7,7 @@ package meta
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/spytify/spytify/internal/target"
@@ -90,6 +91,13 @@ const (
 	// NoTimeline says the player's media session answered with no
 	// timeline, in Facts: Windows only, once per watch (#933).
 	NoTimeline
+	// NoMediaSession says the player runs but publishes no media session,
+	// so nothing tells what it plays; Facts name the sessions there are.
+	// Windows only, once until MediaSessionFound (#960).
+	NoMediaSession
+	// MediaSessionFound says a NoMediaSession is over: the player's media
+	// session is there, or the player quit.
+	MediaSessionFound
 )
 
 // Event is one change reported by a backend. The core stamps it with the
@@ -105,8 +113,12 @@ type Event struct {
 	Restart bool
 	// Volume is the player's own volume, for VolumeChanged.
 	Volume float64
-	// Facts say what the backend knew, for NoTimeline.
+	// Facts say what the backend knew, for NoTimeline and NoMediaSession.
 	Facts map[string]string
+	// NoAppID marks a NoMediaSession while Windows lists a media session
+	// with no app id: it cannot be told to be the player's, and the
+	// player's settings are then not the answer (#965).
+	NoAppID bool
 }
 
 // NowPlaying is one OS metadata backend.
@@ -122,4 +134,11 @@ type NowPlaying interface {
 var (
 	ErrUnsupported = errors.New("not supported by this backend")
 	ErrNoPlayer    = errors.New("player interface not found")
+	// ErrNoMediaSession is a player that runs with no media session on
+	// Windows; it is an ErrNoPlayer too.
+	ErrNoMediaSession = fmt.Errorf("%w: the player runs but publishes no Windows media session", ErrNoPlayer)
+	// ErrNoAppID is a player that runs while Windows lists a media session
+	// with no app id, which cannot be told to be the player's (#965); it is
+	// an ErrNoPlayer too.
+	ErrNoAppID = fmt.Errorf("%w: Windows lists a media session with no app id, which cannot be matched to the player", ErrNoPlayer)
 )

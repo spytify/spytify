@@ -42,6 +42,6 @@ func (f Fake) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
 	return b, b, nil
 }
 
-func (f Fake) Probe() []proto.Check {
+func (f Fake) Probe(target.Target) []proto.Check {
 	return []proto.Check{{ID: proto.CheckFakePlayer, Name: "fake player", OK: true, Detail: f.Timeline.Name}}
 }

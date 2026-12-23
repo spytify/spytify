@@ -30,8 +30,9 @@ import (
 // Backends creates the capture and metadata backends for a session.
 type Backends interface {
 	New(t target.Target) (capture.Capture, meta.NowPlaying, error)
-	// Probe lists what the platform backends need, for core.info.
-	Probe() []proto.Check
+	// Probe lists what the platform backends need to record t, for
+	// core.info.
+	Probe(t target.Target) []proto.Check
 }
 
 // Options configure a Core.
@@ -378,7 +379,7 @@ func (c *Core) Info() proto.CoreInfoResult {
 			add(proto.CheckEncoder, "encoder "+preset.Encoder, c.ffmpeg.HasEncoder(preset.Encoder), "for encode.format="+preset.Format, preset.Encoder, preset.Format)
 		}
 	}
-	info.Checks = append(info.Checks, c.backends.Probe()...)
+	info.Checks = append(info.Checks, c.backends.Probe(t)...)
 	var silent map[string]string
 	if f := c.silent.Load(); f != nil {
 		silent = *f
@@ -525,9 +526,10 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 			}
 			c.silent.Store(&facts)
 		},
-		sinceWake: func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
-		playlist:  list.name,
-		health:    captureHealth(capt),
+		sinceWake:     func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
+		playlist:      list.name,
+		health:        captureHealth(capt),
+		defaultPlayer: c.env.Target.IsDefault(),
 	}, opts)
 	if c.store.Values().Bool(settings.PlayerMuteOutput) && runtime.GOOS == "windows" {
 		c.log.Infof("player.mute_output is not applied on Windows in the alpha; the player stays audible")
@@ -676,6 +678,16 @@ func (c *Core) Control(cmd proto.PlayerCmd) error {
 	if err := send(cmd); err != nil {
 		if errors.Is(err, meta.ErrUnsupported) {
 			return proto.Errorf(proto.CodeUnsupported, "the player does not accept %q", cmd)
+		}
+		if errors.Is(err, meta.ErrNoMediaSession) || errors.Is(err, meta.ErrNoAppID) {
+			perr := proto.Errorf(proto.CodeNoMediaSession, "%v", err)
+			switch {
+			case errors.Is(err, meta.ErrNoAppID):
+				perr.Data = proto.NoAppID
+			case c.env.Target.IsDefault():
+				perr.Data = proto.DefaultPlayer
+			}
+			return perr
 		}
 		return err
 	}

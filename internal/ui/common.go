@@ -15,15 +15,20 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/ui/lang"
+	"github.com/spytify/spytify/internal/ui/model"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
 func showError(w fyne.Window, err error) dialog.Dialog {
+	text := err.Error()
 	var perr *proto.Error
 	if errors.As(err, &perr) {
-		err = errors.New(perr.Message)
+		text = perr.Message
+		if perr.Code == proto.CodeNoMediaSession {
+			text = model.NoMediaSessionText(perr.Data == proto.DefaultPlayer, perr.Data == proto.NoAppID)
+		}
 	}
-	return showText(w, lang.Error, capitalized(err.Error()), lang.OK, "", nil)
+	return showText(w, lang.Error, capitalized(text), lang.OK, "", nil)
 }
 
 func fmtDuration(ms int64) string {
