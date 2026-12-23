@@ -87,6 +87,14 @@ func TestTheBlurKeepsNothingOfTheText(t *testing.T) {
 func TestTheBlurCoversTheFolderOnly(t *testing.T) {
 	test.NewTempApp(t)
 	fyne.CurrentApp().Settings().SetTheme(spytifyTheme{})
+	// Fyne's test canvas reads the clock only when it captures, and there
+	// drops the renderers that clock says went unused for a minute. After a
+	// minute of tests that capture nothing, the widgets below would be
+	// rendered by a clock a minute late: the first capture would drop their
+	// renderers and make them again without laying them out, and the cut
+	// label would draw its whole text, past its end. A capture first sets
+	// the clock.
+	test.NewCanvas().Capture()
 	sep := string(filepath.Separator)
 	short := filepath.Join(sep, "Users", "listener", "Mixtapes")
 	long := filepath.Join(sep, "Users", "listener", strings.Repeat("Mixtapes from the attic ", 6))
