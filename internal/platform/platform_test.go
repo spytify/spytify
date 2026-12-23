@@ -13,7 +13,7 @@ import (
 // Every check has a name, and one that fails says what to fix: the Logs
 // tab shows them as they are.
 func TestProbeSaysWhatToFix(t *testing.T) {
-	checks := Backends{TapHelper: filepath.Join(t.TempDir(), "no-such-helper")}.Probe()
+	checks := Backends{TapHelper: filepath.Join(t.TempDir(), "no-such-helper")}.Probe(target.Target{})
 	if len(checks) == 0 {
 		t.Fatal("no checks")
 	}
@@ -62,7 +62,7 @@ func TestFakeBackends(t *testing.T) {
 		t.Fatalf("New: %v %v %v", c, np, err)
 	}
 	c.Close()
-	if checks := f.Probe(); len(checks) != 1 || !checks[0].OK || checks[0].Detail != "basic" {
+	if checks := f.Probe(target.Target{}); len(checks) != 1 || !checks[0].OK || checks[0].Detail != "basic" {
 		t.Errorf("checks %+v", checks)
 	}
 }
@@ -71,8 +71,8 @@ func TestFakeBackends(t *testing.T) {
 // CheckDetail): it must read as the recorder's own name and detail, here
 // for the checks this system makes.
 func TestTheWindowWordsEachCheckAsTheRecorder(t *testing.T) {
-	checks := Backends{TapHelper: filepath.Join(t.TempDir(), "no-such-helper")}.Probe()
-	checks = append(checks, Fake{Timeline: &fake.Timeline{Name: "two tracks"}}.Probe()...)
+	checks := Backends{TapHelper: filepath.Join(t.TempDir(), "no-such-helper")}.Probe(target.Target{})
+	checks = append(checks, Fake{Timeline: &fake.Timeline{Name: "two tracks"}}.Probe(target.Target{})...)
 	checks = append(checks, ratesChecks()...)
 	for _, c := range checks {
 		if c.ID == "" {

@@ -306,6 +306,21 @@ const (
 	DiskFull           = "Only %d MB free in the output folder."
 	VolumeLow          = "The player's volume is at %d%%. Tracks recorded now are quieter and marked low volume."
 	VolumeZero         = "The player's volume is at 0%. Nothing is recorded until it's raised."
+	// NoMediaSession is a player that runs on Windows with no media
+	// session, which is the only place that tells what it plays (#960); it
+	// is also the media sessions check's detail when it fails that way, and
+	// the error of a player command then. NoMediaSessionDefault follows it
+	// for the player builds record by default, which publishes a session
+	// only with that setting on; NoMediaSessionOther for any other player,
+	// whose settings are not known.
+	NoMediaSession        = "The player tells Windows nothing about what it plays, so no track can be recorded."
+	NoMediaSessionDefault = "In the player's settings, turn on \"Show desktop overlay when using media keys\"."
+	NoMediaSessionOther   = "Look in the player's settings for media controls, media keys or media session."
+	// NoMediaSessionNoAppID is a player that runs on Windows while Windows
+	// lists a media session with no app id, which cannot be told to be the
+	// player's (#965). The player does publish a session, its settings are
+	// not the answer, so none is named.
+	NoMediaSessionNoAppID = "Windows lists a media session without the app it comes from, so Spytify can't tell it's the player's and no track can be recorded."
 
 	// OutputDeniedWindows follows a write to the output folder that Windows
 	// refused, access denied. Spytify never reads Defender's settings: the

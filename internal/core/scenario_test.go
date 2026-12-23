@@ -50,7 +50,7 @@ type fakeBackends struct{ b *fake.Backend }
 func (f fakeBackends) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
 	return f.b, f.b, nil
 }
-func (f fakeBackends) Probe() []proto.Check { return nil }
+func (f fakeBackends) Probe(target.Target) []proto.Check { return nil }
 
 type recorder struct {
 	mu      sync.Mutex

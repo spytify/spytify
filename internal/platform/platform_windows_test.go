@@ -1,9 +1,12 @@
 package platform
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -12,7 +15,7 @@ import (
 // in Detail for the CLI.
 func TestAMissingCaptureHelperIsMarkedMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	for _, c := range (Backends{}).Probe() {
+	for _, c := range (Backends{}).Probe(target.Target{}) {
 		if c.ID != proto.CheckHelper {
 			continue
 		}
@@ -22,4 +25,56 @@ func TestAMissingCaptureHelperIsMarkedMissing(t *testing.T) {
 		return
 	}
 	t.Fatal("no capture helper check")
+}
+
+// The media sessions check fails for a running player with no session of
+// its own, which then tells Windows nothing of what it plays, and names the
+// sessions there are (#960). A player not running is not looked for.
+func TestMediaSessionsCheckLooksForThePlayersSession(t *testing.T) {
+	apps := []string{"Browser.App"}
+	asked := false
+	none := func() (bool, []string, error) { asked = true; return false, apps, nil }
+	found := func() (bool, []string, error) { return true, append(apps, "Player.App"), nil }
+	failed := func() (bool, []string, error) { return false, nil, errors.New("no answer in 10s") }
+	for _, c := range []struct {
+		name      string
+		answers   error
+		running   bool
+		isDefault bool
+		sessionOf func() (bool, []string, error)
+		ok        bool
+		args      []string
+	}{
+		{"no session", nil, true, true, none, false, []string{"no_session", proto.DefaultPlayer, "Browser.App"}},
+		{"another player, no session", nil, true, false, none, false, []string{"no_session", "other_player", "Browser.App"}},
+		{"session", nil, true, true, found, true, nil},
+		{"read failed", nil, true, true, failed, false, nil},
+		{"API silent", errors.New("Class not registered"), true, true, none, false, nil},
+	} {
+		c2 := mediaSessionsCheck(c.answers, c.running, c.isDefault, c.sessionOf)
+		if c2.ID != proto.CheckMediaSessions || c2.OK != c.ok || !slices.Equal(c2.Args, c.args) || c2.Detail == "" {
+			t.Errorf("%s: %+v", c.name, c2)
+		}
+	}
+	asked = false
+	if c := mediaSessionsCheck(nil, false, true, none); !c.OK || asked {
+		t.Errorf("player not running: %+v, sessions read: %v", c, asked)
+	}
+}
+
+// Windows can list the player's session with no app id (#965): the check
+// fails marked no_app_id, not no_session, whichever player it is, and its
+// detail names that session instead of leaving a blank.
+func TestMediaSessionsCheckSaysASessionWithNoAppID(t *testing.T) {
+	blank := func() (bool, []string, error) { return false, []string{""}, nil }
+	for _, isDefault := range []bool{true, false} {
+		whose := "other_player"
+		if isDefault {
+			whose = proto.DefaultPlayer
+		}
+		c := mediaSessionsCheck(nil, true, isDefault, blank)
+		if c.OK || !slices.Equal(c.Args, []string{proto.NoAppID, whose, ""}) || !strings.HasSuffix(c.Detail, "sessions: (no app id)") {
+			t.Errorf("default player %v: %+v", isDefault, c)
+		}
+	}
 }

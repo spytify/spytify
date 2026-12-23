@@ -169,3 +169,22 @@ func TestAMissingCaptureHelperSaysToExtractAgain(t *testing.T) {
 		t.Errorf("found helper: %q, want its path", got)
 	}
 }
+
+// A player whose media session Windows lists with no app id does publish
+// one, so the warning and the media sessions check say that, and name no
+// setting of the player's, whichever player it is (#965).
+func TestASessionWithNoAppIDNamesNoSetting(t *testing.T) {
+	for _, def := range []bool{true, false} {
+		whose := "other_player"
+		if def {
+			whose = proto.DefaultPlayer
+		}
+		warning := WarningText(proto.ErrorEvent{Code: proto.ErrorNoMediaSession, DefaultPlayer: def, NoAppID: true}, "windows")
+		check := CheckDetail(proto.Check{ID: proto.CheckMediaSessions, Args: []string{proto.NoAppID, whose, ""}}, "windows")
+		for what, got := range map[string]string{"warning": warning, "check": check} {
+			if got != lang.NoMediaSessionNoAppID || strings.Contains(got, "overlay") || strings.Contains(got, "settings") {
+				t.Errorf("default player %v, %s: %q, want %q", def, what, got, lang.NoMediaSessionNoAppID)
+			}
+		}
+	}
+}

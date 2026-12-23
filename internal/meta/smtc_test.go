@@ -47,6 +47,9 @@ type fakeSMTC struct {
 	names    [][]string
 	controls []proto.PlayerCmd
 	answer   error
+	// sessions are the app ids apps gives, or appsErr.
+	sessions []string
+	appsErr  error
 }
 
 type fakeRead struct {
@@ -76,6 +79,12 @@ func (f *fakeSMTC) control(names []string, cmd proto.PlayerCmd) error {
 }
 
 func (f *fakeSMTC) answers() error { return f.answer }
+
+func (f *fakeSMTC) apps() ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sessions, f.appsErr
+}
 
 func useSMTC(t *testing.T, f *fakeSMTC) {
 	t.Helper()

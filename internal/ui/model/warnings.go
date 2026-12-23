@@ -23,6 +23,22 @@ var warnings = map[proto.ErrorCode]warning{
 	proto.ErrorCaptureLowQuality: {lang.PhoneCall, perSystem(lang.PhoneCallMacOS, lang.PhoneCallWindows, lang.PhoneCallLinux)},
 	proto.ErrorDiskFull:          {found: lang.DiskFull},
 	proto.ErrorPlayerVolumeLow:   {found: lang.VolumeLow},
+	proto.ErrorNoMediaSession:    {found: lang.NoMediaSession},
+}
+
+// NoMediaSessionText is a player that runs on Windows with no media session
+// (#960), with what to turn on: the setting of the player builds record by
+// default when it is that player, the kinds of setting to look for when not.
+// A session with no app id says that instead: no setting is the answer
+// (#965).
+func NoMediaSessionText(defaultPlayer, noAppID bool) string {
+	if noAppID {
+		return lang.NoMediaSessionNoAppID
+	}
+	if defaultPlayer {
+		return lang.NoMediaSession + " " + lang.NoMediaSessionDefault
+	}
+	return lang.NoMediaSession + " " + lang.NoMediaSessionOther
 }
 
 func perSystem(macOS, windows, linux string) map[string]string {
@@ -79,6 +95,8 @@ func wording(e proto.ErrorEvent, goos string) string {
 			return e.Msg
 		}
 		found = fmt.Sprintf(found, *e.FreeMB)
+	case proto.ErrorNoMediaSession:
+		return NoMediaSessionText(e.DefaultPlayer, e.NoAppID)
 	case proto.ErrorPlayerVolumeLow:
 		switch {
 		case e.Volume == nil:

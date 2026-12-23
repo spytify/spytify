@@ -267,6 +267,11 @@ type recordingCore struct {
 	// silent is a capture that heard only silence: the player heard check
 	// fails.
 	silent bool
+	// noSession is a player with no media session on Windows: a player
+	// command fails with CodeNoMediaSession, its Data noSession: as
+	// proto.DefaultPlayer for the player builds record by default, as
+	// proto.NoAppID for a session with no app id (#965).
+	noSession string
 }
 
 func (c *recordingCore) setNoOutput(gone bool) {
@@ -299,9 +304,15 @@ func (c *recordingCore) handle(ctx context.Context, method string, params json.R
 		_ = json.Unmarshal(params, &p)
 		c.controls = append(c.controls, p.Cmd)
 	}
-	noOutput, silent := c.noOutput, c.silent
+	noOutput, silent, noSession := c.noOutput, c.silent, c.noSession
 	c.mu.Unlock()
 	switch method {
+	case proto.MethodPlayerControl:
+		if noSession != "" {
+			err := proto.Errorf(proto.CodeNoMediaSession, "player interface not found: the player runs but publishes no Windows media session")
+			err.Data = noSession
+			return nil, err
+		}
 	case proto.MethodCoreInfo:
 		if noOutput {
 			return outputGone(), nil
