@@ -221,6 +221,11 @@ func readPlaybackStatus(s *control.GlobalSystemMediaTransportControlsSession, r 
 	if err != nil {
 		return err
 	}
+	// As with its timeline, the player can answer with no playback info
+	// and no error.
+	if info == nil {
+		return errNoPlaybackInfo
+	}
 	st, err := info.GetPlaybackStatus()
 	info.Release()
 	if err != nil {

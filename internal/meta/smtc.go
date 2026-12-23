@@ -151,9 +151,10 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 					m.Logf("now playing: %s", poll.Error)
 				}
 			}
-			// A session with no timeline says nothing of the player: the
-			// tracker keeps what it knew until the next read, rather than
-			// see the player gone and back in the middle of a track.
+			// A session with no timeline, or no playback info, says
+			// nothing of the player: the tracker keeps what it knew until
+			// the next read, rather than see the player gone and back in
+			// the middle of a track.
 			var evs []Event
 			if !poll.skip {
 				evs = tracker.next(poll)
@@ -193,8 +194,9 @@ func (p *smtcPoller) poll(api smtcAPI, names []string, now time.Time) playerPoll
 	if err != nil {
 		out.Error = err.Error()
 	}
-	if errors.Is(err, errNoTimeline) {
+	if errors.Is(err, errNoTimeline) || errors.Is(err, errNoPlaybackInfo) {
 		out.skip = true
+		out.noTimeline = errors.Is(err, errNoTimeline)
 		if s != nil {
 			out.State, out.app = s.Status, s.App
 		}
@@ -368,6 +370,10 @@ type noTimeline struct {
 }
 
 func (g *noTimeline) next(p playerPoll, now time.Time) (Event, bool) {
+	// A read with no playback info says nothing of the timeline either.
+	if p.skip && !p.noTimeline {
+		return Event{}, false
+	}
 	if p.skip {
 		if g.reads == 0 {
 			g.from, g.state, g.app = now, p.State, p.app
