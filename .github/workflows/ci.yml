@@ -14,10 +14,10 @@ on:
 
 # A newer push to a pull request cancels its older run, whether that run's
 # jobs wait for a runner or run. On main and v2-* the run under way
-# finishes, as badges runs even in a cancelled run and would publish the
-# count of tests cut short: only a run still waiting for it gives way to a
-# newer one. A tag and each merge queue entry have a group of their own.
-# rerun.yml runs no replaced run again (scripts/ci/rerun-no-runner.sh).
+# finishes, so that merges that come faster than a run lasts still let one
+# end: only a run still waiting for it gives way to a newer one. A tag and
+# each merge queue entry have a group of their own. rerun.yml runs no
+# replaced run again (scripts/ci/rerun-no-runner.sh).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -87,9 +87,11 @@ jobs:
         run: go build -o /dev/null ./cmd/spytify-ui
 
   # The README's "x/y passed" badge: shields.io reads tests.json from the
-  # badges branch, which holds nothing else.
+  # badges branch, which holds nothing else. It counts the tests of a run
+  # that failed, not of one cancelled: always() kept a cancelled run queued
+  # until a runner took this job, and published the count of tests cut short.
   badges:
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: unit
     runs-on: ubuntu-24.04
     permissions:
