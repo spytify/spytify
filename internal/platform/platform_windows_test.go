@@ -39,22 +39,24 @@ func TestMediaSessionsCheckLooksForThePlayersSession(t *testing.T) {
 		name      string
 		answers   error
 		running   bool
+		isDefault bool
 		sessionOf func() (bool, []string, error)
 		ok        bool
 		args      []string
 	}{
-		{"no session", nil, true, none, false, []string{"no_session", "Browser.App"}},
-		{"session", nil, true, found, true, nil},
-		{"read failed", nil, true, failed, false, nil},
-		{"API silent", errors.New("Class not registered"), true, none, false, nil},
+		{"no session", nil, true, true, none, false, []string{"no_session", proto.DefaultPlayer, "Browser.App"}},
+		{"another player, no session", nil, true, false, none, false, []string{"no_session", "other_player", "Browser.App"}},
+		{"session", nil, true, true, found, true, nil},
+		{"read failed", nil, true, true, failed, false, nil},
+		{"API silent", errors.New("Class not registered"), true, true, none, false, nil},
 	} {
-		c2 := mediaSessionsCheck(c.answers, c.running, c.sessionOf)
+		c2 := mediaSessionsCheck(c.answers, c.running, c.isDefault, c.sessionOf)
 		if c2.ID != proto.CheckMediaSessions || c2.OK != c.ok || !slices.Equal(c2.Args, c.args) || c2.Detail == "" {
 			t.Errorf("%s: %+v", c.name, c2)
 		}
 	}
 	asked = false
-	if c := mediaSessionsCheck(nil, false, none); !c.OK || asked {
+	if c := mediaSessionsCheck(nil, false, true, none); !c.OK || asked {
 		t.Errorf("player not running: %+v, sessions read: %v", c, asked)
 	}
 }

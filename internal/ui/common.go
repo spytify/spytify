@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/ui/lang"
+	"github.com/spytify/spytify/internal/ui/model"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -24,7 +25,7 @@ func showError(w fyne.Window, err error) dialog.Dialog {
 	if errors.As(err, &perr) {
 		text = perr.Message
 		if perr.Code == proto.CodeNoMediaSession {
-			text = lang.NoMediaSession
+			text = model.NoMediaSessionText(perr.Data == proto.DefaultPlayer)
 		}
 	}
 	return showText(w, lang.Error, capitalized(text), lang.OK, "", nil)

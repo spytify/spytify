@@ -83,13 +83,14 @@ func (b Backends) Probe(t target.Target) []proto.Check {
 		checks = append(checks, proto.Check{ID: proto.CheckHelper, Name: "capture helper", OK: true, Detail: p, Args: []string{p}})
 	}
 	_, running := target.FindProcess(t)
-	return append(checks, mediaSessionsCheck(meta.SMTCAnswers(), running, func() (bool, []string, error) { return meta.SMTCSessionOf(t) }))
+	return append(checks, mediaSessionsCheck(meta.SMTCAnswers(), running, t.IsDefault(), func() (bool, []string, error) { return meta.SMTCSessionOf(t) }))
 }
 
 // mediaSessionsCheck is the media session API answering, and when the
 // player runs, the player's own session in it: without one, the player
-// tells Windows nothing of what it plays (#960).
-func mediaSessionsCheck(answers error, running bool, sessionOf func() (bool, []string, error)) proto.Check {
+// tells Windows nothing of what it plays (#960). isDefault is the player
+// the build records by default, whose setting the window can name.
+func mediaSessionsCheck(answers error, running, isDefault bool, sessionOf func() (bool, []string, error)) proto.Check {
 	c := proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions"}
 	if answers != nil {
 		c.Detail = answers.Error()
@@ -107,7 +108,11 @@ func mediaSessionsCheck(answers error, running bool, sessionOf func() (bool, []s
 	if !found {
 		c.OK = false
 		c.Detail = "the player runs but publishes no media session; sessions: " + strings.Join(apps, ", ")
-		c.Args = append([]string{"no_session"}, apps...)
+		whose := "other_player"
+		if isDefault {
+			whose = proto.DefaultPlayer
+		}
+		c.Args = append([]string{"no_session", whose}, apps...)
 	}
 	return c
 }

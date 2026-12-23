@@ -274,3 +274,19 @@ func withDefaultPlayer(t Target) Target {
 	}
 	return t
 }
+
+// IsDefault is t the player builds record by default, however its name was
+// set (case, ".exe"): the window names that player's own settings, and no
+// other's. A build without a default player has none.
+func (t Target) IsDefault() bool {
+	if DefaultProcess == "" {
+		return false
+	}
+	def := Target{ProcessNames: []string{DefaultProcess}}
+	for _, name := range t.ProcessNames {
+		if def.Matches(name) {
+			return true
+		}
+	}
+	return false
+}

@@ -39,9 +39,15 @@ const (
 	CodeNotAvailable     = -32006
 	CodeOutputDir        = -32007
 	// CodeNoMediaSession is a player command to a player that runs with no
-	// media session on Windows (#960).
+	// media session on Windows (#960); Data is DefaultPlayer when it is the
+	// player the build records by default.
 	CodeNoMediaSession = -32008
 )
+
+// DefaultPlayer marks a missing media session (#960) of the player the build
+// records by default: the CheckMediaSessions Args' second, the Data of a
+// CodeNoMediaSession error. The window then names that player's setting.
+const DefaultPlayer = "default_player"
 
 // Error is a JSON-RPC error object.
 type Error struct {

@@ -138,6 +138,9 @@
         "code": {
           "type": "string"
         },
+        "default_player": {
+          "type": "boolean"
+        },
         "denied": {
           "type": "boolean"
         },

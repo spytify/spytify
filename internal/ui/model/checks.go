@@ -102,7 +102,7 @@ func CheckDetail(c proto.Check, goos string) string {
 			return lang.MediaSessionsRead
 		}
 		if arg(c, 0) == "no_session" {
-			return lang.NoMediaSession
+			return NoMediaSessionText(arg(c, 1) == proto.DefaultPlayer)
 		}
 	case proto.CheckCapture:
 		switch {

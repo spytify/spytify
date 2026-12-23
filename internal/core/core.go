@@ -526,9 +526,10 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 			}
 			c.silent.Store(&facts)
 		},
-		sinceWake: func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
-		playlist:  list.name,
-		health:    captureHealth(capt),
+		sinceWake:     func() (time.Duration, bool) { return c.wakes.since(time.Now()) },
+		playlist:      list.name,
+		health:        captureHealth(capt),
+		defaultPlayer: c.env.Target.IsDefault(),
 	}, opts)
 	if c.store.Values().Bool(settings.PlayerMuteOutput) && runtime.GOOS == "windows" {
 		c.log.Infof("player.mute_output is not applied on Windows in the alpha; the player stays audible")
@@ -679,7 +680,11 @@ func (c *Core) Control(cmd proto.PlayerCmd) error {
 			return proto.Errorf(proto.CodeUnsupported, "the player does not accept %q", cmd)
 		}
 		if errors.Is(err, meta.ErrNoMediaSession) {
-			return proto.Errorf(proto.CodeNoMediaSession, "%v", err)
+			perr := proto.Errorf(proto.CodeNoMediaSession, "%v", err)
+			if c.env.Target.IsDefault() {
+				perr.Data = proto.DefaultPlayer
+			}
+			return perr
 		}
 		return err
 	}

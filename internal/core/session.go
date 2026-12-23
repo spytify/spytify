@@ -105,6 +105,8 @@ type sessionDeps struct {
 	// health is what the capture says of itself when it stalls; nil when
 	// it says nothing.
 	health func() map[string]string
+	// defaultPlayer is the target the player the build records by default.
+	defaultPlayer bool
 }
 
 // Session turns a stream of frames and now-playing events into track files.

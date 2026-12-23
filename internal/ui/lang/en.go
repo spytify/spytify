@@ -309,8 +309,13 @@ const (
 	// NoMediaSession is a player that runs on Windows with no media
 	// session, which is the only place that tells what it plays (#960); it
 	// is also the media sessions check's detail when it fails that way, and
-	// the error of a player command then.
-	NoMediaSession = "The player tells Windows nothing about what it plays, so no track can be recorded. In the player's settings, turn on \"Show desktop overlay when using media keys\"."
+	// the error of a player command then. NoMediaSessionDefault follows it
+	// for the player builds record by default, which publishes a session
+	// only with that setting on; NoMediaSessionOther for any other player,
+	// whose settings are not known.
+	NoMediaSession        = "The player tells Windows nothing about what it plays, so no track can be recorded."
+	NoMediaSessionDefault = "In the player's settings, turn on \"Show desktop overlay when using media keys\"."
+	NoMediaSessionOther   = "Look in the player's settings for media controls, media keys or media session."
 
 	// OutputDeniedWindows follows a write to the output folder that Windows
 	// refused, access denied. Spytify never reads Defender's settings: the

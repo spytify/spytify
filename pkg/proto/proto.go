@@ -159,7 +159,8 @@ const (
 	CheckAppleScript CheckID = "applescript"
 	// CheckMediaSessions is Windows' media session API answering, which
 	// tells what plays; Detail: why not. Args: "no_session" when the player
-	// runs with no media session of its own, then the sessions there are.
+	// runs with no media session of its own, then DefaultPlayer or
+	// "other_player", then the sessions there are.
 	CheckMediaSessions CheckID = "media_sessions"
 	// CheckCapture is a Linux capture found: pipewire or pulseaudio.
 	CheckCapture CheckID = "capture"
@@ -463,6 +464,9 @@ type ErrorEvent struct {
 	// Facts say what the recorder knew when it happened, without a name or
 	// a path, for the bug tracker.
 	Facts map[string]string `json:"facts,omitempty"`
+	// DefaultPlayer is, for no_media_session, the player the build records
+	// by default, whose own setting the window can name.
+	DefaultPlayer bool `json:"default_player,omitempty"`
 }
 
 // Event is a decoded notification: its method name and raw payload.
