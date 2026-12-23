@@ -64,6 +64,11 @@ var errRefused = errors.New("the player refused")
 // player is there, but says nothing of where it is for a moment.
 var errNoTimeline = errors.New("the session has no timeline")
 
+// errNoPlaybackInfo is a session that answers its playback info with
+// nothing: as with no timeline, the player is there but says nothing of
+// itself for a moment (#967).
+var errNoPlaybackInfo = errors.New("the session has no playback info")
+
 // noTimelineFor is how long a session with no timeline lasts before it is
 // reported while still going on; tests shorten it.
 var noTimelineFor = 10 * time.Second

@@ -284,6 +284,57 @@ func TestSMTCWatchGoesOnThroughASessionWithNoTimeline(t *testing.T) {
 	}
 }
 
+// A session that answers with no playback info in the middle of a track is
+// still the player's, as one with no timeline: the track goes on, the player
+// is neither gone nor back. That is not a session with no timeline, which
+// the bug tracker hears of (#967).
+func TestSMTCWatchGoesOnThroughASessionWithNoPlaybackInfo(t *testing.T) {
+	song := func(status string) fakeRead {
+		return fakeRead{s: &smtcSession{Status: status, Position: time.Minute, Length: 3 * time.Minute, Title: "Song", Artist: "Artist", Album: "Album"}}
+	}
+	old := noTimelineFor
+	noTimelineFor = 0
+	t.Cleanup(func() { noTimelineFor = old })
+	useSMTC(t, &fakeSMTC{reads: []fakeRead{
+		song("playing"),
+		{err: errNoPlaybackInfo},
+		{err: errNoPlaybackInfo},
+		song("paused"),
+		{},
+	}})
+	m := NewSMTC()
+	m.Interval = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events, err := m.Watch(ctx, target.Target{ProcessNames: []string{"Player.exe"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Event
+	timeout := time.After(10 * time.Second)
+	for done := false; !done; {
+		select {
+		case e := <-events:
+			got = append(got, e)
+			done = e.Kind == PlayerGone
+		case <-timeout:
+			t.Fatalf("events so far: %+v", got)
+		}
+	}
+	tracks := 0
+	for _, e := range got {
+		if e.Kind == TrackChanged {
+			tracks++
+		}
+	}
+	paused := slices.ContainsFunc(got, func(e Event) bool { return e.Kind == StatusChanged && e.Status == Paused })
+	appeared := slices.ContainsFunc(got, func(e Event) bool { return e.Kind == PlayerAppeared })
+	reported := slices.ContainsFunc(got, func(e Event) bool { return e.Kind == NoTimeline })
+	if tracks != 1 || !paused || appeared || reported {
+		t.Fatalf("events %+v, want the track once, then paused, then the player gone at the end", got)
+	}
+}
+
 // The first moment of a watch with no timeline is reported once the
 // timeline is back, with how long it lasted and what the session said of
 // itself; a later one is not. One that goes on is reported while it does
