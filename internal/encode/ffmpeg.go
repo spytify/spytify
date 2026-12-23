@@ -146,14 +146,17 @@ func locate(name string) (string, error) {
 }
 
 // HasEncoder reports whether this ffmpeg build has an encoder. The list is
-// read once; a run that fails is tried again at the next call.
-func (f *FFmpeg) HasEncoder(name string) bool {
+// read once; a run that fails is tried again at the next call. An error
+// says that ffmpeg did not run, and why: whether the build has the encoder
+// is then not known (#972). It is ErrBlocked when Windows' application
+// control refused to start it.
+func (f *FFmpeg) HasEncoder(name string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.encoders == nil {
 		out, err := proc.Command(f.Path, "-hide_banner", "-encoders").Output()
 		if err != nil {
-			return false
+			return false, runFailed(f.Path, "-encoders", err)
 		}
 		f.encoders = map[string]bool{}
 		for _, line := range strings.Split(string(out), "\n") {
@@ -162,7 +165,33 @@ func (f *FFmpeg) HasEncoder(name string) bool {
 			}
 		}
 	}
-	return f.encoders[name]
+	return f.encoders[name], nil
+}
+
+// runFailed is why running path with arg failed: the error, then the last
+// line ffmpeg wrote to stderr, if it wrote one; ErrBlocked as well when
+// application control refused to start it.
+func runFailed(path, arg string, err error) error {
+	if errors.Is(err, errPolicyBlocked) {
+		return fmt.Errorf("%w: %s %s: %w", ErrBlocked, path, arg, err)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if line := lastLine(exit.Stderr); line != "" {
+			return fmt.Errorf("%s %s: %w: %s", path, arg, err, line)
+		}
+	}
+	return fmt.Errorf("%s %s: %w", path, arg, err)
+}
+
+// lastLine is the last line of out that is not blank, at most 200 bytes.
+func lastLine(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	line := strings.TrimSpace(lines[len(lines)-1])
+	if len(line) > 200 {
+		line = line[:200]
+	}
+	return line
 }
 
 // Preset is the container and codec of an output format.

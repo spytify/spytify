@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,5 +334,32 @@ func TestABlockedFFmpegFailsItsCheckAsBlocked(t *testing.T) {
 	}
 	if ch := ffmpegCheck(encode.ErrMissing); ch.OK || len(ch.Args) != 0 {
 		t.Errorf("check %+v, want it failing, not blocked", ch)
+	}
+}
+
+// ffmpeg found at startup that no longer runs, removed by an antivirus
+// say, fails the encoder check with why it did not run, not as a build
+// without the encoder (#972).
+func TestAnFFmpegThatDoesNotRunFailsTheEncoderCheckWithWhy(t *testing.T) {
+	c, _ := newTestCore(t, true)
+	gone := filepath.Join(t.TempDir(), "ffmpeg.exe")
+	c.ffmpeg, c.ffErr = &encode.FFmpeg{Path: gone, Version: "ffmpeg version 9.0.2"}, nil
+	var check *proto.Check
+	for _, ch := range c.Info().Checks {
+		if ch.ID == proto.CheckEncoder {
+			check = &ch
+		}
+	}
+	if check == nil {
+		t.Fatal("no encoder check")
+	}
+	if check.OK || !slices.Equal(check.Args, []string{"libmp3lame", "mp3", "not_run"}) {
+		t.Errorf("check %+v, want it failing as ffmpeg that did not run", *check)
+	}
+	if !strings.HasPrefix(check.Detail, "ffmpeg could not run: ") || !strings.Contains(check.Detail, gone) {
+		t.Errorf("detail %q, want ffmpeg could not run, with its path and why", check.Detail)
+	}
+	if got := model.CheckDetail(*check, runtime.GOOS); got != check.Detail {
+		t.Errorf("the window reads %q, want the recorder's %q", got, check.Detail)
 	}
 }

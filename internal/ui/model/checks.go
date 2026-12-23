@@ -75,6 +75,14 @@ func CheckDetail(c proto.Check, goos string) string {
 			return lang.FFmpegBlocked
 		}
 	case proto.CheckEncoder:
+		// ffmpeg that did not run to list its encoders says why, not the
+		// format, as if the build lacked the encoder (#972).
+		if !c.OK && arg(c, 2) == "blocked" {
+			return lang.FFmpegBlocked
+		}
+		if !c.OK && arg(c, 2) == "not_run" {
+			return c.Detail
+		}
 		return fmt.Sprintf(lang.ForFormat, arg(c, 1))
 	case proto.CheckPlayerHeard:
 		if c.OK {

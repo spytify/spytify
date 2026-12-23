@@ -75,7 +75,7 @@ func TestTheFFmpegBesideTheProgramComesBeforePATH(t *testing.T) {
 }
 
 // The encoder list is read once, as core.info asks at every connection;
-// a run that fails is not kept.
+// a run that fails is not kept, and says why, with ffmpeg's last line.
 func TestTheEncoderListIsReadOnce(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake ffmpeg is a shell script")
@@ -85,7 +85,7 @@ func TestTheEncoderListIsReadOnce(t *testing.T) {
 	script := filepath.Join(dir, "ffmpeg")
 	body := `#!/bin/sh
 echo run >> "` + runs + `"
-[ -e "` + fail + `" ] && exit 1
+[ -e "` + fail + `" ] && { printf 'ffmpeg version 7\nsomething broke\n\n' >&2; exit 1; }
 printf 'Encoders:\n ------\n A....D libmp3lame           MP3\n A....D aac                  AAC\n'
 `
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
@@ -99,14 +99,18 @@ printf 'Encoders:\n ------\n A....D libmp3lame           MP3\n A....D aac       
 		t.Fatal(err)
 	}
 	f := &FFmpeg{Path: script}
-	if f.HasEncoder("libmp3lame") {
+	has, err := f.HasEncoder("libmp3lame")
+	if has {
 		t.Fatal("an encoder from a run that failed")
+	}
+	if err == nil || !strings.Contains(err.Error(), script+" -encoders: exit status 1: something broke") {
+		t.Errorf("error %v, want the run, its exit and ffmpeg's last line", err)
 	}
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if !f.HasEncoder("libmp3lame") || !f.HasEncoder("aac") || f.HasEncoder("libopus") {
+		if !hasEncoder(t, f, "libmp3lame") || !hasEncoder(t, f, "aac") || hasEncoder(t, f, "libopus") {
 			t.Fatal("the list is not what ffmpeg printed")
 		}
 	}
@@ -131,5 +135,24 @@ func TestFFmpegApplicationControlRefusedIsBlocked(t *testing.T) {
 	other := probeFailed(path, &os.PathError{Op: "fork/exec", Path: path, Err: syscall.Errno(2)})
 	if errors.Is(other, ErrBlocked) || !errors.Is(other, ErrMissing) {
 		t.Errorf("%v: want only missing", other)
+	}
+}
+
+// ffmpeg that does not start, gone since it was found, says so when its
+// encoders are asked for: whether the build has one is not known (#972).
+// Refused by application control, it is blocked.
+func TestAnFFmpegThatDoesNotStartSaysWhyItHasNoEncoder(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "ffmpeg.exe")
+	f := &FFmpeg{Path: gone}
+	has, err := f.HasEncoder("libmp3lame")
+	if has || err == nil || !strings.Contains(err.Error(), gone+" -encoders: ") {
+		t.Errorf("HasEncoder = %v, %v; want false and why ffmpeg did not run", has, err)
+	}
+	if errors.Is(err, ErrBlocked) {
+		t.Errorf("%v: a file that is gone is not blocked", err)
+	}
+	refused := &os.PathError{Op: "fork/exec", Path: gone, Err: syscall.Errno(4551)}
+	if err := runFailed(gone, "-encoders", refused); !errors.Is(err, ErrBlocked) || errors.Is(err, ErrMissing) {
+		t.Errorf("%v: want blocked, and not missing: ffmpeg was found", err)
 	}
 }

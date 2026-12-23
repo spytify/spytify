@@ -243,7 +243,7 @@ func TestNormalizeLowersToTheTargetAndRaisesAsFarAsThePeaksAllow(t *testing.T) {
 			for _, format := range slices.Sorted(maps.Keys(presets)) {
 				p := presets[format]
 				t.Run(format, func(t *testing.T) {
-					if p.Encoder != "" && !ff.HasEncoder(p.Encoder) {
+					if p.Encoder != "" && !hasEncoder(t, ff, p.Encoder) {
 						t.Skipf("ffmpeg has no %s", p.Encoder)
 					}
 					out := filepath.Join(t.TempDir(), "out."+p.Extension+".part")
@@ -308,7 +308,7 @@ func TestNormalizeOffKeepsTheLoudnessAndOnReachesTheTarget(t *testing.T) {
 	for _, format := range slices.Sorted(maps.Keys(presets)) {
 		p := presets[format]
 		t.Run(format, func(t *testing.T) {
-			if p.Encoder != "" && !ff.HasEncoder(p.Encoder) {
+			if p.Encoder != "" && !hasEncoder(t, ff, p.Encoder) {
 				t.Skipf("ffmpeg has no %s", p.Encoder)
 			}
 			encode := func(t *testing.T, normalize bool, target float64) float64 {
@@ -351,7 +351,7 @@ func TestAFileAbove48kHzIsWrittenAtHalfOrAQuarterOfTheRate(t *testing.T) {
 		p := presets[format]
 		t.Run(format, func(t *testing.T) {
 			t.Parallel()
-			if p.Encoder != "" && !ff.HasEncoder(p.Encoder) {
+			if p.Encoder != "" && !hasEncoder(t, ff, p.Encoder) {
 				t.Skipf("ffmpeg has no %s", p.Encoder)
 			}
 			for _, c := range []struct{ source, want int }{{44100, 44100}, {48000, 48000}, {88200, 44100}, {96000, 48000}, {176400, 44100}, {192000, 48000}} {
@@ -547,4 +547,15 @@ func TestEncodeOfABadInputKeepsFFmpegsFirstLines(t *testing.T) {
 	if !strings.Contains(re.Head, in) {
 		t.Errorf("head %q does not name the input %s", re.Head, in)
 	}
+}
+
+// hasEncoder is ff.HasEncoder for a test, which fails when ffmpeg did not
+// run to list its encoders.
+func hasEncoder(t *testing.T, ff *FFmpeg, name string) bool {
+	t.Helper()
+	has, err := ff.HasEncoder(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return has
 }
