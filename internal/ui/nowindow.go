@@ -28,3 +28,7 @@ func NoWindow(fa fyne.App, tel *telemetry.Client, privacy map[string]any, err er
 	fmt.Fprintln(os.Stderr, text)
 	tell(fa, lang.Spytify, fmt.Sprintf(lang.WithError, text, err.Error()))
 }
+
+// tell shows NoWindow's message (tellUser): a message box on Windows, which
+// waits for OK, and a desktop notification on Linux. Tests replace it.
+var tell = tellUser
