@@ -283,6 +283,29 @@ type pollTracker struct {
 	// staleAt is the date of a report still about the last item when the
 	// next one's title came first: its length is not the new item's.
 	staleAt time.Time
+	// lastReport is the date of the last fresh dated report, of the item
+	// lastReportOf at lastReportPos: the next report of the same item is
+	// measured against it, not against the wall clock and the status.
+	lastReport    time.Time
+	lastReportPos time.Duration
+	lastReportOf  TrackInfo
+}
+
+// sinceReport is how far a fresh dated report of info moved from the last
+// one, and how much time passed between the two. ok is false when the last
+// report was of another item, or there was none.
+func (k *pollTracker) sinceReport(p playerPoll, info TrackInfo) (moved, elapsed time.Duration, ok bool) {
+	if k.lastReport.IsZero() || info.Empty() || !equalInfo(info, k.lastReportOf) {
+		return 0, 0, false
+	}
+	return p.reportPos - k.lastReportPos, p.reported.Sub(k.lastReport), true
+}
+
+// noteReport keeps p's dated report, of info, as the measure of the next.
+func (k *pollTracker) noteReport(p playerPoll, info TrackInfo) {
+	if !p.reported.IsZero() {
+		k.lastReport, k.lastReportPos, k.lastReportOf = p.reported, p.reportPos, info
+	}
 }
 
 // expected is where the player should be at p from the last poll: as far
@@ -351,7 +374,9 @@ const (
 	restartToMs = 1500
 	// repeatToMs: a dated report this near the start of the item that
 	// was at its end, same title and length, is the item played again.
-	repeatToMs = 3000
+	// A player that reports every 4.5 s may first report the second play
+	// that far in.
+	repeatToMs = 5000
 	// titleWaitMs is how long a timeline of another length may wait for
 	// its title before it counts as the same title started over.
 	titleWaitMs = 2000
@@ -369,6 +394,7 @@ func (k *pollTracker) next(p playerPoll) []Event {
 			return []Event{{Kind: TrackChanged, PositionMs: -1}, {Kind: StatusChanged, Status: Stopped, PositionMs: -1}}
 		}
 		k.last, k.status, k.lastPos = p.info(k.unit), p.status(), pos
+		k.noteReport(p, k.last)
 		return append([]Event{{Kind: TrackChanged, Track: k.last, PositionMs: pos}, {Kind: StatusChanged, Status: k.status, PositionMs: pos}}, k.volumeChange(p)...)
 	}
 	if !p.Running {
@@ -426,10 +452,32 @@ func (k *pollTracker) next(p playerPoll) []Event {
 		// The item ended; the next one's metadata follows.
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && k.lastPos-pos > restartFromMs {
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+	} else if dated {
+		// A dated report is measured against the last one, not against
+		// the wall clock: a player may tell its status up to 10 s late
+		// and its position only every 4.5 s.
+		if moved, elapsed, ok := k.sinceReport(p, info); fresh && ok {
+			const slack = seekSlackMs * time.Millisecond
+			switch d := moved - elapsed; {
+			case p.reportPos < restartToMs*time.Millisecond && -moved > restartBackMs*time.Millisecond:
+				// Back to its start, the item started over, however
+				// little it had played: a track paused as it began
+				// and played again from the start is recorded.
+				out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+			case (d > slack || d < -slack) && (moved > slack || moved < -slack):
+				// A playing item moves on as far as the time between
+				// two reports, and a paused one stays put: any other
+				// move is the track bar's.
+				out = append(out, Event{Kind: Seeked, Track: info, PositionMs: pos})
+			}
+		}
 	} else if expected := k.expected(p); !info.Empty() && pos >= 0 && expected >= 0 {
 		if d := pos - expected; d > seekSlackMs || d < -seekSlackMs {
 			out = append(out, Event{Kind: Seeked, Track: info, PositionMs: pos})
 		}
+	}
+	if fresh {
+		k.noteReport(p, info)
 	}
 	if pos >= 0 {
 		k.lastPos, k.lastAt = pos, p.at
