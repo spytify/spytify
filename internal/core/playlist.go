@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spytify/spytify/internal/openfiles"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -31,6 +32,13 @@ type playlist struct {
 	rename func(from, to string) error
 
 	mu sync.Mutex
+	// pending is the text to write next; the writer takes it off its own
+	// goroutine, so a rename tried again while a virus scanner or a cloud
+	// drive holds the file never holds up the session or the finisher, whose
+	// events call observe. Only the latest text is kept.
+	pending *pendingWrite
+	writing bool
+	idle    *sync.Cond
 	// root is the output folder as the file is named; tracks saved in
 	// another after a change are listed by their full path.
 	root   string
@@ -52,7 +60,12 @@ type listed struct {
 }
 
 func newPlaylist(out func() string, start time.Time, on func() bool, log *Logger) *playlist {
-	return &playlist{out: out, start: start, on: on, log: log, rename: os.Rename, byID: map[string]*listed{}}
+	p := &playlist{out: out, start: start, on: on, log: log, byID: map[string]*listed{}}
+	// A virus scanner or a cloud drive holds a file just written for a
+	// moment: the rename is tried again, as a track's is.
+	p.rename = func(from, to string) error { return openfiles.Rename(from, to, log.Infof) }
+	p.idle = sync.NewCond(&p.mu)
+	return p
 }
 
 // observe takes in an event the core sends.
@@ -147,8 +160,9 @@ func (p *playlist) file() string {
 	return p.path
 }
 
-// write writes the tracks whose files are known, in the order they played,
-// to a new file then put in place of the one before; nothing while off.
+// write hands the writer the tracks whose files are known, in the order
+// they played, for a new file then put in place of the one before; nothing
+// while off.
 func (p *playlist) write() {
 	if !p.on() {
 		return
@@ -162,9 +176,40 @@ func (p *playlist) write() {
 		}
 		fmt.Fprintf(&b, "#EXTINF:%d,%s\n%s\n", (l.ms+500)/1000, oneLine(l.name), p.rel(l.path))
 	}
-	if err := writeAtomic(path, b.String(), p.rename); err != nil {
-		p.log.Errorf("playlist %s: %v", filepath.Base(path), err)
+	p.pending = &pendingWrite{path: path, data: b.String()}
+	if !p.writing {
+		p.writing = true
+		go p.drain()
 	}
+}
+
+// pendingWrite is a playlist's text and the file it goes to.
+type pendingWrite struct{ path, data string }
+
+// drain writes the pending text until none is left.
+func (p *playlist) drain() {
+	p.mu.Lock()
+	for p.pending != nil {
+		w := p.pending
+		p.pending = nil
+		p.mu.Unlock()
+		if err := writeAtomic(w.path, w.data, p.rename); err != nil {
+			p.log.Errorf("playlist %s: %v", filepath.Base(w.path), err)
+		}
+		p.mu.Lock()
+	}
+	p.writing = false
+	p.idle.Broadcast()
+	p.mu.Unlock()
+}
+
+// flush waits until the pending text is written, or given up.
+func (p *playlist) flush() {
+	p.mu.Lock()
+	for p.writing {
+		p.idle.Wait()
+	}
+	p.mu.Unlock()
 }
 
 // rel is a track's file from the playlist's folder, so the output folder

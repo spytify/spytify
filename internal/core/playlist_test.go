@@ -29,6 +29,8 @@ func newListening(t *testing.T) *listening {
 	log, _ := NewLogger("", testWriter{t})
 	l := &listening{t: t, root: filepath.Join(t.TempDir(), "out"), on: true}
 	l.p = newPlaylist(func() string { return l.root }, sessionStart, func() bool { return l.on }, log)
+	// Before the test's folder goes.
+	t.Cleanup(l.p.flush)
 	return l
 }
 
@@ -49,9 +51,10 @@ func (l *listening) at(rel string) string {
 	return filepath.Join(l.root, filepath.FromSlash(rel))
 }
 
-// file is the playlist's text, "" when there is none.
+// file is the playlist's text once written, "" when there is none.
 func (l *listening) file(name string) string {
 	l.t.Helper()
+	l.p.flush()
 	data, err := os.ReadFile(filepath.Join(l.root, "Playlists", name))
 	if os.IsNotExist(err) {
 		return ""
@@ -279,8 +282,10 @@ func TestThePlaylistsNewFileHasNoDotInFront(t *testing.T) {
 	}
 	l.started("s-001", "M83", "Intro", 134000)
 	l.saved("s-001", "M83/Hurry Up/M83 - Intro.flac", 133700)
+	l.p.flush()
 	l.started("s-002", "M83", "Wait", 174000)
 	l.saved("s-002", "M83/Hurry Up/M83 - Wait.flac", 174000)
+	l.p.flush()
 	if len(from) != 2 {
 		t.Fatalf("renamed %d times, want 2: %q", len(from), from)
 	}
@@ -296,6 +301,62 @@ func TestThePlaylistsNewFileHasNoDotInFront(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "2026-11-03 14.20.m3u8" {
 		t.Errorf("Playlists holds %v, want the playlist alone", entries)
+	}
+}
+
+// A rename held up, as one tried again while a virus scanner or a cloud
+// drive holds the file, holds up neither the session nor the finisher,
+// whose events the playlist follows: the tracks saved meanwhile are written
+// once it is done, in one file with the latest text. flush waits for it.
+func TestAPlaylistRenameHeldUpHoldsUpNobody(t *testing.T) {
+	l := newListening(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var renames int
+	l.p.rename = func(old, new string) error {
+		renames++
+		if renames == 1 {
+			close(entered)
+			<-release
+		}
+		return os.Rename(old, new)
+	}
+	quick := func(what string, f func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { f(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waited for the rename held up", what)
+		}
+	}
+	l.started("s-001", "M83", "Intro", 134000)
+	quick("the first track saved", func() { l.saved("s-001", "M83 - Intro.flac", 134000) })
+	<-entered
+	l.started("s-002", "M83", "Wait", 174000)
+	quick("a track saved meanwhile", func() { l.saved("s-002", "M83 - Wait.flac", 174000) })
+	l.started("s-003", "M83", "Reunion", 236000)
+	quick("a duplicate skipped meanwhile", func() {
+		l.p.observe(proto.TrackSkippedEvent{ID: "s-003", Reason: proto.SkipDuplicate, Path: l.at("M83 - Reunion.flac")})
+	})
+	flushed := make(chan struct{})
+	go func() { l.p.flush(); close(flushed) }()
+	select {
+	case <-flushed:
+		t.Fatal("flush did not wait for the rename held up")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-flushed
+	if renames != 2 {
+		t.Errorf("renamed %d times, want 2: the one held up, then the latest text", renames)
+	}
+	want := "#EXTM3U\n#PLAYLIST:2026-11-03 14.20\n" +
+		"#EXTINF:134,M83 - Intro\n" + fromList("M83 - Intro.flac") + "\n" +
+		"#EXTINF:174,M83 - Wait\n" + fromList("M83 - Wait.flac") + "\n" +
+		"#EXTINF:236,M83 - Reunion\n" + fromList("M83 - Reunion.flac") + "\n"
+	if got := l.file("2026-11-03 14.20.m3u8"); got != want {
+		t.Errorf("playlist\n%s\nwant\n%s", got, want)
 	}
 }
 
