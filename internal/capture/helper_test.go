@@ -53,7 +53,8 @@ func TestTheHelpersStartErrorLosesItsPath(t *testing.T) {
 	}{
 		{&fs.PathError{Op: "fork/exec", Path: helper, Err: errors.New("Access is denied.")}, "fork/exec: Access is denied."},
 		{&exec.Error{Name: helper, Err: &fs.PathError{Op: "stat", Path: helper, Err: fs.ErrNotExist}}, "stat: file does not exist"},
-		{&exec.Error{Name: helper, Err: exec.ErrNotFound}, "executable file not found in $PATH"},
+		// Its text is the system's: "%PATH%" on Windows, "$PATH" elsewhere.
+		{&exec.Error{Name: helper, Err: exec.ErrNotFound}, exec.ErrNotFound.Error()},
 		{errors.New("could not run " + helper + ": blocked"), "could not run <helper>: blocked"},
 	} {
 		if got := startError(c.err, helper); got != c.want {
