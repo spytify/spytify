@@ -506,7 +506,8 @@ func (f *FFmpeg) run(ctx context.Context, what string, args []string) (string, e
 	err := cmd.Wait()
 	close(done)
 	out := stderr.String()
-	if stuck.Load() {
+	// A run that ended on its own as the watchdog fired is not a stall.
+	if err != nil && stuck.Load() {
 		return out, runError(what, fmt.Errorf("%w for %v, stopped", ErrStalled, stall), out)
 	}
 	if err != nil {
