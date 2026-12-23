@@ -10,11 +10,14 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/encode"
 	"github.com/spytify/spytify/internal/fake"
+	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/internal/testkit"
@@ -179,6 +182,112 @@ func TestSecondStartIsRefused(t *testing.T) {
 	if err := call(t, c, proto.MethodSessionStatus, nil, &st); err != nil || st.State != proto.StateIdle {
 		t.Fatalf("after stop: %+v %v", st, err)
 	}
+}
+
+// gatedBackends holds each start in New, where a real player's backends take
+// a second or more to open, until n starts are there or wait has passed.
+// Each start gets its own fake player playing the same timeline, as two
+// sessions would each hear the one player.
+type gatedBackends struct {
+	tl   *fake.Timeline
+	n    int
+	wait time.Duration
+
+	mu    sync.Mutex
+	calls int
+	all   chan struct{}
+}
+
+func (g *gatedBackends) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
+	g.mu.Lock()
+	g.calls++
+	if g.calls == g.n {
+		close(g.all)
+	}
+	g.mu.Unlock()
+	select {
+	case <-g.all:
+	case <-time.After(g.wait):
+	}
+	p, err := fake.NewPlayer(g.tl, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	b := fake.NewBackend(p)
+	return b, b, nil
+}
+
+func (g *gatedBackends) Probe(target.Target) []proto.Check { return nil }
+
+// Record clicked twice before the first session announced itself sent two
+// session.start (#969, #970): both passed the check for a running session,
+// and two sessions recorded the same tracks to the same files, each saving
+// or removing what the other was still writing.
+func TestTwoStartsAtOnceRunOneSession(t *testing.T) {
+	testkit.Need(t, "ffmpeg", encode.Find)
+	dir := t.TempDir()
+	store := testStore(t, dir, map[string]any{"output.dir": filepath.Join(dir, "out")})
+	gate := &gatedBackends{tl: loadTimeline(t, "basic"), n: 2, wait: 2 * time.Second, all: make(chan struct{})}
+	log, _ := NewLogger("", nil)
+	c := New(Options{
+		Env:      target.Env{Target: target.Target{ProcessNames: []string{"fakeplayer"}}, FFmpeg: "ffmpeg", StateDir: filepath.Join(dir, "state")},
+		Store:    store,
+		Log:      log,
+		Backends: gate,
+		FindProcess: func(target.Target) (target.Process, bool) {
+			return target.Process{PID: 7, Name: "fakeplayer"}, true
+		},
+	})
+	rec := &recorder{}
+	c.SetBroadcaster(rec.add)
+
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = c.Handle(context.Background(), proto.MethodSessionStart, nil)
+		}()
+	}
+	wg.Wait()
+	started, refused := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			started++
+		case code(err) == proto.CodeSessionActive:
+			refused++
+		default:
+			t.Errorf("start: %v", err)
+		}
+	}
+	// Each session started ends once the timeline has played.
+	deadline := time.Now().Add(20 * time.Second)
+	for idle(rec.all()) < started && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	c.Wait()
+	if started != 1 || refused != 1 {
+		t.Fatalf("two starts at once: %d sessions started, %d refused; want 1 and 1", started, refused)
+	}
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	if gate.calls != 1 {
+		t.Fatalf("the player's backends were opened %d times, want once", gate.calls)
+	}
+}
+
+// idle counts the sessions that ended.
+func idle(events []proto.Event) int {
+	n := 0
+	for _, ev := range events {
+		var e proto.SessionStateEvent
+		if ev.Method == proto.EventSessionState && ev.Decode(&e) == nil && e.State == proto.StateIdle {
+			n++
+		}
+	}
+	return n
 }
 
 func TestCoreInfoAndLogs(t *testing.T) {

@@ -81,8 +81,11 @@ type Core struct {
 	// until the next session starts.
 	playlist atomic.Pointer[playlist]
 
-	mu       sync.Mutex
-	sess     *Session
+	mu   sync.Mutex
+	sess *Session
+	// starting is set while StartSession opens the player, until sess is
+	// set or the start failed: a start meanwhile is refused.
+	starting bool
 	fin      *finisher
 	np       meta.NowPlaying
 	done     chan struct{}
@@ -468,15 +471,28 @@ func (c *Core) applied(changed map[string]any) {
 	c.emit(proto.EventSettingsChanged, proto.SettingsValues{Values: changed})
 }
 
-// StartSession starts recording. It fails when a session runs, ffmpeg is
-// missing, or the player cannot be found or launched.
+// StartSession starts recording. It fails when a session runs or is
+// starting, ffmpeg is missing, or the player cannot be found or launched.
+// Opening the player takes a second or more: a start that came meanwhile,
+// as from Record clicked twice, would have run a second session on the
+// same tracks and files (#969, #970).
 func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	c.mu.Lock()
-	if c.sess != nil {
+	switch {
+	case c.sess != nil:
 		c.mu.Unlock()
 		return "", proto.Errorf(proto.CodeSessionActive, "a session is already running")
+	case c.starting:
+		c.mu.Unlock()
+		return "", proto.Errorf(proto.CodeSessionActive, "a session is already starting")
 	}
+	c.starting = true
 	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.starting = false
+		c.mu.Unlock()
+	}()
 	if c.ffErr != nil {
 		return "", proto.Errorf(proto.CodeFFmpegMissing, "%v", c.ffErr)
 	}

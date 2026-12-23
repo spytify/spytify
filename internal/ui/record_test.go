@@ -365,6 +365,22 @@ func TestAnAlreadyRecordedRowShowsAndPlaysItsFile(t *testing.T) {
 	snapshot(t, a, "record-already-recorded-light")
 }
 
+// Record clicked again before the session it started said so sends a second
+// session.start, which the recorder refuses: one session runs, as asked,
+// and no error is shown for the second click (#969, #970).
+func TestRecordClickedTwiceShowsNoError(t *testing.T) {
+	a, _, core := connectedApp(t)
+	core.setStarting(true)
+	test.Tap(a.action)
+	a.calls.Wait()
+	if !core.called(proto.MethodSessionStart) {
+		t.Fatal("Record sent no session.start")
+	}
+	if top := a.win.Canvas().Overlays().Top(); top != nil {
+		t.Errorf("a start refused for the session already starting shows %v", texts(top))
+	}
+}
+
 func TestWaitingOffersToRestartTheTrack(t *testing.T) {
 	a, m := connectedTestApp(t, defaults())
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateWaiting}))
