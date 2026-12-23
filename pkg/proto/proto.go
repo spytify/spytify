@@ -131,7 +131,8 @@ const (
 	CheckTarget CheckID = "target"
 	// CheckPlayerRunning is the player running: its pid when it runs.
 	CheckPlayerRunning CheckID = "player_running"
-	// CheckFFmpeg is ffmpeg found; Detail: its version, or why not.
+	// CheckFFmpeg is ffmpeg found; Detail: its version, or why not. Args:
+	// "blocked" when Windows' application control refused to run it.
 	CheckFFmpeg CheckID = "ffmpeg"
 	// CheckEncoder is ffmpeg having encode.format's encoder: the encoder,
 	// then the format.
@@ -142,13 +143,14 @@ const (
 	CheckPlayerHeard CheckID = "player_heard"
 	// CheckOutputWritable is the output folder written to; Detail: the
 	// folder, or why not. Without it, no recording starts (CodeOutputDir).
+	// Args: "denied" when the system refused the write, access denied.
 	CheckOutputWritable CheckID = "output_writable"
 	// CheckMacOS is macOS 14.2 or later: the version.
 	CheckMacOS CheckID = "macos"
 	// CheckWindows is Windows 10 2004 or later: the build.
 	CheckWindows CheckID = "windows"
 	// CheckHelper is Windows' capture helper found: its path; Detail: why
-	// not.
+	// not. Args: "missing" when it is neither next to spytifyd nor on PATH.
 	CheckHelper CheckID = "capture_helper"
 	// CheckTapHelper is macOS' capture helper found: its path; Detail: why
 	// not.
@@ -431,6 +433,10 @@ const (
 	ErrorEncode      ErrorCode = "encode"
 	ErrorRename      ErrorCode = "rename"
 	ErrorCounterFull ErrorCode = "counter_full"
+	// ErrorNoTimeline is the player's media session answering with no
+	// timeline, on Windows, in Facts: for the bug tracker only, the window
+	// shows nothing of it (#933).
+	ErrorNoTimeline ErrorCode = "no_timeline"
 )
 
 // ErrorEvent is a failure or a warning, by its code. Msg is what the
@@ -447,6 +453,10 @@ type ErrorEvent struct {
 	FreeMB *int64 `json:"free_mb,omitempty"`
 	// Volume is the player's own volume in percent, for player_volume_low.
 	Volume *int `json:"volume,omitempty"`
+	// Denied is a write to the output folder the system refused, access
+	// denied, on any OS; on Windows, ransomware protection may hold the
+	// folder.
+	Denied bool `json:"denied,omitempty"`
 	// Facts say what the recorder knew when it happened, without a name or
 	// a path, for the bug tracker.
 	Facts map[string]string `json:"facts,omitempty"`

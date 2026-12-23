@@ -232,7 +232,8 @@ const (
 // one when the check fails if it says so, then the details that word what
 // the recorder found. CheckEncoder takes the encoder; TargetProcess the
 // process names; ForFormat the format; MacOSVersion the version;
-// WindowsBuild the build; HelperMacOS a path;
+// WindowsBuild the build; HelperMacOS a path; HelperMissing the Windows
+// capture helper's file name;
 // NoCaptureBackend the system; Rates and RatesOnly the allowed rates.
 const (
 	CheckTarget             = "target configured"
@@ -241,6 +242,7 @@ const (
 	CheckPlayerNotRunning   = "player not running"
 	CheckFFmpeg             = "ffmpeg found"
 	CheckNoFFmpeg           = "ffmpeg not found"
+	CheckFFmpegBlocked      = "ffmpeg blocked"
 	CheckEncoder            = "encoder %s"
 	CheckPlayerHeard        = "player heard"
 	CheckPlayerNotHeard     = "player not heard"
@@ -262,6 +264,7 @@ const (
 	MacOSVersion            = "macOS %s"
 	WindowsBuild            = "build %s"
 	HelperMacOS             = "%s; macOS asks once for System Audio Recording permission"
+	HelperMissing           = "%s, the capture helper, is not next to Spytify. Extract the whole download again and start Spytify from there; if it is still missing, an antivirus may have removed it."
 	AppleScriptAsks         = "macOS asks once to let spytify control the player"
 	MediaSessionsRead       = "reads what plays through the media session API"
 	CapturePipeWire         = "PipeWire (pw-record)"
@@ -271,6 +274,10 @@ const (
 	RatesUnknown            = "allowed rates unknown"
 	Rates                   = "%s Hz"
 	RatesOnly               = "only %s Hz: 44.1 kHz tracks are resampled once. To record them unchanged, put context.properties = { default.clock.allowed-rates = [ 44100 48000 ] } in a .conf file under ~/.config/pipewire/pipewire.conf.d/, then log out and back in"
+
+	// FFmpegBlocked follows ffmpeg.exe that Windows' application control,
+	// error 4551, refused to start (#935).
+	FFmpegBlocked = "Windows would not let ffmpeg.exe run: Smart App Control, or a policy set by whoever manages this computer, blocked it. Smart App Control cannot allow a single app; it can only be turned off, in Windows Security > App & browser control > Smart App Control settings, and only a reinstall of Windows turns it back on."
 )
 
 // The recorder's warnings, by their code (model.WarningText), in the Record
@@ -301,6 +308,14 @@ const (
 	DiskFull           = "Only %d MB free in the output folder."
 	VolumeLow          = "The player's volume is at %d%%. Tracks recorded now are quieter and marked low volume."
 	VolumeZero         = "The player's volume is at 0%. Nothing is recorded until it's raised."
+
+	// OutputDeniedWindows follows a write to the output folder that Windows
+	// refused, access denied. Spytify never reads Defender's settings: the
+	// refusal alone says it.
+	OutputDeniedWindows = "Windows Security settings may be holding this folder. To let Spytify write there, open Windows Security > Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add spytifyd.exe and ffmpeg.exe from Spytify's folder."
+	// OutputDenied follows a write to the output folder that macOS or Linux
+	// refused, access denied.
+	OutputDenied = "The system refused to let Spytify write to this folder. Check that your account can write there, or choose another folder."
 )
 
 // About. Versions takes the app's version, the recorder's, then the

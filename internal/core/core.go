@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,7 +133,9 @@ func (c *Core) emit(method string, payload any) {
 		return
 	}
 	c.emitMu.Lock()
-	if method != proto.EventLevel {
+	// Log lines stay out of the backlog: a late client reads them from
+	// log.tail, and here they would push track events out.
+	if method != proto.EventLevel && method != proto.EventLog {
 		c.recent = append(c.recent, proto.Event{Method: method, Params: raw})
 		if len(c.recent) > recentEvents {
 			c.recent = c.recent[len(c.recent)-recentEvents:]
@@ -364,7 +367,11 @@ func (c *Core) Info() proto.CoreInfoResult {
 		add(proto.CheckPlayerRunning, "player running", false, "not running")
 	}
 	if c.ffErr != nil {
-		add(proto.CheckFFmpeg, "ffmpeg found", false, c.ffErr.Error())
+		var args []string
+		if errors.Is(c.ffErr, encode.ErrBlocked) {
+			args = []string{"blocked"}
+		}
+		add(proto.CheckFFmpeg, "ffmpeg found", false, c.ffErr.Error(), args...)
 	} else {
 		add(proto.CheckFFmpeg, "ffmpeg found", true, c.ffmpeg.Version)
 		if preset, ok := encode.PresetFor(v.String(settings.EncodeFormat)); ok && preset.Encoder != "" && preset.Encoder != "flac" {
@@ -381,7 +388,11 @@ func (c *Core) Info() proto.CoreInfoResult {
 	err := outputWritable(dir)
 	facts := outputFacts(dir, err, v.String(settings.OutputDir) == settings.Defaults().String(settings.OutputDir))
 	if err != nil {
-		info.Checks = append(info.Checks, proto.Check{ID: proto.CheckOutputWritable, Name: "output folder writable", Detail: err.Error(), Facts: facts})
+		check := proto.Check{ID: proto.CheckOutputWritable, Name: "output folder writable", Detail: err.Error(), Facts: facts}
+		if denied(err) {
+			check.Args = []string{"denied"}
+		}
+		info.Checks = append(info.Checks, check)
 		c.log.Infof("output folder not writable: %v (%s)", err, formatFacts(facts))
 	} else {
 		info.Checks = append(info.Checks, proto.Check{ID: proto.CheckOutputWritable, Name: "output folder writable", OK: true, Detail: dir, Facts: facts})
@@ -406,6 +417,11 @@ func joinNames(names []string) string {
 	}
 	return out
 }
+
+// denied says whether the system refused a write, access denied, on any
+// OS: the window words it per OS (on Windows, ransomware protection
+// refuses writes to the folders it holds from programs it does not allow).
+func denied(err error) bool { return errors.Is(err, fs.ErrPermission) }
 
 func outputWritable(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
