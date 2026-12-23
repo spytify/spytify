@@ -83,7 +83,7 @@ func recorded(t *testing.T) (a *App, m *model.Model, file, coverURL string) {
 	if err := os.WriteFile(cover, b.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	coverURL = "file://" + filepath.ToSlash(cover)
+	coverURL = fileURL(cover)
 	values := defaults()
 	values["output.dir"] = out
 	m.SetConn(model.Connected, "")
