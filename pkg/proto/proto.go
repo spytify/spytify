@@ -135,7 +135,9 @@ const (
 	// "blocked" when Windows' application control refused to run it.
 	CheckFFmpeg CheckID = "ffmpeg"
 	// CheckEncoder is ffmpeg having encode.format's encoder: the encoder,
-	// then the format.
+	// then the format, then, when ffmpeg did not run to list its encoders,
+	// "not_run", or "blocked" when Windows' application control refused
+	// it; Detail then says why.
 	CheckEncoder CheckID = "encoder"
 	// CheckPlayerHeard is the capture not hearing only silence while the
 	// player played: the player muted in its own volume or in the system's

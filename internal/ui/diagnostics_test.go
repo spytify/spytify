@@ -293,3 +293,21 @@ func TestBlockedFFmpegInTheDiagnostics(t *testing.T) {
 	}
 	snapshot(t, a, "logs-diagnostics-ffmpeg-blocked")
 }
+
+// ffmpeg that did not run to list its encoders, gone since the recorder
+// found it, shows in the diagnostics under the encoder's check with why,
+// not with the format as if the build lacked the encoder (#972).
+func TestAnEncoderCheckOfFFmpegThatDidNotRunInTheDiagnostics(t *testing.T) {
+	why := `ffmpeg could not run: C:\Users\listener\Spytify\ffmpeg.exe -encoders: fork/exec C:\Users\listener\Spytify\ffmpeg.exe: The system cannot find the file specified.`
+	values := defaults()
+	values["encode.format"] = "mp3"
+	a, m := connectedTestApp(t, values)
+	m.SetInfo(windowsInfo(proto.Check{ID: proto.CheckEncoder, Name: "encoder libmp3lame", Detail: why, Args: []string{"libmp3lame", "mp3", "not_run"}}))
+	a.showTab(tabLogs)
+	a.render()
+	tapButton(t, a.win.Content(), lang.Diagnostics)
+	if d := texts(overlay(t, a)); !contains(d, "encoder libmp3lame") || !contains(d, why) || contains(d, "for encode.format=mp3") {
+		t.Errorf("the diagnostics show %v", d)
+	}
+	snapshot(t, a, "logs-diagnostics-encoder-ffmpeg-did-not-run")
+}

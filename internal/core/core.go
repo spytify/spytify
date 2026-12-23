@@ -376,7 +376,18 @@ func (c *Core) Info() proto.CoreInfoResult {
 	} else {
 		add(proto.CheckFFmpeg, "ffmpeg found", true, c.ffmpeg.Version)
 		if preset, ok := encode.PresetFor(v.String(settings.EncodeFormat)); ok && preset.Encoder != "" && preset.Encoder != "flac" {
-			add(proto.CheckEncoder, "encoder "+preset.Encoder, c.ffmpeg.HasEncoder(preset.Encoder), "for encode.format="+preset.Format, preset.Encoder, preset.Format)
+			name := "encoder " + preset.Encoder
+			if has, err := c.ffmpeg.HasEncoder(preset.Encoder); err != nil {
+				// Not an encoder the build lacks: ffmpeg did not run (#972).
+				why := "not_run"
+				if errors.Is(err, encode.ErrBlocked) {
+					why = "blocked"
+				}
+				c.log.Infof("ffmpeg could not run to list its encoders: %v", err)
+				add(proto.CheckEncoder, name, false, "ffmpeg could not run: "+err.Error(), preset.Encoder, preset.Format, why)
+			} else {
+				add(proto.CheckEncoder, name, has, "for encode.format="+preset.Format, preset.Encoder, preset.Format)
+			}
 		}
 	}
 	info.Checks = append(info.Checks, c.backends.Probe(t)...)
