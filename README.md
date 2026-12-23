@@ -34,33 +34,9 @@ Spytify's bug tracker, Sentry, is on by default. Untick it at the first launch o
 
 Everything the bug tracker sends: [PRIVACY.md](PRIVACY.md).
 
-## Run from source
-
-Go 1.26 or later and ffmpeg on `PATH`: no player and no C compiler. `spytifyd --fake` plays a scripted player from [`testdata/timelines`](testdata/timelines) inside the recorder. On Windows, in PowerShell, from the repository:
-
-```powershell
-$env:CGO_ENABLED = '0'
-go build -o bin/ ./cmd/spytifyd ./cmd/spytify-cli
-$dev = "$env:TEMP\spytify-dev"
-$env:SPYTIFY_CONFIG = "$dev\config.toml"; $env:SPYTIFY_SOCKET = "$dev\spytify.sock"
-$env:LOCALAPPDATA = "$dev\local"; $env:APPDATA = "$dev\roaming"
-.\bin\spytifyd.exe --fake testdata\timelines\basic.json --fake-realtime --set "output.dir=$dev\out"
-```
-
-The four variables keep the run's settings, socket, log and crash reports in `%TEMP%\spytify-dev`, away from an installed Spytify's. In a second window:
-
-```powershell
-$env:SPYTIFY_SOCKET = "$env:TEMP\spytify-dev\spytify.sock"
-.\bin\spytify-cli.exe start      # three tagged MP3 files in %TEMP%\spytify-dev\out within 20 s
-.\bin\spytify-cli.exe events     # every event, as JSON lines
-.\bin\spytify-cli.exe shutdown
-```
-
-On Linux and macOS, build with `CGO_ENABLED=0 go build -o bin/ ./cmd/spytifyd ./cmd/spytify-cli` and run `bin/spytifyd` and `bin/spytify-cli` with the same flags. There, `SPYTIFY_CONFIG` and `SPYTIFY_SOCKET` move the settings and the socket. [CLAUDE.md](CLAUDE.md) goes on to the window app and to the tests on Windows.
-
 ## Build and contribute
 
-Building from source, the architecture, the tests and releases: see [CONTRIBUTING.md](CONTRIBUTING.md). The repository's rules for a change are in [CLAUDE.md](CLAUDE.md).
+Building from source, the architecture, the tests and releases: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
