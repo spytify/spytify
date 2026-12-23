@@ -33,6 +33,10 @@ type playlist struct {
 	// names are the files the core's playlists took; nil looks at the
 	// disk only.
 	names *playlistNames
+	// session is the ID of the session the playlist is for, which its
+	// takes' IDs begin with: it follows the core's events after the next
+	// session began, whose tracks are not its own. "" takes every track.
+	session string
 
 	mu sync.Mutex
 	// pending is the text to write next; the writer takes it off its own
@@ -77,7 +81,7 @@ func (p *playlist) observe(payload any) {
 	defer p.mu.Unlock()
 	switch e := payload.(type) {
 	case proto.TrackStartedEvent:
-		if p.byID[e.ID] != nil {
+		if p.byID[e.ID] != nil || (p.session != "" && !strings.HasPrefix(e.ID, p.session+"-")) {
 			return
 		}
 		name := e.Title

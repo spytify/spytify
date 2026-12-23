@@ -658,3 +658,40 @@ func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
 		t.Errorf("the kept take is not in its session's playlist:\n%s", data)
 	}
 }
+
+// Each session's playlist lists its own tracks only. The last session's
+// follows the core's events while its takes are still saved, a kept one
+// included, and so sees the next session's tracks start and be saved.
+func TestEachSessionsPlaylistListsItsOwnTracks(t *testing.T) {
+	first := loadTimeline(t, "basic")
+	// Midnight Ferry's track bar moved: skipped at once, left to keep,
+	// while the first session's two other takes wait for ffmpeg.
+	first.Items[0].SeekAtMs, first.Items[0].SeekToMs = 1000, 4000
+	tls := []*fake.Timeline{first, loadTimeline(t, "basic")}
+	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true, "recorder.duplicates": "suffix"})
+	for n := range 2 {
+		if n > 0 {
+			nextSecond()
+		}
+		if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+			t.Fatal(err)
+		}
+		awaitEnded(t, s, n+1)
+	}
+	// Kept while the next session's takes wait for ffmpeg too: it is saved
+	// after them.
+	id := idOf(s, "Midnight Ferry")
+	waitFor(t, func() bool { return s.core.Keep(id) == nil }, "the first session's take to keep")
+	ff.open(t)
+	s.core.Wait()
+	states := ended(s)
+	for i, want := range []string{"Midnight Ferry (partial)", "Golden Hour"} {
+		data, err := os.ReadFile(states[i].Playlist)
+		if err != nil {
+			t.Fatalf("the playlist session %d named: %v", i+1, err)
+		}
+		if n := strings.Count(string(data), "#EXTINF:"); n != 3 || !strings.Contains(string(data), want) {
+			t.Errorf("session %d's playlist lists %d tracks, want its own 3 with %q:\n%s", i+1, n, want, data)
+		}
+	}
+}

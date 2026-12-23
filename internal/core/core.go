@@ -592,7 +592,7 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	}, started, func() bool {
 		return c.store.Values().Bool(settings.OutputPlaylist)
 	}, c.log)
-	list.names = &c.names
+	list.names, list.session = &c.names, id
 	c.follow(list)
 	c.playlist.Store(list)
 	fin := c.fin
@@ -685,8 +685,8 @@ func (c *Core) unfollow(list *playlist) {
 }
 
 // playlists are the ones that follow the core's events: the last
-// session's, and the earlier ones whose takes are still being saved. A
-// take's ID holds its session's, so each takes in only its own.
+// session's, and the earlier ones whose takes are still being saved. Each
+// takes in only its own session's tracks.
 func (c *Core) playlists() []*playlist {
 	last := c.playlist.Load()
 	c.savingMu.Lock()
