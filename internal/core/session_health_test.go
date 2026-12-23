@@ -164,6 +164,34 @@ func TestASilenceSaysWhatWasKnown(t *testing.T) {
 	}
 }
 
+// A session that begins on the track the player shows, paused at its
+// start, sees no track start: a silence after Play gives no track age,
+// where the age of a zero time said 9223372036 s.
+func TestASilenceBeforeAnyTrackStartedHasNoTrackAge(t *testing.T) {
+	r := bareRig(t, nil, endOnStop)
+	s := r.s
+	s.tmpDir = t.TempDir()
+	// The take still open is closed before its folder is removed, which
+	// Windows refuses for an open file.
+	t.Cleanup(s.finish)
+	s.deps.watchSilence = true
+	var told map[string]string
+	s.deps.silence = func(facts map[string]string) { told = facts }
+	ctx := context.Background()
+	s.onMeta(ctx, meta.Event{Kind: meta.TrackChanged, Track: trackA, PositionMs: 0})
+	s.onMeta(ctx, statusEvent(meta.Paused))
+	s.onMeta(ctx, statusEvent(meta.Playing))
+	s.onChunk(capture.Chunk{Data: make([]byte, f44.FramesFromMs(10)*int64(f44.FrameBytes())), Format: f44})
+	s.lastSound = time.Now().Add(-time.Minute)
+	s.onTick()
+	if told == nil {
+		t.Fatalf("no silence told:\n%q", r.lines())
+	}
+	if got := told["silent.track_age_s"]; got != "none" {
+		t.Errorf("silent.track_age_s = %q, want none", got)
+	}
+}
+
 // A capture that delivers frames, all silent, while the player plays is
 // reported once, on the tick after captureQuiet, and withdrawn at the
 // first sound, on every system: a player muted in its own volume or in the

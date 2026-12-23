@@ -127,14 +127,19 @@ func (s *Session) stallFacts(last time.Time) map[string]string {
 
 // silenceFacts is what is known of a capture that hears only silence, for
 // the bug tracker: the session's side, how long ago the computer woke, as
-// outputs may not be back then, and the capture's own.
+// outputs may not be back then, and the capture's own. A session that saw
+// no track start, the player's being there when it began, gives no track
+// age.
 func (s *Session) silenceFacts() map[string]string {
 	facts := map[string]string{
 		"silent.player_status": string(s.status),
 		"silent.any_sound":     yesNo(s.heard),
-		"silent.track_age_s":   strconv.FormatInt(int64(time.Since(s.trackStarted).Seconds()), 10),
+		"silent.track_age_s":   "none",
 		"silent.session_age_s": strconv.FormatInt(int64(time.Since(s.started).Seconds()), 10),
 		"silent.since_wake_s":  "none",
+	}
+	if !s.trackStarted.IsZero() {
+		facts["silent.track_age_s"] = strconv.FormatInt(int64(time.Since(s.trackStarted).Seconds()), 10)
 	}
 	if s.volumeLow {
 		facts["silent.player_volume_pct"] = strconv.Itoa(s.volumePct)
