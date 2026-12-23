@@ -51,7 +51,7 @@ func (r *coverRig) play(n int) {
 	r.t.Helper()
 	cover := filepath.Join(r.watcher, fmt.Sprintf("spytify-cover-%d", n))
 	writeCover(r.t, cover)
-	r.urls = append(r.urls, "file://"+filepath.ToSlash(cover))
+	r.urls = append(r.urls, fileURL(cover))
 	if n > 1 {
 		r.m.Apply(event(r.t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: trackID(n - 1), Path: filepath.Join(r.out, "x.mp3"), DurationMs: 1000, Bytes: 4}))
 		if err := os.Remove(filepath.Join(r.watcher, fmt.Sprintf("spytify-cover-%d", n-1))); err != nil {
@@ -178,7 +178,7 @@ func TestAWindowOpeningKeepsTheCoversOfTheTracksItReplays(t *testing.T) {
 	}
 	writeCover(t, filepath.Join(covers, "s-001.png"))
 	writeCover(t, filepath.Join(covers, "old-007.png"))
-	gone := "file://" + filepath.ToSlash(filepath.Join(t.TempDir(), "spytify-cover-1"))
+	gone := fileURL(filepath.Join(t.TempDir(), "spytify-cover-1"))
 
 	values := defaults()
 	values["output.dir"] = out

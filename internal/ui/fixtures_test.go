@@ -96,6 +96,14 @@ func generatedCover(t *testing.T, n int) string {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
+	return fileURL(path)
+}
+
+// fileURL is a file's URL as the recorder sends it: file:///C:/x on Windows.
+// In file://C:/x the drive is the URL's host, and its path names \x on
+// whatever drive the test runs from: on CI's runner, D:, not C: where the
+// temporary folders are.
+func fileURL(path string) string {
 	p := filepath.ToSlash(path)
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p

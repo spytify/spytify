@@ -798,7 +798,7 @@ func TestLibraryShowsNoCoverForAWav(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Artist - Song.wav"), []byte("RIFF"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	side := fmt.Sprintf(`{"title": "Song", "performers": ["Artist"], "cover_url": %q}`, "file://"+filepath.ToSlash(cover))
+	side := fmt.Sprintf(`{"title": "Song", "performers": ["Artist"], "cover_url": %q}`, fileURL(cover))
 	if err := os.WriteFile(filepath.Join(dir, "Artist - Song.wav.json"), []byte(side), 0o644); err != nil {
 		t.Fatal(err)
 	}
