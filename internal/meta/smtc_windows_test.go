@@ -91,6 +91,33 @@ func TestSMTCSessionWithNoTimeline(t *testing.T) {
 	}
 }
 
+// A session that answers its playback info with nothing and no error is a
+// read with no playback info, not a crash of the recorder (#967). It is
+// read on the API's thread, as the recorder reads it.
+func TestSMTCSessionWithNoPlaybackInfo(t *testing.T) {
+	type vtbl struct {
+		ole.IInspectableVtbl
+		GetSourceAppUserModelId    uintptr
+		TryGetMediaPropertiesAsync uintptr
+		GetTimelineProperties      uintptr
+		GetPlaybackInfo            uintptr
+	}
+	ok := syscall.NewCallback(func(unsafe.Pointer) uintptr { return 1 })
+	v := &vtbl{GetPlaybackInfo: syscall.NewCallback(func(this, out unsafe.Pointer) uintptr { return 0 })}
+	v.QueryInterface = syscall.NewCallback(func(this, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+		*out = this
+		return 0
+	})
+	v.AddRef, v.Release = ok, ok
+	s := &control.GlobalSystemMediaTransportControlsSession{IUnknown: ole.IUnknown{RawVTable: (*any)(unsafe.Pointer(v))}}
+
+	r := &smtcSession{Status: "stopped"}
+	err := sharedSMTC(t).do(func() error { return readPlaybackStatus(s, r) })
+	if !errors.Is(err, errNoPlaybackInfo) {
+		t.Fatalf("readPlaybackStatus = %v, want errNoPlaybackInfo; session %+v", err, r)
+	}
+}
+
 // A command finds no session: no player, rather than an API that failed.
 func TestSMTCControlRunsOnWindows(t *testing.T) {
 	m := NewSMTC()

@@ -198,20 +198,8 @@ func (w *winSMTC) session(names []string) (*smtcSession, error) {
 		defer s.Release()
 		r := &smtcSession{Status: "stopped"}
 		r.App, _ = s.GetSourceAppUserModelId()
-		info, err := s.GetPlaybackInfo()
-		if err != nil {
+		if err := readPlaybackStatus(s, r); err != nil {
 			return err
-		}
-		st, err := info.GetPlaybackStatus()
-		info.Release()
-		if err != nil {
-			return err
-		}
-		switch st {
-		case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying:
-			r.Status = "playing"
-		case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused:
-			r.Status = "paused"
 		}
 		if err := readTimeline(s, r); err != nil {
 			if errors.Is(err, errNoTimeline) {
@@ -226,6 +214,30 @@ func (w *winSMTC) session(names []string) (*smtcSession, error) {
 		return w.readProperties(s, r)
 	})
 	return out, err
+}
+
+func readPlaybackStatus(s *control.GlobalSystemMediaTransportControlsSession, r *smtcSession) error {
+	info, err := s.GetPlaybackInfo()
+	if err != nil {
+		return err
+	}
+	// As with its timeline, the player can answer with no playback info
+	// and no error.
+	if info == nil {
+		return errNoPlaybackInfo
+	}
+	st, err := info.GetPlaybackStatus()
+	info.Release()
+	if err != nil {
+		return err
+	}
+	switch st {
+	case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying:
+		r.Status = "playing"
+	case control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused:
+		r.Status = "paused"
+	}
+	return nil
 }
 
 func readTimeline(s *control.GlobalSystemMediaTransportControlsSession, r *smtcSession) error {

@@ -179,6 +179,9 @@ type playerPoll struct {
 	// skip is a read that says nothing of the player, which the tracker
 	// does not see.
 	skip bool
+	// noTimeline is a skipped read of a session with no timeline, which
+	// the bug tracker hears of.
+	noTimeline bool
 	// app is the media session's app id, for a skipped read.
 	app string
 }
