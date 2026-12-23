@@ -73,6 +73,16 @@ func quiet(a *App, srv *fakesentry.Server) int {
 	return srv.Requests()
 }
 
+// reported waits for the problem reports under way, then for the event
+// that reached the server. The test driver runs fyne.Do at once, on the
+// reporting goroutine, so pictureWait does not cut the window's picture
+// short: under -race on a busy computer it alone outlasts srv.Wait.
+func reported(t *testing.T, a *App, srv *fakesentry.Server) fakesentry.Item {
+	t.Helper()
+	a.reports.Wait()
+	return srv.Wait(t, "event", 1)[0]
+}
+
 // With the bug tracker off, the app sends nothing at all, not at launch,
 // not while recording, not on a problem, a failed start or a crash: the
 // crash only shows, and the diagnostics say why their button is off.
@@ -174,7 +184,7 @@ func TestTheBugTrackerFollowsTheSetting(t *testing.T) {
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorDiskFull, Msg: "only 10 MB free"}))
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled, Msg: "No audio from the player for 10 s"}))
-	ev := srv.Wait(t, "event", 1)[0].JSON()
+	ev := reported(t, a, srv).JSON()
 	if ev["message"] != "blocked: capture_stalled" {
 		t.Errorf("problem %v", ev["message"])
 	}
