@@ -602,8 +602,8 @@ func TestTwoSessionsOfAMinuteHaveAPlaylistEach(t *testing.T) {
 	ff.open(t)
 	s.core.Wait()
 	states := ended(s)
-	if a, b := states[0].Playlist, states[1].Playlist; a == "" || a == b {
-		t.Fatalf("the sessions named %q and %q", a, b)
+	if a, b := states[0].Playlist, states[1].Playlist; a == "" || b != strings.TrimSuffix(a, ".m3u8")+" (2).m3u8" {
+		t.Fatalf("the sessions named %q and %q, want the second one's with \" (2)\"", a, b)
 	}
 	var lists []string
 	for _, st := range states {
