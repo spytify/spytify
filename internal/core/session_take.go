@@ -165,7 +165,7 @@ func (s *Session) write(c *segment, from, to int64) {
 		if _, err := c.w.Write(data); err != nil {
 			s.dropWriter(c)
 			c.reason = proto.SkipIncomplete
-			if !s.outputLost(err) {
+			if !s.outOfRoom(err) && !s.outputLost(err) {
 				s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorWrite, Msg: err.Error(), Denied: denied(err)})
 			}
 		}
@@ -283,13 +283,8 @@ func (s *Session) classify(seg *segment) {
 	}
 	if seg.reason == "" && !seg.ghost && !seg.provisional {
 		if free, ok := diskFree(v.Path(settings.OutputDir)); ok && free < minFreeBytes {
-			mb := int64(free / 1e6)
-			s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorDiskFull, Msg: fmt.Sprintf("only %d MB free in the output folder", mb), FreeMB: &mb})
+			s.reportDiskFull(free)
 			seg.reason = proto.SkipIncomplete
-			if v.Bool(settings.RecorderPauseOnDiskFull) {
-				go func() { _ = s.deps.control(proto.CmdPause) }()
-			}
-			s.diskFull = true
 			return
 		}
 		w, err := s.tempWAV(seg.id, seg.format)
@@ -308,11 +303,58 @@ func (s *Session) classify(seg *segment) {
 // session runs, by hand with the files around it, is made again.
 func (s *Session) tempWAV(id string, f pcm.Format) (*pcm.WAVWriter, error) {
 	path := filepath.Join(s.tmpDir, id+".wav")
-	w, err := pcm.CreateWAV(path, f)
+	w, err := createTake(path, f)
 	if errors.Is(err, fs.ErrNotExist) && os.MkdirAll(s.tmpDir, 0o755) == nil {
-		return pcm.CreateWAV(path, f)
+		return createTake(path, f)
 	}
 	return w, err
+}
+
+// openTake opens a take's temp file; tests replace it with one whose
+// writes fail as they do on a full disk or a share that dropped.
+var openTake = func(path string) (pcm.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+}
+
+func createTake(path string, f pcm.Format) (*pcm.WAVWriter, error) {
+	file, err := openTake(path)
+	if err != nil {
+		return nil, err
+	}
+	return pcm.NewWAV(file, f)
+}
+
+// reportDiskFull says the output disk has free bytes left, too few for a
+// track, and pauses the player when recorder.pause_on_disk_full asks for
+// it; the session then ends (stopIfDiskFull). It is said once.
+func (s *Session) reportDiskFull(free int64) {
+	if s.diskFull {
+		return
+	}
+	s.diskFull = true
+	mb := free / 1e6
+	s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorDiskFull, Msg: fmt.Sprintf("only %d MB free in the output folder", mb), FreeMB: &mb})
+	if s.deps.values().Bool(settings.RecorderPauseOnDiskFull) {
+		go func() { _ = s.deps.control(proto.CmdPause) }()
+	}
+}
+
+// outOfRoom tells, once a temp file could not be written to, whether the
+// disk refused it for want of space: the recording then stops at once, as
+// when the space left is found too small before a track (#971). The space
+// said is what the disk has left; a disk with more, as one whose quota is
+// spent, has none left for the recording.
+func (s *Session) outOfRoom(err error) bool {
+	if !noRoom(err) {
+		return false
+	}
+	var free int64
+	if left, ok := diskFree(s.deps.values().Path(settings.OutputDir)); ok && left < minFreeBytes {
+		free = left
+	}
+	s.reportDiskFull(free)
+	s.Stop(true)
+	return true
 }
 
 // outputLost tells, once a temp file could not be created or written to,
@@ -402,6 +444,16 @@ func (s *Session) closeSegment(c *segment, end int64) {
 	}
 	path := c.w.Path()
 	if err := c.w.Close(); err != nil {
+		// The end of a take, still held in memory, did not fit on the
+		// disk: the file misses it, and nothing more can be recorded.
+		if s.outOfRoom(err) {
+			c.w = nil
+			_ = os.Remove(path)
+			if c.reason == "" {
+				s.deps.fin.skip(c.id, proto.SkipIncomplete)
+			}
+			return
+		}
 		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorWrite, Msg: err.Error(), Denied: denied(err)})
 	}
 	c.w = nil
