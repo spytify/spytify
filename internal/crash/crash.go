@@ -148,8 +148,8 @@ const maxStderr = 8 << 20
 // WithLost is trace, from the crash log at path, with the lines the
 // runtime printed to stderr just before it, which the crash output misses
 // (see Headline): a fatal error's message, and what the failing call
-// printed first, such as an errno. They are there when CaptureStderr kept
-// that run's stderr.
+// printed first, such as an errno. They are there when CaptureStderr or
+// CaptureUnreadStderr kept that run's stderr.
 func WithLost(path, trace string) string {
 	f, err := os.Open(StderrOf(path))
 	if err != nil {

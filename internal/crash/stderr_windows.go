@@ -21,13 +21,26 @@ var captured *os.File
 // given keeps it. Only the runtime looks the handle up at each write:
 // os.Stderr, and the logs that write to it, keep the handle the program
 // started with.
-func CaptureStderr(path string) {
+func CaptureStderr(path string) { capture(path, false) }
+
+// CaptureUnreadStderr is CaptureStderr for spytifyd, which also takes a
+// pipe over: the app that starts it reads its stderr only until it
+// answers, and the pipe breaks when the app quits. A console or a file it
+// was given keeps it. Its log still goes to the pipe.
+func CaptureUnreadStderr(path string) { capture(path, true) }
+
+// capture gives the runtime StderrOf(path) as its stderr, unless the
+// program was given a console or a file, or a pipe with pipe false.
+func capture(path string, pipe bool) {
 	if h, err := windows.GetStdHandle(windows.STD_ERROR_HANDLE); err == nil && h != 0 && h != windows.InvalidHandle {
 		var mode uint32
-		if t, _ := windows.GetFileType(h); t != windows.FILE_TYPE_CHAR || windows.GetConsoleMode(h, &mode) == nil {
+		switch t, _ := windows.GetFileType(h); {
+		case t == windows.FILE_TYPE_PIPE && pipe:
+		case t != windows.FILE_TYPE_CHAR || windows.GetConsoleMode(h, &mode) == nil:
 			return
 		}
-		// A character device that is no console: the null device.
+		// A pipe taken over, or a character device that is no console:
+		// the null device.
 	}
 	f, err := os.OpenFile(StderrOf(path), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {

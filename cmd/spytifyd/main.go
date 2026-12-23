@@ -97,6 +97,10 @@ func run() int {
 
 	crashLog := filepath.Join(env.StateDir, "spytifyd.crash.log")
 	crashed := crash.Keep(crashLog)
+	// The lines the runtime prints before the trace, such as a fatal
+	// error's message, go beside it: the app that started spytifyd stops
+	// reading its stderr once it answers.
+	crash.CaptureUnreadStderr(crashLog)
 	crash.Vitals(crashLog, nil)
 	log, err := core.NewLogger(*logPath, os.Stderr)
 	if err != nil {
