@@ -87,6 +87,9 @@ func replaySession(reads []sessionRead, step, phase time.Duration) []replayed {
 // 250 ms before its title, at 5 of 9 changes. A track is its title and its
 // length together: the old title never takes the next item's length, a
 // repeat-one is two plays, and nothing else is a restart or a seek (#963).
+// On the PC of #963 ("late-status"), the player named the next item 3 to 4
+// s before its timeline, reported its position every 4.5 s and its status
+// up to 10 s late, and its first song played twice in a row.
 func TestTheSessionsTitleAndTimelineArePaired(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -96,6 +99,7 @@ func TestTheSessionsTitleAndTimelineArePaired(t *testing.T) {
 		{"visible", []string{"Runaround Sue@11:33:38.6"}, []string{"11:31:44.3", "11:31:47.9", "11:31:52.8", "11:31:57.6", "11:31:59.0", "11:33:25.0", "11:33:33.9"}},
 		{"minimized", nil, nil},
 		{"pauses", nil, nil},
+		{"late-status", []string{"Shake My Sillies Out@21:16:28.6"}, nil},
 	} {
 		reads := loadSessionReads(t, "testdata/smtc-order-"+c.name+".txt")
 		for _, step := range []time.Duration{100 * time.Millisecond, 250 * time.Millisecond} {
