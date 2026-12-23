@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"testing"
@@ -70,23 +71,10 @@ func TestSMTCAnswersOnWindows(t *testing.T) {
 // A session that answers its timeline with nothing and no error is a read
 // with no timeline, not a crash of the recorder (#933).
 func TestSMTCSessionWithNoTimeline(t *testing.T) {
-	type vtbl struct {
-		ole.IInspectableVtbl
-		GetSourceAppUserModelId    uintptr
-		TryGetMediaPropertiesAsync uintptr
-		GetTimelineProperties      uintptr
-	}
-	ok := syscall.NewCallback(func(unsafe.Pointer) uintptr { return 1 })
-	v := &vtbl{GetTimelineProperties: syscall.NewCallback(func(this, out unsafe.Pointer) uintptr { return 0 })}
-	v.QueryInterface = syscall.NewCallback(func(this, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
-		*out = this
-		return 0
-	})
-	v.AddRef, v.Release = ok, ok
-	s := &control.GlobalSystemMediaTransportControlsSession{IUnknown: ole.IUnknown{RawVTable: (*any)(unsafe.Pointer(v))}}
-
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	growStack(64)
 	r := &smtcSession{}
-	if err := readTimeline(s, r); !errors.Is(err, errNoTimeline) {
+	if err := readTimeline(emptySession, r); !errors.Is(err, errNoTimeline) {
 		t.Fatalf("readTimeline = %v, want errNoTimeline; session %+v", err, r)
 	}
 }
@@ -95,27 +83,65 @@ func TestSMTCSessionWithNoTimeline(t *testing.T) {
 // read with no playback info, not a crash of the recorder (#967). It is
 // read on the API's thread, as the recorder reads it.
 func TestSMTCSessionWithNoPlaybackInfo(t *testing.T) {
-	type vtbl struct {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	r := &smtcSession{Status: "stopped"}
+	err := sharedSMTC(t).do(func() error {
+		growStack(64)
+		return readPlaybackStatus(emptySession, r)
+	})
+	if !errors.Is(err, errNoPlaybackInfo) {
+		t.Fatalf("readPlaybackStatus = %v, want errNoPlaybackInfo; session %+v", err, r)
+	}
+}
+
+// emptySession is a media session made in Go: its getters answer S_OK and
+// nothing. Its methods are callbacks, and the bindings give each one the
+// address of its answer on the caller's stack. Should that stack move as
+// a callback starts, the address is not moved with it: it is passed on as
+// a number, which the runtime does not adjust. The callback then writes
+// to the old stack and the caller reads nil, as it did under -race, whose
+// larger frames take a new goroutine's stack to its end within the call.
+// A test that calls it grows the stack first, on the goroutine that
+// calls, and stops the GC, which would shrink it.
+//
+// The callbacks are made once, since the runtime allows a program 2000 of
+// them, and the objects are on no stack.
+var (
+	emptyRef    = syscall.NewCallback(func(this unsafe.Pointer) uintptr { return 1 })
+	emptyAnswer = syscall.NewCallback(func(this, out unsafe.Pointer) uintptr { return 0 })
+
+	emptySessionVtbl = struct {
 		ole.IInspectableVtbl
 		GetSourceAppUserModelId    uintptr
 		TryGetMediaPropertiesAsync uintptr
 		GetTimelineProperties      uintptr
 		GetPlaybackInfo            uintptr
+	}{
+		IInspectableVtbl: ole.IInspectableVtbl{IUnknownVtbl: ole.IUnknownVtbl{
+			QueryInterface: syscall.NewCallback(func(this, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+				*out = this
+				return 0
+			}),
+			AddRef:  emptyRef,
+			Release: emptyRef,
+		}},
+		GetTimelineProperties: emptyAnswer,
+		GetPlaybackInfo:       emptyAnswer,
 	}
-	ok := syscall.NewCallback(func(unsafe.Pointer) uintptr { return 1 })
-	v := &vtbl{GetPlaybackInfo: syscall.NewCallback(func(this, out unsafe.Pointer) uintptr { return 0 })}
-	v.QueryInterface = syscall.NewCallback(func(this, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
-		*out = this
-		return 0
-	})
-	v.AddRef, v.Release = ok, ok
-	s := &control.GlobalSystemMediaTransportControlsSession{IUnknown: ole.IUnknown{RawVTable: (*any)(unsafe.Pointer(v))}}
+	emptySession = &control.GlobalSystemMediaTransportControlsSession{IUnknown: ole.IUnknown{RawVTable: (*any)(unsafe.Pointer(&emptySessionVtbl))}}
+)
 
-	r := &smtcSession{Status: "stopped"}
-	err := sharedSMTC(t).do(func() error { return readPlaybackStatus(s, r) })
-	if !errors.Is(err, errNoPlaybackInfo) {
-		t.Fatalf("readPlaybackStatus = %v, want errNoPlaybackInfo; session %+v", err, r)
+// growStack uses n KB of stack. The goroutine's stack stays at least that
+// large until the GC shrinks it.
+//
+//go:noinline
+func growStack(n int) byte {
+	var b [1024]byte
+	b[n%len(b)] = byte(n)
+	if n > 0 {
+		b[0] = growStack(n - 1)
 	}
+	return b[0] + b[n%len(b)]
 }
 
 // A command finds no session: no player, rather than an API that failed.
