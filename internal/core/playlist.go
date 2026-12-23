@@ -27,6 +27,8 @@ type playlist struct {
 	start time.Time
 	on    func() bool
 	log   *Logger
+	// rename puts the playlist's new file in place of the last.
+	rename func(from, to string) error
 
 	mu sync.Mutex
 	// root is the output folder as the file is named; tracks saved in
@@ -50,7 +52,7 @@ type listed struct {
 }
 
 func newPlaylist(out func() string, start time.Time, on func() bool, log *Logger) *playlist {
-	return &playlist{out: out, start: start, on: on, log: log, byID: map[string]*listed{}}
+	return &playlist{out: out, start: start, on: on, log: log, rename: os.Rename, byID: map[string]*listed{}}
 }
 
 // observe takes in an event the core sends.
@@ -160,7 +162,7 @@ func (p *playlist) write() {
 		}
 		fmt.Fprintf(&b, "#EXTINF:%d,%s\n%s\n", (l.ms+500)/1000, oneLine(l.name), p.rel(l.path))
 	}
-	if err := writeAtomic(path, b.String()); err != nil {
+	if err := writeAtomic(path, b.String(), p.rename); err != nil {
 		p.log.Errorf("playlist %s: %v", filepath.Base(path), err)
 	}
 }
@@ -189,14 +191,17 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// writeAtomic writes data to a file beside path, then renames it to path,
-// so a reader never finds half a file.
-func writeAtomic(path, data string) error {
+// writeAtomic writes data to a file beside path, then renames it to path
+// with rename, so a reader never finds half a file.
+func writeAtomic(path, data string, rename func(from, to string) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".playlist-*")
+	// No dot in front: a Samba share reports a dot name Hidden, and a
+	// Windows client can write that Hidden onto the file, which keeps it
+	// through the rename (#961).
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -212,7 +217,7 @@ func writeAtomic(path, data string) error {
 		os.Remove(f.Name())
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := rename(f.Name(), path); err != nil {
 		os.Remove(f.Name())
 		return err
 	}

@@ -266,6 +266,39 @@ func TestThePlaylistsNameAndAFileElsewhere(t *testing.T) {
 	}
 }
 
+// The playlist's new file is written beside it, named after it with no dot
+// in front, then renamed in its place: a Samba share reports a dot name
+// Hidden, and a Windows client can write that Hidden onto the file, which
+// keeps it through the rename (#961). None is left behind.
+func TestThePlaylistsNewFileHasNoDotInFront(t *testing.T) {
+	l := newListening(t)
+	var from []string
+	l.p.rename = func(old, new string) error {
+		from = append(from, old)
+		return os.Rename(old, new)
+	}
+	l.started("s-001", "M83", "Intro", 134000)
+	l.saved("s-001", "M83/Hurry Up/M83 - Intro.flac", 133700)
+	l.started("s-002", "M83", "Wait", 174000)
+	l.saved("s-002", "M83/Hurry Up/M83 - Wait.flac", 174000)
+	if len(from) != 2 {
+		t.Fatalf("renamed %d times, want 2: %q", len(from), from)
+	}
+	dir := l.at("Playlists")
+	for _, f := range from {
+		if base := filepath.Base(f); strings.HasPrefix(base, ".") || !strings.HasPrefix(base, "2026-11-03 14.20.m3u8.") || filepath.Dir(f) != dir {
+			t.Errorf("new file %q, want one beside the playlist named after it", f)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "2026-11-03 14.20.m3u8" {
+		t.Errorf("Playlists holds %v, want the playlist alone", entries)
+	}
+}
+
 // A session with output.playlist on writes its playlist in the output
 // folder's Playlists and names it as it ends: the duplicate timeline's
 // track, saved then played again, is in twice, from its one file. Off, no
