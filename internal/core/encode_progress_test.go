@@ -2,16 +2,22 @@ package core
 
 import (
 	"bytes"
+	"fmt"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/encode"
 	"github.com/spytify/spytify/internal/fake"
+	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -56,6 +62,13 @@ func (f *fakeEncoder) ranOn(title string) int {
 // fake ffmpeg in mode; a gate mode's runs move until the test opens it.
 func fakeScenario(t *testing.T, timeline, mode string, extra map[string]any) (*scenario, *fakeEncoder) {
 	t.Helper()
+	return fakeSessions(t, []*fake.Timeline{loadTimeline(t, timeline)}, mode, extra)
+}
+
+// fakeSessions is fakeScenario with a player of its own for each session
+// in turn, playing its timeline; the settings are the first one's.
+func fakeSessions(t *testing.T, tls []*fake.Timeline, mode string, extra map[string]any) (*scenario, *fakeEncoder) {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -65,20 +78,24 @@ func fakeScenario(t *testing.T, timeline, mode string, extra map[string]any) (*s
 	t.Setenv("SPYTIFY_FAKE_FFMPEG", mode)
 	t.Setenv("SPYTIFY_FAKE_FFMPEG_LOG", ff.log)
 	t.Setenv("SPYTIFY_FAKE_FFMPEG_GATE", ff.gate)
-	tl := loadTimeline(t, timeline)
 	out := filepath.Join(dir, "out")
-	store := testStore(t, dir, map[string]any{"output.dir": out}, baseSettings, tl.Settings, map[string]any{"encode.format": "mp3"}, extra)
-	player, err := fake.NewPlayer(tl, false)
-	if err != nil {
-		t.Fatal(err)
+	store := testStore(t, dir, map[string]any{"output.dir": out}, baseSettings, tls[0].Settings, map[string]any{"encode.format": "mp3"}, extra)
+	turn := &playersInTurn{}
+	for _, tl := range tls {
+		p, err := fake.NewPlayer(tl, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn.players = append(turn.players, p)
 	}
+	player := turn.players[0]
 	logs := &bytes.Buffer{}
 	log, _ := NewLogger("", &syncWriter{w: logs})
 	c := New(Options{
 		Env:         target.Env{Target: target.Target{ProcessNames: []string{"fakeplayer"}}, FFmpeg: exe, StateDir: filepath.Join(dir, "state")},
 		Store:       store,
 		Log:         log,
-		Backends:    fakeBackends{fake.NewBackend(player)},
+		Backends:    turn,
 		FindProcess: func(target.Target) (target.Process, bool) { return target.Process{PID: 4242, Name: "fakeplayer"}, true },
 	})
 	if c.ffErr != nil {
@@ -461,5 +478,94 @@ func TestTakesSavedAfterTheSessionAreInItsPlaylist(t *testing.T) {
 				t.Errorf("the playlist lists %d tracks, want the session's 3:\n%s", n, data)
 			}
 		})
+	}
+}
+
+// playersInTurn gives each session the next player, the last one to every
+// session after.
+type playersInTurn struct {
+	mu      sync.Mutex
+	players []*fake.Player
+}
+
+func (p *playersInTurn) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b := fake.NewBackend(p.players[0])
+	if len(p.players) > 1 {
+		p.players = p.players[1:]
+	}
+	return b, b, nil
+}
+
+func (p *playersInTurn) Probe(target.Target) []proto.Check { return nil }
+
+// Each session's copies of the player's covers are its own. On Windows the
+// watcher publishes each cover under a file name it uses again: a session
+// that begins while the last one's takes are still encoded copies its own
+// picture, which leaves the last one's alone, and the last one's copies
+// going once its takes are saved leave the new one's.
+func TestEachSessionKeepsItsOwnCovers(t *testing.T) {
+	art := filepath.Join(t.TempDir(), "art.jpg")
+	var pictures [2][]byte
+	for i, name := range []string{"cover-01.jpg", "cover-02.jpg"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "covers", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pictures[i] = b
+	}
+	var tls []*fake.Timeline
+	for range 2 {
+		tl := loadTimeline(t, "basic")
+		for i := range tl.Items {
+			tl.Items[i].Art = art
+		}
+		tls = append(tls, tl)
+	}
+	// The next session records the same tracks again, beside the first ones.
+	s, ff := fakeSessions(t, tls, "gate", map[string]any{"tags.cover": true, "recorder.duplicates": "suffix"})
+	ended := func(n int) func() bool {
+		return func() bool {
+			idle := 0
+			for _, ev := range s.events.all() {
+				if isState(proto.StateIdle)(ev) {
+					idle++
+				}
+			}
+			return idle >= n
+		}
+	}
+	for n, picture := range pictures {
+		// A session's ID, which its takes' hold, is when it began to the
+		// second.
+		if n > 0 {
+			time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+		}
+		if err := os.WriteFile(art, picture, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, ended(n+1), fmt.Sprintf("session %d ended", n+1))
+	}
+	ff.open(t)
+	s.core.Wait()
+	var got, want []string
+	for _, r := range ff.runs() {
+		if _, note, ok := strings.Cut(r, " cover="); ok {
+			got = append(got, note)
+		} else {
+			got = append(got, "none")
+		}
+	}
+	for _, picture := range pictures {
+		for range 3 {
+			want = append(want, fmt.Sprintf("%08x", crc32.ChecksumIEEE(picture)))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("covers given to ffmpeg, a session's 3 takes then the next's:\n got %v\nwant %v\n%s", got, want, s.logs)
 	}
 }
