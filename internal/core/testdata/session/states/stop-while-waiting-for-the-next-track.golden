@@ -10,7 +10,6 @@
        0ms  take t-pre "A" start=0(0ms) length=22050(500ms) ghost
        0ms  > audio music 1 at 0ms, 13230(300ms)
      300ms  > session.stop
-     300ms  state stopping
      300ms  state idle
      300ms  take none
 --- jobs

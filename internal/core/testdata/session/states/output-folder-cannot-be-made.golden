@@ -4,7 +4,6 @@
 --- trace
        0ms  error output_dir "mkdir $OUT: …" fatal
        0ms  state waiting
-       0ms  state stopping
        0ms  state idle
        0ms  take none
 --- jobs

@@ -91,7 +91,7 @@ func newRoot(out io.Writer) *cobra.Command {
 
 	root.AddCommand(
 		a.infoCmd(), a.startCmd(), a.stopCmd(), a.statusCmd(), a.setCmd(), a.getCmd(), a.resetCmd(),
-		a.tailCmd(), a.eventsCmd(), a.controlCmd(), a.launchCmd(), a.keepCmd(), a.shutdownCmd(), a.serviceCmd(),
+		a.tailCmd(), a.eventsCmd(), a.controlCmd(), a.launchCmd(), a.keepCmd(), a.stopEncodeCmd(), a.shutdownCmd(), a.serviceCmd(),
 	)
 	return root
 }
@@ -473,15 +473,33 @@ func (a *app) keepCmd() *cobra.Command {
 	}
 }
 
-func (a *app) shutdownCmd() *cobra.Command {
+func (a *app) stopEncodeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "shutdown",
-		Short: "Stop the session and exit the daemon",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return a.call(proto.MethodCoreShutdown, nil, nil)
+		Use:   "stop-encode <id>",
+		Short: "Stop a take on its way to its file, waiting or under way: it is not saved",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.call(proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: args[0]}, nil); err != nil || a.asJSON {
+				return err
+			}
+			fmt.Fprintln(a.out, "stopped: the take is not saved")
+			return nil
 		},
 	}
+}
+
+func (a *app) shutdownCmd() *cobra.Command {
+	var stop bool
+	cmd := &cobra.Command{
+		Use:   "shutdown",
+		Short: "Stop the session and exit the daemon once the takes on their way to their files are saved",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return a.call(proto.MethodCoreShutdown, proto.CoreShutdownParams{StopEncodes: stop}, nil)
+		},
+	}
+	cmd.Flags().BoolVar(&stop, "stop-encodes", false, "exit at once; the takes on their way to their files are not saved")
+	return cmd
 }
 
 func fmtMs(ms int64) string {

@@ -22,7 +22,6 @@
     4000ms  take t-002 "Sponsored" start=154350(3500ms) length=132300(3000ms) no-file reason=ad
     4000ms  > audio music 9 at 0ms, 44100(1000ms)
     5000ms  > session.stop
-    5000ms  state stopping
     5000ms  state idle
     5000ms  take none
 --- jobs

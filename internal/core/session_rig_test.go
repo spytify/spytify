@@ -123,8 +123,7 @@ func bareRig(t *testing.T, extra map[string]any, opts SessionOptions) *rig {
 	}
 	log, _ := NewLogger("", nil)
 	log.SetEmitter(r.emit)
-	r.fin = &finisher{values: store.Values, emit: r.emit, log: log, jobs: make(chan finishJob, 256),
-		records: openRecords(out)}
+	r.fin = makeFinisher(store.Values, nil, r.emit, log)
 	r.s = newSession("t", sessionDeps{values: store.Values, emit: r.emit, log: log, fin: r.fin, control: r.control, mute: r.mute}, opts)
 	// Unbuffered, a restart asked is taken before the next input.
 	r.s.restartCh = make(chan struct{})
@@ -276,12 +275,26 @@ func deliver[T any](r *rig, ch chan<- T, v T) bool {
 			return true
 		case <-r.done:
 			r.ended = true
+			r.drain()
 			return false
-		case j := <-r.fin.jobs:
-			r.addJob(j)
+		case t := <-r.fin.queue:
+			r.addJob(t)
 		case <-timeout:
 			r.giveUp()
 			return false
+		}
+	}
+}
+
+// drain takes the tasks Run handed over before it returned: the session
+// no longer waits for its last takes to be finished.
+func (r *rig) drain() {
+	for {
+		select {
+		case t := <-r.fin.queue:
+			r.addJob(t)
+		default:
+			return
 		}
 	}
 }
@@ -319,9 +332,10 @@ func (r *rig) takeStops() bool {
 		select {
 		case <-r.done:
 			r.ended = true
+			r.drain()
 			return false
-		case j := <-r.fin.jobs:
-			r.addJob(j)
+		case t := <-r.fin.queue:
+			r.addJob(t)
 		case <-timeout:
 			r.giveUp()
 			return false
@@ -338,9 +352,10 @@ func (r *rig) wait() {
 		select {
 		case <-r.done:
 			r.ended = true
+			r.drain()
 			return
-		case j := <-r.fin.jobs:
-			r.addJob(j)
+		case t := <-r.fin.queue:
+			r.addJob(t)
 		case <-timeout:
 			r.giveUp()
 			return
@@ -397,8 +412,13 @@ func takeLine(c *segment) string {
 	return line
 }
 
-func (r *rig) addJob(j finishJob) {
-	defer r.fin.wg.Done()
+func (r *rig) addJob(t *task) {
+	defer r.fin.done(t)
+	if t.then != nil {
+		t.then()
+		return
+	}
+	j := *t.job
 	wav := "no file"
 	if f, data, err := pcm.ReadWAV(j.tmp); err == nil {
 		wav = fmt.Sprintf("wav=%d crc=%08x", int64(len(data)/f.FrameBytes()), crc32.ChecksumIEEE(data))

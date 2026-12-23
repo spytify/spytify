@@ -36,7 +36,6 @@
     9700ms  > audio music 2 at 2000ms, 66150(1500ms)
    11200ms  > player Stopped pos=-1 (ring at 493920)
    11200ms  state waiting
-   11200ms  state stopping
    11200ms  state idle
    11200ms  take none
 --- jobs

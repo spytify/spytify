@@ -28,7 +28,6 @@
    38000ms  take t-003 "Afterglow (feat. Dante Moss)" start=1644939(37300.2ms) origin=1631699(36999.98ms) length=220500(5000ms)
    43300ms  > player Stopped pos=-1 (ring at 1909530)
    43300ms  state waiting
-   43300ms  state stopping
    43300ms  state idle
    43300ms  take none
 --- jobs

@@ -13,7 +13,6 @@
      510ms  started t-001 "A" artist="Artist" album="Album" length=3000ms cut=first/first_sound offset=500ms source=44100/2
      510ms  state recording
      510ms  skipped t-001 incomplete
-     510ms  state stopping
      510ms  state idle
 --- jobs
 --- end: idle, 1 skipped, 0 ads, 0 overruns

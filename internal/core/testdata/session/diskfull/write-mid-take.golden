@@ -15,7 +15,6 @@
      510ms  take t-001 "A" start=22061(500.25ms) length=396900(9000ms)
     7750ms  error disk_full "only 0 MB free in the output folder" free_mb=0
     7750ms  skipped t-001 incomplete
-    7750ms  state stopping
     7750ms  state idle
     7750ms  take none
 --- jobs

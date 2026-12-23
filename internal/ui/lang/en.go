@@ -126,6 +126,7 @@ const (
 	ReasonSeeked     = "track bar moved"
 	ReasonLowQuality = "low quality"
 	ReasonSilent     = "only silence"
+	ReasonStopped    = "encoding stopped"
 )
 
 // An ad break in the session list. AdBreak, its pill, takes the ads'

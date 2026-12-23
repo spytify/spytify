@@ -34,7 +34,6 @@
    19820ms  take t-005 "Suite No. 2: V. Finale" start=859950(19500ms) length=194040(4400ms)
    24900ms  > player Stopped pos=-1 (ring at 1098090)
    24900ms  state waiting
-   24900ms  state stopping
    24900ms  state idle
    24900ms  take none
 --- jobs

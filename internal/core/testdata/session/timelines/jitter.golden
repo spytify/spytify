@@ -59,7 +59,6 @@
    51350ms  take t-010 "Last Train Home (Live at the Harbor Hall)" start=2233663(50649.95ms) length=216090(4900ms)
    56950ms  > player Stopped pos=-1 (ring at 2511495)
    56950ms  state waiting
-   56950ms  state stopping
    56950ms  state idle
    56950ms  take none
 --- jobs

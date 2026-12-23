@@ -17,7 +17,6 @@
     4510ms  take t-001+ "A" start=0(0ms) length=192000(4000ms) provisional format=48000/2
     5500ms  > player Stopped pos=-1 (ring at 48000)
     5500ms  state waiting
-    5500ms  state stopping
     5500ms  state idle
     5500ms  take none
 --- jobs

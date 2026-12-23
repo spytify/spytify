@@ -59,21 +59,65 @@ type finishJob struct {
 	coverMIME string
 	// ended is when the session closed the take's temp WAV.
 	ended time.Time
+	// tally is the counters of the session the take is counted in, which
+	// it goes on counting in after the session ends.
+	tally *tally
+}
+
+// tally is a session's counters.
+type tally struct {
+	mu  sync.Mutex
+	cnt proto.Counters
+}
+
+func (t *tally) get() proto.Counters {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cnt
+}
+
+func (t *tally) add(f func(*proto.Counters)) {
+	t.mu.Lock()
+	f(&t.cnt)
+	t.mu.Unlock()
+}
+
+// task is what the finisher was handed: a take, or a step to run once the
+// takes handed over before it are done.
+type task struct {
+	job  *finishJob
+	then func()
+	// ctx ends when track.stop_encode stops the take, waiting or under way.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// running is set once the finisher takes the take up; stopped once it
+	// is stopped.
+	running, stopped bool
 }
 
 // finisher turns closed temp WAVs into tagged files, one at a time and in
-// order, so counters and duplicate suffixes are assigned deterministically.
+// order, so counters and duplicate suffixes are assigned deterministically
+// and one ffmpeg runs at a time. A core has one, which outlives its
+// sessions: a long take goes on to its file after its session ended.
 type finisher struct {
 	values func() settings.Values
 	ffmpeg *encode.FFmpeg
 	emit   func(method string, payload any)
 	log    *Logger
 
-	jobs chan finishJob
-	wg   sync.WaitGroup
+	queue chan *task
 
-	mu  sync.Mutex
-	cnt proto.Counters
+	mu sync.Mutex
+	// idle is signalled once nothing is pending.
+	idle *sync.Cond
+	// pending counts the tasks handed over and not done, takes the takes
+	// among them.
+	pending, takes int
+	// tasks are the takes on their way to their files, waiting or under
+	// way, by ID: those track.stop_encode can stop.
+	tasks map[string]*task
+	// tally is the running session's counters, or the last one's.
+	tally *tally
 	// records tells whether a track is recorded, and keeps the claims of
 	// the jobs handed over and the index of the files saved.
 	records *records
@@ -89,20 +133,33 @@ type finisher struct {
 }
 
 func newFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(string, any), log *Logger) *finisher {
-	v := values()
+	f := makeFinisher(values, ff, emit, log)
+	go func() {
+		for t := range f.queue {
+			if t.then != nil {
+				t.then()
+			} else {
+				f.start(t)
+			}
+			f.done(t)
+		}
+	}()
+	return f
+}
+
+// makeFinisher is a finisher that nothing takes the tasks of yet.
+func makeFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(string, any), log *Logger) *finisher {
 	f := &finisher{
 		values:  values,
 		ffmpeg:  ff,
 		emit:    emit,
 		log:     log,
-		jobs:    make(chan finishJob, 256),
-		records: openRecords(v.Path(settings.OutputDir)),
+		queue:   make(chan *task, 256),
+		tasks:   map[string]*task{},
+		tally:   &tally{},
+		records: openRecords(values().Path(settings.OutputDir)),
 	}
-	go func() {
-		for j := range f.jobs {
-			f.process(j)
-		}
-	}()
+	f.idle = sync.NewCond(&f.mu)
 	return f
 }
 
@@ -110,48 +167,188 @@ func newFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(str
 // it does not make its track recorded, which can still be recorded clean.
 func (j finishJob) flawed() bool { return j.pauseFade || j.lowVolume || j.muted }
 
+// begin starts a session's counters, which its takes count in, and reads
+// the index of the output folder as it is now: the session may record to
+// another folder than the last. It returns the counters.
+func (f *finisher) begin() *tally {
+	f.records.reopen(f.values().Path(settings.OutputDir))
+	t := &tally{}
+	f.mu.Lock()
+	f.tally = t
+	f.mu.Unlock()
+	return t
+}
+
+func (f *finisher) current() *tally {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tally
+}
+
+// enqueue hands a take over. One that is to be saved and comes behind
+// another waits its turn, and says so.
 func (f *finisher) enqueue(j finishJob) {
 	// A partial take is discarded, so it does not make the track a
 	// duplicate of itself, nor does a flawed one.
 	if !j.partial && j.rejected == "" && !j.flawed() {
 		f.records.claim(j.id, j.info)
 	}
-	f.wg.Add(1)
-	f.jobs <- j
-}
-
-func (f *finisher) wait() { f.wg.Wait() }
-
-func (f *finisher) close() {
-	f.wg.Wait()
-	close(f.jobs)
-}
-
-func (f *finisher) counters() proto.Counters {
+	ctx, cancel := context.WithCancel(context.Background())
+	t := &task{ctx: ctx, cancel: cancel}
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.cnt
-}
-
-func (f *finisher) addOverruns(n int64) {
-	f.mu.Lock()
-	f.cnt.Overruns += n
-	f.mu.Unlock()
-}
-
-func (f *finisher) skip(id string, reason proto.SkipReason) {
-	f.skipped(proto.TrackSkippedEvent{ID: id, Reason: reason})
-}
-
-// skipped counts a take skipped and reports it, with the file a track
-// already recorded has.
-func (f *finisher) skipped(ev proto.TrackSkippedEvent) {
-	f.mu.Lock()
-	f.cnt.Skipped++
-	if ev.Reason == proto.SkipAd {
-		f.cnt.Ads++
+	if j.tally == nil {
+		j.tally = f.tally
+	}
+	t.job = &j
+	behind := f.takes > 0
+	f.pending++
+	f.takes++
+	// A take the session rejected is only held for track.keep: it is not
+	// on its way to a file.
+	onItsWay := j.rejected == ""
+	if onItsWay {
+		f.tasks[j.id] = t
 	}
 	f.mu.Unlock()
+	if behind && onItsWay {
+		f.emit(proto.EventTrackEncoding, proto.TrackEncodingEvent{ID: j.id, Phase: proto.PhaseWaiting})
+	}
+	f.queue <- t
+}
+
+// then runs fn once the tasks handed over before it are done.
+func (f *finisher) then(fn func()) {
+	f.mu.Lock()
+	f.pending++
+	f.mu.Unlock()
+	f.queue <- &task{then: fn}
+}
+
+// start takes t's take up, unless it was stopped as it waited.
+func (f *finisher) start(t *task) {
+	f.mu.Lock()
+	stopped := t.stopped
+	t.running = true
+	f.mu.Unlock()
+	if stopped {
+		// stop reported it skipped.
+		f.drop(*t.job)
+		return
+	}
+	f.process(t.ctx, *t.job)
+}
+
+// done marks t done.
+func (f *finisher) done(t *task) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending--
+	if t.job != nil {
+		f.takes--
+		if f.tasks[t.job.id] == t {
+			delete(f.tasks, t.job.id)
+		}
+		t.cancel()
+	}
+	if f.pending == 0 {
+		f.idle.Broadcast()
+	}
+}
+
+// stop stops take id on its way to its file, waiting or under way: its
+// file is not made. It reports whether the take was on its way. One that
+// waits is skipped at once; one under way, by process, as soon as its
+// steps see the stop.
+func (f *finisher) stop(id string) bool {
+	f.mu.Lock()
+	t := f.tasks[id]
+	if t == nil {
+		f.mu.Unlock()
+		return false
+	}
+	again := t.stopped
+	t.stopped = true
+	running := t.running
+	f.mu.Unlock()
+	if again {
+		return true
+	}
+	t.cancel()
+	if !running {
+		f.log.Infof("%q: stopped as it waited, not saved", t.job.info.Title)
+		f.skipJob(*t.job, proto.SkipEncodeStopped)
+	}
+	return true
+}
+
+// stopAll stops every take on its way to its file.
+func (f *finisher) stopAll() {
+	f.mu.Lock()
+	ids := make([]string, 0, len(f.tasks))
+	for id := range f.tasks {
+		ids = append(ids, id)
+	}
+	f.mu.Unlock()
+	for _, id := range ids {
+		f.stop(id)
+	}
+}
+
+// drop lets go of a take stopped before it was taken up.
+func (f *finisher) drop(j finishJob) {
+	os.Remove(j.tmp)
+	if !j.partial && j.rejected == "" && !j.flawed() {
+		f.records.release(j.info)
+	}
+}
+
+// wait returns once every task handed over is done.
+func (f *finisher) wait() {
+	f.mu.Lock()
+	for f.pending > 0 {
+		f.idle.Wait()
+	}
+	f.mu.Unlock()
+}
+
+func (f *finisher) close() {
+	f.wait()
+	close(f.queue)
+}
+
+// counters are the running session's, or the last one's.
+func (f *finisher) counters() proto.Counters { return f.current().get() }
+
+func (f *finisher) addOverruns(n int64) {
+	f.current().add(func(c *proto.Counters) { c.Overruns += n })
+}
+
+// skip reports a take of the running session skipped.
+func (f *finisher) skip(id string, reason proto.SkipReason) {
+	f.skippedIn(f.current(), proto.TrackSkippedEvent{ID: id, Reason: reason})
+}
+
+// skipped is skip with the file a track already recorded has.
+func (f *finisher) skipped(ev proto.TrackSkippedEvent) {
+	f.skippedIn(f.current(), ev)
+}
+
+// skipJob reports a take handed over skipped, in its session's counters.
+func (f *finisher) skipJob(j finishJob, reason proto.SkipReason) {
+	f.skippedIn(j.tally, proto.TrackSkippedEvent{ID: j.id, Reason: reason})
+}
+
+// skippedIn counts a take skipped in t and reports it.
+func (f *finisher) skippedIn(t *tally, ev proto.TrackSkippedEvent) {
+	if t == nil {
+		t = f.current()
+	}
+	t.add(func(c *proto.Counters) {
+		c.Skipped++
+		if ev.Reason == proto.SkipAd {
+			c.Ads++
+		}
+	})
 	f.emit(proto.EventTrackSkipped, ev)
 }
 
@@ -242,9 +439,9 @@ type take struct {
 var tagTimeout = 2 * time.Minute
 
 // process makes j's file, one step after the other. A step that reports
-// false ended the job: it skipped, held or failed the take.
-func (f *finisher) process(j finishJob) {
-	defer f.wg.Done()
+// false ended the job: it skipped, held or failed the take. ctx ends when
+// track.stop_encode stops the take: its file is not made.
+func (f *finisher) process(ctx context.Context, j finishJob) {
 	defer func() {
 		if j.partial || j.rejected != "" || j.flawed() {
 			return
@@ -261,23 +458,42 @@ func (f *finisher) process(j finishJob) {
 	t.began, t.v = time.Now(), f.values()
 	t.o, t.topts = namingOptions(t.v), tagOptions(t.v)
 	t.timings = &proto.FinishTimings{Format: t.v.String(settings.EncodeFormat)}
-	if !f.complete(t) || !f.trim(t) || !f.goodQuality(t) {
+	if !f.complete(t) || !f.trim(t) || !f.goodQuality(t) || f.stopped(ctx, t) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), tagTimeout)
-	f.fetchCover(ctx, t)
+	cover, cancel := context.WithTimeout(ctx, tagTimeout)
+	f.fetchCover(cover, t)
 	cancel()
 	// No deadline on ffmpeg: a long track on a slow computer takes the time
-	// it takes; encode stops only a run that stopped moving (#956).
-	if !f.takeNumber(t) || !f.pickName(t) || !f.encode(context.Background(), t) {
+	// it takes; encode stops only a run that stopped moving (#956), or one
+	// stopped with track.stop_encode.
+	if f.stopped(ctx, t) || !f.takeNumber(t) || !f.pickName(t) || !f.encode(ctx, t) {
 		return
 	}
 	if t.timings.Format == "wav" {
-		ctx, cancel := context.WithTimeout(context.Background(), tagTimeout)
+		sidecar, cancel := context.WithTimeout(ctx, tagTimeout)
 		defer cancel()
-		f.writeSidecar(ctx, t)
+		f.writeSidecar(sidecar, t)
+	}
+	if f.stopped(ctx, t) {
+		return
 	}
 	f.save(t)
+}
+
+// stopped reports whether track.stop_encode stopped the take, and then
+// skips it: its .part file, and a WAV's sidecar, go.
+func (f *finisher) stopped(ctx context.Context, t *take) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	if t.part != "" {
+		os.Remove(t.part)
+		os.Remove(t.part + ".json")
+	}
+	f.log.Infof("%q: stopped on its way to its file, not saved", t.info.Title)
+	f.skipJob(t.finishJob, proto.SkipEncodeStopped)
+	return true
 }
 
 func msSince(t time.Time) int64 { return time.Since(t).Milliseconds() }
@@ -332,7 +548,7 @@ func (f *finisher) complete(t *take) bool {
 	}
 	if !heard {
 		f.log.Infof("%q: only silence, not kept", t.info.Title)
-		f.skip(t.id, proto.SkipSilent)
+		f.skipJob(t.finishJob, proto.SkipSilent)
 		return false
 	}
 	if !t.keep && (t.partial || (t.length > 0 && t.played < t.length-t.format.FramesFromMs(completeToleranceMs))) {
@@ -340,13 +556,13 @@ func (f *finisher) complete(t *take) bool {
 			return true
 		}
 		f.log.Infof("%q: only %d of %d ms played, not kept", t.info.Title, playedMs, t.format.MsFromFrames(t.length))
-		f.skip(t.id, proto.SkipIncomplete)
+		f.skipJob(t.finishJob, proto.SkipIncomplete)
 		t.held = f.keep.hold(t.finishJob, proto.SkipIncomplete)
 		return false
 	}
 	if t.tooShort(t.played) {
 		f.log.Infof("%q: %d ms of an item with no length, under %d s", t.info.Title, playedMs, t.minTakeMs()/1000)
-		f.skip(t.id, proto.SkipTooShort)
+		f.skipJob(t.finishJob, proto.SkipTooShort)
 		return false
 	}
 	return true
@@ -425,7 +641,7 @@ func (f *finisher) trim(t *take) bool {
 	}
 	t.trimStart, t.trimEnd, t.keptFrames = t.soundStart, t.soundEnd, t.soundEnd-t.soundStart
 	if t.tooShort(t.keptFrames) {
-		f.skip(t.id, proto.SkipTooShort)
+		f.skipJob(t.finishJob, proto.SkipTooShort)
 		return false
 	}
 	return true
@@ -438,7 +654,7 @@ func (f *finisher) trim(t *take) bool {
 func (f *finisher) goodQuality(t *take) bool {
 	if (!t.keep || t.auto) && poorFormat(t.format) {
 		f.log.Infof("%q: recorded at %s, too poor for music, not kept", t.info.Title, t.format)
-		f.skip(t.id, proto.SkipLowQuality)
+		f.skipJob(t.finishJob, proto.SkipLowQuality)
 		t.held = f.keep.hold(t.finishJob, proto.SkipLowQuality)
 		return false
 	}
@@ -528,7 +744,7 @@ func (f *finisher) pickName(t *take) bool {
 		name = naming.FreeSuffix(dir, name, t.o.Underscores, f.records.taken)
 	case settings.DuplicatesSkip:
 		if path := filepath.Join(dir, name); f.records.taken(path) {
-			f.skipped(proto.TrackSkippedEvent{ID: t.id, Reason: proto.SkipDuplicate, Path: path})
+			f.skippedIn(t.tally, proto.TrackSkippedEvent{ID: t.id, Reason: proto.SkipDuplicate, Path: path})
 			return false
 		}
 	}
@@ -553,6 +769,7 @@ func (f *finisher) encode(ctx context.Context, t *take) bool {
 		TrimEnd:     t.trimEnd,
 		Normalize:   t.v.Bool(settings.RecorderNormalize),
 		TargetLUFS:  t.v.Float(settings.RecorderTargetLufs),
+		Progress:    f.meter(t),
 	}
 	if job.Format != "wav" {
 		pairs, cover, mime := tag.Embedded(t.tags, job.Format, t.topts)
@@ -568,6 +785,9 @@ func (f *finisher) encode(ctx context.Context, t *take) bool {
 		}
 	}
 	t.timings.EncodeMs = msSince(step)
+	if err != nil && f.stopped(ctx, t) {
+		return false
+	}
 	if err != nil {
 		os.Remove(t.part)
 		facts := encodeFacts(t.v.Path(settings.OutputDir), t.part)
@@ -584,6 +804,34 @@ func (f *finisher) encode(ctx context.Context, t *take) bool {
 		}
 	}
 	return true
+}
+
+// etaAfter is how long a pass runs before its speed, and so the time it
+// still needs, is told.
+var etaAfter = time.Second
+
+// meter turns where ffmpeg is in t's audio into track.encoding events:
+// the share of the take done, the time the pass still needs at the speed
+// it went so far, and how long ffmpeg has not moved.
+func (f *finisher) meter(t *take) func(encode.Progress) {
+	total := time.Duration(t.format.MsFromFrames(t.keptFrames)) * time.Millisecond
+	var phase proto.EncodePhase
+	var began time.Time
+	return func(p encode.Progress) {
+		if p.Phase != phase {
+			phase, began = p.Phase, time.Now()
+		}
+		ev := proto.TrackEncodingEvent{ID: t.id, Phase: p.Phase, StalledS: int(p.Idle / time.Second)}
+		if total > 0 {
+			ev.Percent = int(min(100, max(0, p.Done*100/total)))
+		}
+		if ran := time.Since(began); p.Done > 0 && ran >= etaAfter {
+			left := max(0, time.Duration(float64(total-p.Done)*float64(ran)/float64(p.Done)))
+			eta := int(math.Ceil(left.Seconds()))
+			ev.EtaS = &eta
+		}
+		f.emit(proto.EventTrackEncoding, ev)
+	}
 }
 
 // encodeFacts say, with no path, what may have kept ffmpeg from writing
@@ -677,10 +925,14 @@ func (f *finisher) save(t *take) {
 	if st, err := os.Stat(t.final); err == nil {
 		size = st.Size()
 	}
-	f.mu.Lock()
-	f.cnt.Recorded++
-	f.cnt.Bytes += size
-	f.mu.Unlock()
+	tl := t.tally
+	if tl == nil {
+		tl = f.current()
+	}
+	tl.add(func(c *proto.Counters) {
+		c.Recorded++
+		c.Bytes += size
+	})
 	if t.o.Prefix == settings.PrefixCounter && f.advance != nil {
 		f.advance(t.counter + 1)
 	}
@@ -688,7 +940,7 @@ func (f *finisher) save(t *take) {
 		// A partial file does not make the whole track a duplicate, nor
 		// does a flawed one.
 		if !t.flawed() {
-			f.records.saved(t.info, t.final)
+			f.records.saved(t.v.Path(settings.OutputDir), t.info, t.final)
 		}
 		// The take held for track.keep goes once the next track is saved.
 		f.keep.drop()
@@ -726,7 +978,7 @@ func (f *finisher) failWith(j finishJob, code proto.ErrorCode, err error, facts 
 		code, msg, lost = proto.ErrorOutputDir, "the output folder cannot be reached, so the recording stopped: "+msg, true
 	}
 	f.emit(proto.EventError, proto.ErrorEvent{Code: code, Msg: msg, Facts: facts, Denied: denied(err)})
-	f.skip(j.id, proto.SkipIncomplete)
+	f.skipJob(j, proto.SkipIncomplete)
 	if lost && f.lost != nil {
 		f.lost()
 	}

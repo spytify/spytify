@@ -19,7 +19,6 @@
     7210ms  take t-001 "A" start=22061(500.25ms) length=0(0ms) partial
     8000ms  > player Stopped pos=-1 (ring at 352800)
     8000ms  state waiting
-    8000ms  state stopping
     8000ms  state idle
     8000ms  take none
 --- jobs

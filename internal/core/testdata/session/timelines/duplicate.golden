@@ -20,7 +20,6 @@
     6300ms  take t-002 "Hollow Moon" start=242547(5499.93ms) length=220500(5000ms) no-file reason=duplicate
    12300ms  > player Stopped pos=-1 (ring at 542430)
    12300ms  state waiting
-   12300ms  state stopping
    12300ms  state idle
    12300ms  take none
 --- jobs

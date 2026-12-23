@@ -24,7 +24,6 @@
    13500ms  take t-003 "Golden Hour - 2011 Remaster" start=551248(12499.95ms) length=198450(4500ms)
    19000ms  > player Stopped pos=-1 (ring at 837900)
    19000ms  state waiting
-   19000ms  state stopping
    19000ms  state idle
    19000ms  take none
 --- jobs

@@ -102,6 +102,14 @@
       ],
       "type": "object"
     },
+    "CoreShutdownParams": {
+      "properties": {
+        "stop_encodes": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Counters": {
       "properties": {
         "ads": {
@@ -539,6 +547,32 @@
       ],
       "type": "object"
     },
+    "TrackEncodingEvent": {
+      "properties": {
+        "eta_s": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "percent": {
+          "type": "integer"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "stalled_s": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "percent",
+        "phase",
+        "stalled_s"
+      ],
+      "type": "object"
+    },
     "TrackFinishedEvent": {
       "properties": {
         "bytes": {
@@ -665,6 +699,17 @@
         "title"
       ],
       "type": "object"
+    },
+    "TrackStopEncodeParams": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -706,6 +751,12 @@
         "$ref": "#/$defs/TargetStateEvent"
       }
     },
+    "track.encoding": {
+      "description": "a take on its way to its file, during the session or after it: once as it waits behind another (phase waiting), then twice a second while ffmpeg runs a pass on it (loudness, then encode), with the percent of the take done, eta_s once the speed is known, and stalled_s while ffmpeg does not move, which stops it at 60; events.recent ends with the last one of each take still on its way",
+      "params": {
+        "$ref": "#/$defs/TrackEncodingEvent"
+      }
+    },
     "track.finished": {
       "description": "file closed and tagged",
       "params": {
@@ -719,7 +770,7 @@
       }
     },
     "track.skipped": {
-      "description": "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent",
+      "description": "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent, encode_stopped",
       "params": {
         "$ref": "#/$defs/TrackSkippedEvent"
       }
@@ -739,13 +790,16 @@
       }
     },
     "core.shutdown": {
-      "description": "stops the session first",
+      "description": "stops the session, then exits once the takes still on their way to their files are saved; with stop_encodes, at once, and those takes are not saved",
+      "params": {
+        "$ref": "#/$defs/CoreShutdownParams"
+      },
       "result": {
         "$ref": "#/$defs/Empty"
       }
     },
     "events.recent": {
-      "description": "the last 200 events but level and log, for a client that connects mid-session (log lines come from log.tail)",
+      "description": "the last 200 events but level, log and track.encoding, then the last track.encoding of each take still on its way to its file, for a client that connects mid-session (log lines come from log.tail)",
       "result": {
         "$ref": "#/$defs/EventsRecentResult"
       }
@@ -829,6 +883,15 @@
       "description": "saves a keepable take after all, as \"<title> (partial)\", or \"<title> (low quality)\" for one skipped as low_quality; fails once it is no longer keepable",
       "params": {
         "$ref": "#/$defs/TrackKeepParams"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    "track.stop_encode": {
+      "description": "stops a take on its way to its file, waiting or under way: it is not saved (track.skipped, encode_stopped); fails once it is no longer on its way",
+      "params": {
+        "$ref": "#/$defs/TrackStopEncodeParams"
       },
       "result": {
         "$ref": "#/$defs/Empty"

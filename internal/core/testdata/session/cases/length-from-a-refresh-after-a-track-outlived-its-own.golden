@@ -31,7 +31,6 @@
    15500ms  > audio silence, 66150(1500ms)
    17000ms  > player Stopped pos=-1 (ring at 749700)
    17000ms  state waiting
-   17000ms  state stopping
    17000ms  state idle
    17000ms  take none
 --- jobs

@@ -184,7 +184,8 @@ func run() int {
 	select {
 	case s := <-sigs:
 		log.Infof("%s received, stopping", s)
-		c.Shutdown()
+		// The takes on their way to their files are saved first.
+		c.Shutdown(false)
 	case <-ctx.Done():
 		log.Infof("core.shutdown received")
 	}

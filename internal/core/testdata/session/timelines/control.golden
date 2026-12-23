@@ -21,7 +21,6 @@
    10730ms  take t-002 "Stay Awhile (Radio Edit)" start=441441(10010ms) length=882000(20000ms)
    31010ms  > player Stopped pos=-1 (ring at 1367541)
    31010ms  state waiting
-   31010ms  state stopping
    31010ms  state idle
    31010ms  take none
 --- jobs

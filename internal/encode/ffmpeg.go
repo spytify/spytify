@@ -23,6 +23,7 @@ import (
 
 	"github.com/spytify/spytify/internal/pcm"
 	"github.com/spytify/spytify/internal/proc"
+	"github.com/spytify/spytify/pkg/proto"
 )
 
 // FFmpeg is a located ffmpeg binary.
@@ -233,6 +234,33 @@ type Job struct {
 	// tag.Writer writes them into a file already encoded: MP3 gets ID3v2.3,
 	// FLAC Vorbis comments, AAC MP4 atoms. WAV takes none.
 	Tags *Tags
+	// Progress, when set, is told where each run is in the audio: as it
+	// starts, then every progressEvery until it ends, never after.
+	Progress func(Progress)
+}
+
+// Progress is where an ffmpeg run of a job is in the audio.
+type Progress struct {
+	// Phase is the run: the loudness pass, or the encode.
+	Phase proto.EncodePhase
+	// Done is how far into the audio ffmpeg went.
+	Done time.Duration
+	// Idle is how long ago Done last moved.
+	Idle time.Duration
+}
+
+// progressEvery is how often a run reports where it is.
+var progressEvery = 500 * time.Millisecond
+
+// report is j.Progress for the runs of phase, nil without it.
+func (j Job) report(phase proto.EncodePhase) func(Progress) {
+	if j.Progress == nil {
+		return nil
+	}
+	return func(p Progress) {
+		p.Phase = phase
+		j.Progress(p)
+	}
 }
 
 // Tags are a file's tags, as tag.Embedded gives them.
@@ -387,7 +415,7 @@ func (f *FFmpeg) Encode(ctx context.Context, j Job) (*Shortfall, error) {
 		}
 	}
 	args = append(args, "-f", p.Muxer, j.Out)
-	if _, err := f.run(ctx, "ffmpeg", args); err != nil {
+	if _, err := f.run(ctx, "ffmpeg", args, j.report(proto.PhaseEncode)); err != nil {
 		return nil, err
 	}
 	return short, nil
@@ -418,7 +446,7 @@ func coverFile(dir string, data []byte, mime string) (string, error) {
 
 func (f *FFmpeg) measure(ctx context.Context, j Job, filters []string) (*loudness, error) {
 	af := append(append([]string{}, filters...), "loudnorm=I="+num(j.TargetLUFS)+":TP="+num(TruePeak)+":LRA=11:print_format=json")
-	out, err := f.run(ctx, "encode: loudness pass", []string{"-nostdin", "-hide_banner", "-i", j.In, "-af", strings.Join(af, ","), "-f", "null", "-"})
+	out, err := f.run(ctx, "encode: loudness pass", []string{"-nostdin", "-hide_banner", "-i", j.In, "-af", strings.Join(af, ","), "-f", "null", "-"}, j.report(proto.PhaseLoudness))
 	if err != nil {
 		return nil, err
 	}
@@ -462,17 +490,18 @@ func (ln loudness) gain(target float64) float64 {
 // stallAfter is how long ffmpeg may go without moving through the audio
 // before it is taken for stuck and stopped. A run that moves has no limit:
 // a long track on a slow computer takes the time it takes (#956).
-var stallAfter = 60 * time.Second
+var stallAfter = proto.EncodeStallS * time.Second
 
 // ErrStalled means ffmpeg stopped moving through the audio and was stopped.
 var ErrStalled = errors.New("ffmpeg made no progress")
 
-// progress reads ffmpeg's -progress output and notes when its position in
-// the audio last moved.
+// progress reads ffmpeg's -progress output and notes where it is in the
+// audio, and when that last moved.
 type progress struct {
 	mu   sync.Mutex
 	buf  []byte
 	at   string
+	done time.Duration
 	last time.Time
 }
 
@@ -489,20 +518,27 @@ func (p *progress) Write(b []byte) (int, error) {
 		p.buf = p.buf[i+1:]
 		if v, ok := strings.CutPrefix(line, "out_time_us="); ok && v != p.at {
 			p.at, p.last = v, time.Now()
+			// N/A until ffmpeg wrote some audio.
+			if us, err := strconv.ParseInt(v, 10, 64); err == nil && us >= 0 {
+				p.done = time.Duration(us) * time.Microsecond
+			}
 		}
 	}
 	return len(b), nil
 }
 
-func (p *progress) idle() time.Duration {
+// where is how far ffmpeg went in the audio, and how long ago that moved.
+func (p *progress) where() (done, idle time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return time.Since(p.last)
+	return p.done, time.Since(p.last)
 }
 
 // run runs ffmpeg and returns its error output, and a *RunError named what
 // when it fails. It is stopped once it made no progress for stallAfter.
-func (f *FFmpeg) run(ctx context.Context, what string, args []string) (string, error) {
+// report, when set, is told where it is as it starts, then every
+// progressEvery; never once run returned.
+func (f *FFmpeg) run(ctx context.Context, what string, args []string, report func(Progress)) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := stallAfter
@@ -514,26 +550,38 @@ func (f *FFmpeg) run(ctx context.Context, what string, args []string) (string, e
 	if err := cmd.Start(); err != nil {
 		return "", runError(what, err, "")
 	}
+	every := stall / 4
+	if report != nil {
+		report(Progress{})
+		every = min(every, progressEvery)
+	}
 	done := make(chan struct{})
+	watched := make(chan struct{})
 	var stuck atomic.Bool
 	go func() {
-		tick := time.NewTicker(stall / 4)
+		defer close(watched)
+		tick := time.NewTicker(every)
 		defer tick.Stop()
 		for {
 			select {
 			case <-done:
 				return
 			case <-tick.C:
-				if p.idle() >= stall {
+				at, idle := p.where()
+				if idle >= stall {
 					stuck.Store(true)
 					cancel()
 					return
+				}
+				if report != nil {
+					report(Progress{Done: at, Idle: idle})
 				}
 			}
 		}
 	}()
 	err := cmd.Wait()
 	close(done)
+	<-watched
 	out := stderr.String()
 	// A run that ended on its own as the watchdog fired is not a stall.
 	if err != nil && stuck.Load() {

@@ -12,7 +12,6 @@
        0ms  > audio silence, 13230(300ms)
      300ms  > session.stop now
      300ms  skipped t-001 incomplete
-     300ms  state stopping
      300ms  state idle
      300ms  take none
 --- jobs

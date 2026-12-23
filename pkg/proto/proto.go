@@ -31,6 +31,9 @@ const (
 	MethodLogTail       = "log.tail"
 	MethodEventsRecent  = "events.recent"
 	MethodTrackKeep     = "track.keep"
+	// MethodTrackStopEncode stops a take on its way to its file, which is
+	// then not saved.
+	MethodTrackStopEncode = "track.stop_encode"
 )
 
 // Events (core to clients).
@@ -40,6 +43,7 @@ const (
 	EventTrackFinished   = "track.finished"
 	EventTrackSkipped    = "track.skipped"
 	EventTrackKeepable   = "track.keepable"
+	EventTrackEncoding   = "track.encoding"
 	EventLevel           = "level"
 	EventSettingsChanged = "settings.changed"
 	EventTargetState     = "target.state"
@@ -77,6 +81,10 @@ const (
 	// SkipSilent is a track whose take held only silence, as when the
 	// player is muted in its own volume: there is nothing to keep.
 	SkipSilent SkipReason = "silent"
+	// SkipEncodeStopped is a take whose way to its file was stopped,
+	// waiting or under way, with track.stop_encode or core.shutdown's
+	// stop_encodes: its file is not made, and its audio is not kept.
+	SkipEncodeStopped SkipReason = "encode_stopped"
 )
 
 // PlayerCmd is a player transport command, for player.control.
@@ -185,6 +193,13 @@ type CoreInfoResult struct {
 	Platform string     `json:"platform"`
 	Checks   []Check    `json:"checks"`
 	Warnings []string   `json:"warnings,omitempty"`
+}
+
+type CoreShutdownParams struct {
+	// StopEncodes stops the takes still on their way to their files, which
+	// are not saved (track.skipped, encode_stopped). Without it, the
+	// recorder exits once they are saved.
+	StopEncodes bool `json:"stop_encodes,omitempty"`
 }
 
 type SessionStartParams struct {
@@ -370,6 +385,45 @@ type TrackSkippedEvent struct {
 type TrackKeepableEvent struct {
 	ID       string `json:"id"`
 	Keepable bool   `json:"keepable"`
+}
+
+// EncodePhase is where a take is on its way to its file.
+type EncodePhase string
+
+const (
+	// PhaseWaiting is a take behind another: ffmpeg runs on one at a time.
+	PhaseWaiting EncodePhase = "waiting"
+	// PhaseLoudness is recorder.normalize's pass, which measures the take.
+	PhaseLoudness EncodePhase = "loudness"
+	// PhaseEncode is the pass that writes the file.
+	PhaseEncode EncodePhase = "encode"
+)
+
+// EncodeStallS is how long ffmpeg may go without moving through a take,
+// in seconds, before the recorder stops it and the take fails (error,
+// encode). A run that moves has no limit.
+const EncodeStallS = 60
+
+// TrackEncodingEvent is a take on its way to its file, during the session
+// or after it: once as it waits behind another, then about twice a second
+// while ffmpeg runs a pass on it. track.finished or track.skipped ends it.
+type TrackEncodingEvent struct {
+	ID    string      `json:"id"`
+	Phase EncodePhase `json:"phase"`
+	// Percent is how much of the take's audio the pass went through, from
+	// 0 to 100.
+	Percent int `json:"percent"`
+	// EtaS is how many seconds the pass still needs at the speed it went so
+	// far; absent until that speed is known.
+	EtaS *int `json:"eta_s,omitempty"`
+	// StalledS is how long ffmpeg has not moved through the audio, in whole
+	// seconds: 0 while it moves. It is stopped at EncodeStallS.
+	StalledS int `json:"stalled_s"`
+}
+
+type TrackStopEncodeParams struct {
+	// ID is the take, as track.started named it.
+	ID string `json:"id"`
 }
 
 type TrackKeepParams struct {

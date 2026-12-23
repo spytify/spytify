@@ -19,7 +19,6 @@
     1500ms  take t-001 "A" start=22061(500.25ms) length=66139(1499.75ms) reason=seeked
     1500ms  > audio music 1 at 1000ms, 13230(300ms)
     1800ms  > session.stop
-    1800ms  state stopping
     1800ms  state idle
     1800ms  take none
 --- jobs

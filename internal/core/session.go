@@ -362,8 +362,8 @@ func (s *Session) tune(f pcm.Format) {
 
 func (s *Session) ms(v int64) int64 { return s.ring.Format().FramesFromMs(v) }
 
-// Run processes frames and events until the session ends, then waits for
-// the last files to be finished.
+// Run processes frames and events until the session ends. The last files
+// are finished after it, by the finisher.
 func (s *Session) Run(ctx context.Context, frames <-chan capture.Chunk, events <-chan meta.Event) {
 	v := s.deps.values()
 	s.tmpDir = filepath.Join(v.Path(settings.OutputDir), ".spytify")
@@ -402,12 +402,16 @@ func (s *Session) Run(ctx context.Context, frames <-chan capture.Chunk, events <
 			s.onTick()
 		}
 	}
-	s.setState(proto.StateStopping)
-	s.deps.fin.wait()
-	for _, p := range s.covers {
-		_ = os.Remove(p)
-	}
+	// The session ends with its capture: its last takes go on to their
+	// files without it, and its copies of the player's covers go once they
+	// are done with.
+	covers := s.covers
 	s.covers = nil
+	s.deps.fin.then(func() {
+		for _, p := range covers {
+			_ = os.Remove(p)
+		}
+	})
 	s.setState(proto.StateIdle)
 }
 
