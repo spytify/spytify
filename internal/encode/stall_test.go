@@ -48,6 +48,10 @@ func TestMain(m *testing.M) {
 func fakeEncode(t *testing.T, mode string, set ...func(*Job)) (time.Duration, error) {
 	t.Helper()
 	t.Setenv("SPYTIFY_FAKE_FFMPEG", mode)
+	// A race-built binary sleeps a second as it exits (the race detector's
+	// atexit_sleep_ms), which a real ffmpeg does not: still after its last
+	// line, the fake would read as an ffmpeg that stopped moving.
+	t.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
 	// Wide enough for a race-built test binary to start under load.
 	old := stallAfter
 	stallAfter = 3 * time.Second

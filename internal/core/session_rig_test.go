@@ -156,6 +156,10 @@ func (r *rig) emit(method string, payload any) {
 		r.levels = append(r.levels, p)
 		r.mu.Unlock()
 		return
+	case proto.TrackEncodingEvent:
+		// Whether a take waits behind another depends on how soon the rig
+		// took the one before it: encode_progress_test pins these.
+		return
 	case proto.SessionStateEvent:
 		line = "state " + string(p.State)
 		if p.AtRecorded {

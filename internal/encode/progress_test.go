@@ -57,7 +57,7 @@ func TestEachRunReportsWhereItIsInTheAudio(t *testing.T) {
 		}
 		last[p.Phase] = p.Done
 		if p.Idle >= time.Second {
-			t.Errorf("%s still for %v while the fake moves every 100 ms", p.Phase, p.Idle)
+			t.Errorf("%s still for %v at %v while the fake moves every 100 ms", p.Phase, p.Idle, p.Done)
 		}
 	}
 	if len(phases) != 2 || phases[0] != proto.PhaseLoudness || phases[1] != proto.PhaseEncode {
