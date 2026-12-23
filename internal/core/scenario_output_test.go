@@ -189,6 +189,102 @@ func TestAFullDiskStopsTheRecording(t *testing.T) {
 	}
 }
 
+// A take whose temp WAV is gone when the finisher opens it says, with no
+// path, what was left (#970, SPYTIFY-12): whether the WAV and its folder
+// are there, the temp WAVs the folder holds and those of another session,
+// how long ago the session closed the take, whether Keep anyway was saving
+// it, whether the output folder was changed since, and where it is.
+func TestATakeWhoseTempFileIsGoneSaysWhatWasLeft(t *testing.T) {
+	f := pcm.Format{Rate: 44100, Channels: 2, Sample: pcm.S16LE}
+	for _, c := range []struct {
+		name string
+		// moved is an output folder changed since the session made its
+		// temp folder, which was then removed with the take in it.
+		moved bool
+		want  map[string]string
+	}{
+		{"kept, folder there", false, map[string]string{
+			"read.wav_exists": "no", "read.dir_exists": "yes", "read.dir_wavs": "2", "read.dir_wavs_other_sessions": "1",
+			"read.kept": "yes", "read.output_changed": "no",
+		}},
+		{"output folder changed, old one removed", true, map[string]string{
+			"read.wav_exists": "no", "read.dir_exists": "no", "read.kept": "yes", "read.output_changed": "yes",
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out")
+			tmpDir := filepath.Join(out, ".spytify")
+			if c.moved {
+				out = filepath.Join(dir, "other")
+			}
+			store := testStore(t, dir, map[string]any{"output.dir": out}, baseSettings)
+			for _, d := range []string{tmpDir, out} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The session's take before, and one of another session.
+			for _, name := range []string{"20261206-112617-002.wav", "20261206-090000-001.wav"} {
+				testkit.WriteWAV(t, filepath.Join(tmpDir, name), f, pcm.Synth{Seed: 1}.Render(f, f.FramesFromMs(100)))
+			}
+			if c.moved {
+				if err := os.RemoveAll(tmpDir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			log, _ := NewLogger("", testWriter{t})
+			rec := &recorder{}
+			emit := func(method string, payload any) {
+				raw, _ := json.Marshal(payload)
+				rec.add(method, json.RawMessage(raw))
+			}
+			fin := newFinisher(store.Values, &encode.FFmpeg{Path: filepath.Join(dir, "no-ffmpeg")}, emit, log)
+			frames := f.FramesFromMs(3000)
+			// Kept with Keep anyway 46 s after the session closed it.
+			fin.enqueue(finishJob{id: "20261206-112617-003", info: meta.TrackInfo{Title: "Track 2", Artists: []string{"Neon Harbor"}, LengthMs: 60000},
+				tmp: filepath.Join(tmpDir, "20261206-112617-003.wav"), format: f, played: frames, length: f.FramesFromMs(60000),
+				keep: true, partial: true, suffix: " (partial)", ended: time.Now().Add(-46 * time.Second)})
+			fin.close()
+
+			var errs []proto.ErrorEvent
+			for _, ev := range rec.all() {
+				var e proto.ErrorEvent
+				if ev.Method == proto.EventError && ev.Decode(&e) == nil {
+					errs = append(errs, e)
+				}
+			}
+			if len(errs) != 1 || errs[0].Code != proto.ErrorRead {
+				t.Fatalf("errors %+v, want one read error", errs)
+			}
+			facts := errs[0].Facts
+			for k, v := range c.want {
+				if facts[k] != v {
+					t.Errorf("%s %q, want %q", k, facts[k], v)
+				}
+			}
+			if c.moved {
+				if _, ok := facts["read.dir_wavs"]; ok {
+					t.Errorf("read.dir_wavs %q for a folder that is gone", facts["read.dir_wavs"])
+				}
+			}
+			if ms, err := strconv.ParseInt(facts["read.ended_ms"], 10, 64); err != nil || ms < 46_000 || ms > 106_000 {
+				t.Errorf("read.ended_ms %q, want about 46000", facts["read.ended_ms"])
+			}
+			for _, k := range []string{"output.cloud", "output.known"} {
+				if _, ok := facts[k]; !ok {
+					t.Errorf("no %s in %v", k, facts)
+				}
+			}
+			for k, v := range facts {
+				if strings.Contains(v, dir) {
+					t.Errorf("%s %q holds a path", k, v)
+				}
+			}
+		})
+	}
+}
+
 // A track ffmpeg could not encode says, with no path, what may have kept
 // it from writing: how long the file's path is, whether its folder was
 // still there, where the output folder is and how much memory the

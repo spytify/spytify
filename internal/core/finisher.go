@@ -57,6 +57,8 @@ type finishJob struct {
 	// cover is a held take's file cover, read while the file was there.
 	cover     []byte
 	coverMIME string
+	// ended is when the session closed the take's temp WAV.
+	ended time.Time
 }
 
 // finisher turns closed temp WAVs into tagged files, one at a time and in
@@ -325,7 +327,7 @@ func (f *finisher) complete(t *take) bool {
 		return false
 	}
 	if err != nil {
-		f.fail(t.finishJob, proto.ErrorRead, err)
+		f.failWith(t.finishJob, proto.ErrorRead, err, readFacts(t.v.Path(settings.OutputDir), t.finishJob))
 		return false
 	}
 	if !heard {
@@ -371,6 +373,47 @@ type wavScan struct {
 	wavHead
 	bytes int64
 	at    time.Time
+}
+
+// readFacts say, with no path, what was left of a take's temp WAV that
+// could not be read, as it was gone when the finisher opened it (#970):
+// whether the WAV and its folder are still there, how many temp WAVs the
+// folder holds and how many of them another session made (another
+// recorder writing to the same folder), how long ago the session closed
+// the take, whether Keep anyway was saving it, whether the output folder
+// was changed since the session made it, and where the output folder is.
+func readFacts(root string, j finishJob) map[string]string {
+	facts := map[string]string{}
+	_, err := os.Stat(j.tmp)
+	facts["read.wav_exists"] = yesNo(err == nil)
+	dir := filepath.Dir(j.tmp)
+	entries, err := os.ReadDir(dir)
+	facts["read.dir_exists"] = yesNo(err == nil)
+	if err == nil {
+		session := j.id
+		if i := strings.LastIndex(session, "-"); i > 0 {
+			session = session[:i]
+		}
+		wavs, others := 0, 0
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".wav") {
+				continue
+			}
+			wavs++
+			if !strings.HasPrefix(e.Name(), session+"-") {
+				others++
+			}
+		}
+		facts["read.dir_wavs"] = strconv.Itoa(wavs)
+		facts["read.dir_wavs_other_sessions"] = strconv.Itoa(others)
+	}
+	if !j.ended.IsZero() {
+		facts["read.ended_ms"] = strconv.FormatInt(time.Since(j.ended).Milliseconds(), 10)
+	}
+	facts["read.kept"] = yesNo(j.keep)
+	facts["read.output_changed"] = yesNo(filepath.Clean(dir) != filepath.Join(root, ".spytify"))
+	placeFacts(root, facts)
+	return facts
 }
 
 // trim keeps the take from its first sound to its last, when

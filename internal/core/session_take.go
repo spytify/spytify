@@ -473,6 +473,7 @@ func (s *Session) closeSegment(c *segment, end int64) {
 		pauseFade: c.pauseFade,
 		lowVolume: c.lowVolume,
 		muted:     c.muted,
+		ended:     time.Now(),
 	})
 	if s.opts.SingleTrack {
 		s.stop = stopGraceful
