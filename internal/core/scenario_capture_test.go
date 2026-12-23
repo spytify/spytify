@@ -39,9 +39,14 @@ func directSession(t *testing.T) (*Session, *recorder) {
 }
 
 func TestNoAudioWhileThePlayerPlaysIsReported(t *testing.T) {
+	// directSession skips the test without ffmpeg: captureQuiet changes
+	// after it, so a skip leaves it as the tests that follow expect.
+	s, rec := directSession(t)
 	old := captureQuiet
 	captureQuiet = 300 * time.Millisecond
-	s, rec := directSession(t)
+	// The session reads captureQuiet until Run returns. Cleanups run after
+	// the deferred cancel below has waited for it.
+	t.Cleanup(func() { captureQuiet = old })
 	frames := make(chan capture.Chunk)
 	events := make(chan meta.Event)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -50,11 +55,9 @@ func TestNoAudioWhileThePlayerPlaysIsReported(t *testing.T) {
 		defer close(done)
 		s.Run(ctx, frames, events)
 	}()
-	// The session reads captureQuiet until Run returns.
 	defer func() {
 		cancel()
 		<-done
-		captureQuiet = old
 	}()
 	events <- meta.Event{Kind: meta.TrackChanged, Track: meta.TrackInfo{ID: "/x/track/a", Title: "A", LengthMs: 60000}, PositionMs: 0}
 	events <- meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: 0}
