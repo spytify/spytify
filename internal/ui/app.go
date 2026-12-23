@@ -115,6 +115,9 @@ type App struct {
 	tray       bool
 	noTrayHost bool
 	quitApp    func()
+	// stopEncodes is the Quit dialog's Stop it and quit: the takes on
+	// their way to their files go with the recorder, not saved.
+	stopEncodes bool
 	// fyneStop is Fyne's stop hook, which ShowAndRun runs (see New).
 	fyneStop func()
 	// trayMenu is the tray's menu, whose trayAction is the app bar's
@@ -366,8 +369,14 @@ func (a *App) replaceOtherBuild(s model.State) {
 }
 
 // quit closes Spytify, the recorder included; a recording in progress is
-// confirmed first, since its current track is not kept.
+// confirmed first, since its current track is not kept, and so are the
+// takes still on their way to their files, which the recorder saves before
+// it goes, or stops.
 func (a *App) quit() {
+	if rows := encodingRows(a.last); len(rows) > 0 {
+		a.askQuitWhileEncoding(rows)
+		return
+	}
 	if !a.last.Recording() {
 		a.quitApp()
 		return
@@ -377,6 +386,39 @@ func (a *App) quit() {
 			a.quitApp()
 		}
 	})
+}
+
+// encodingRows are the takes the recorder said are on their way to their
+// files, whether the session that recorded them ended or not.
+func encodingRows(s model.State) []model.Row {
+	var out []model.Row
+	for _, r := range s.Rows {
+		if r.Stoppable() {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// askQuitWhileEncoding asks whether to quit once the takes on their way
+// are saved, the window closing at once and the recorder going after them,
+// or to stop them and lose them.
+func (a *App) askQuitWhileEncoding(rows []model.Row) {
+	msg, stop := fmt.Sprintf(lang.EncodingMany, len(rows)), lang.StopThemAndQuit
+	if len(rows) == 1 {
+		msg, stop = fmt.Sprintf(lang.EncodingOne, rows[0].Title, rows[0].HowFar()), lang.StopItAndQuit
+	}
+	if a.last.Recording() {
+		msg = lang.QuitText + " " + msg
+	}
+	choose(a.win, lang.QuitAsk, msg,
+		choice{text: lang.Cancel, icon: theme.CancelIcon()},
+		choice{text: stop, icon: theme.MediaStopIcon(), do: func() {
+			a.stopEncodes = true
+			a.quitApp()
+		}},
+		choice{text: lang.QuitOnceSaved, icon: theme.ConfirmIcon(), lit: true, do: func() { a.quitApp() }},
+	)
 }
 
 // applyTheme switches to the Spytify theme in the given app.theme mode.

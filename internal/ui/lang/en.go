@@ -119,6 +119,7 @@ const (
 	Skipped          = "Skipped"
 	SkippedFor       = "Skipped: %s"
 	SavedWith        = "Saved: %s"
+	NotSavedFor      = "Not saved: %s"
 	ReasonDuplicate  = "already recorded"
 	ReasonTooShort   = "too short"
 	ReasonAd         = "advert"
@@ -127,6 +128,19 @@ const (
 	ReasonLowQuality = "low quality"
 	ReasonSilent     = "only silence"
 	ReasonStopped    = "encoding stopped"
+)
+
+// A take on its way to its file, in its chip: waiting behind another, the
+// loudness pass and the encode with the percent done and the time left,
+// or ffmpeg not moving, with the seconds before the recorder stops it.
+const (
+	WaitingToEncode   = "Waiting to encode"
+	MeasuringLoudness = "Measuring loudness · %d%%"
+	EncodingDone      = "Encoding · %d%%"
+	EncodingLeft      = "Encoding · %d%% · %s left"
+	EncoderStuck      = "Encoder stuck · stops in %d s"
+	SecondsLeft       = "%d s"
+	MinutesLeft       = "%d min"
 )
 
 // An ad break in the session list. AdBreak, its pill, takes the ads'
@@ -390,6 +404,15 @@ const (
 	Error    = "Error"
 	QuitAsk  = "Quit Spytify?"
 	QuitText = "Recording stops, and the track being recorded is not kept."
+	// Quitting while tracks are on their way to their files. EncodingOne
+	// takes the track and how far it is: "29%, about 1 min left".
+	EncodingOne     = "%s is still being encoded: %s. Stopping it loses the track."
+	EncodingMany    = "%d tracks are still being encoded. Stopping them loses them."
+	EncodingHowFar  = "%d%%, about %s left"
+	EncodingPercent = "%d%%"
+	StopItAndQuit   = "Stop it and quit"
+	StopThemAndQuit = "Stop them and quit"
+	QuitOnceSaved   = "Quit once saved"
 )
 
 // Notifications and the tray menu.

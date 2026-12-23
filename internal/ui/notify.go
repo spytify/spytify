@@ -26,6 +26,9 @@ type notices struct {
 	stopAsked bool
 	// stopped is why the recorder is ending the session on its own.
 	stopped string
+	// ended is a session that ended on its own, told once its takes still
+	// on their way to their files are saved, or skipped.
+	ended bool
 }
 
 // app.notifications' values, each telling what the one before it does and
@@ -59,16 +62,26 @@ var warnTitles = map[proto.ErrorCode]string{
 func (a *App) notify(ev proto.Event) {
 	switch ev.Method {
 	case proto.EventSessionState:
-		// The recorder says idle only once a session ended.
+		// The recorder says idle only once a session ended; any other state
+		// is a session, the next one once it did.
 		var e proto.SessionStateEvent
-		if ev.Decode(&e) == nil && e.State == proto.StateIdle {
+		switch {
+		case ev.Decode(&e) != nil:
+		case e.State == proto.StateIdle:
 			fyne.Do(a.sessionEnded)
+		default:
+			fyne.Do(func() { a.notes.ended = false })
 		}
 	case proto.EventTrackFinished:
 		var e proto.TrackFinishedEvent
 		if ev.Decode(&e) == nil {
-			fyne.Do(func() { a.trackSaved(e) })
+			fyne.Do(func() {
+				a.trackSaved(e)
+				a.endedOnceSaved()
+			})
 		}
+	case proto.EventTrackSkipped:
+		fyne.Do(a.endedOnceSaved)
 	case proto.EventError:
 		// No message withdraws a warning: nothing to tell.
 		var e proto.ErrorEvent
@@ -87,15 +100,36 @@ func (a *App) sessionEnded() {
 	if asked {
 		return
 	}
+	if why != "" {
+		if _, ok := a.noticeState(noticeProblems); ok {
+			a.toast(lang.RecordingStopped, why)
+		}
+		return
+	}
+	// The session ends with its capture: its counts wait for its last
+	// takes, still on their way to their files.
+	a.notes.ended = true
+	a.endedOnceSaved()
+}
+
+// endedOnceSaved tells of a session that ended on its own, with its counts,
+// once none of its takes is on its way to its file any more.
+func (a *App) endedOnceSaved() {
+	if !a.notes.ended {
+		return
+	}
+	for _, r := range a.m.Snapshot().Rows {
+		if r.Status == model.Saving {
+			return
+		}
+	}
+	a.notes.ended = false
 	s, ok := a.noticeState(noticeProblems)
 	if !ok {
 		return
 	}
-	if why == "" {
-		t := s.Totals()
-		why = fmt.Sprintf(lang.SavedSkipped, t.Saved, t.Skipped)
-	}
-	a.toast(lang.RecordingStopped, why)
+	t := s.Totals()
+	a.toast(lang.RecordingStopped, fmt.Sprintf(lang.SavedSkipped, t.Saved, t.Skipped))
 }
 
 // recorderError keeps why the recorder is ending the session, told once it

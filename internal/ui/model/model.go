@@ -73,10 +73,79 @@ type Row struct {
 	// which began at PausedAt.
 	PausedFor time.Duration
 	PausedAt  time.Time
+	// Encoding is where a take Saving is on its way to its file, from the
+	// recorder's track.encoding; its Phase is empty until one came.
+	Encoding Encoding
+}
+
+// Encoding is a take on its way to its file: waiting behind another, or
+// in a pass of ffmpeg, the loudness one or the encode.
+type Encoding struct {
+	Phase   proto.EncodePhase
+	Percent int
+	// EtaS is how many seconds the pass still needs, -1 until known.
+	EtaS int
+	// StalledS is how long ffmpeg has not moved, in seconds.
+	StalledS int
+}
+
+// StuckAfterS is how long ffmpeg goes without moving before a row says
+// the encoder is stuck, and counts down to the recorder stopping it.
+const StuckAfterS = 10
+
+// Stoppable is a take the recorder said is on its way to its file: Stop
+// gives it up.
+func (r Row) Stoppable() bool { return r.Status == Saving && r.Encoding.Phase != "" }
+
+// Stuck is a take whose ffmpeg has not moved for StuckAfterS.
+func (r Row) Stuck() bool {
+	return r.Stoppable() && r.Encoding.Phase != proto.PhaseWaiting && r.Encoding.StalledS >= StuckAfterS
+}
+
+// EncodingText is a take's chip on its way to its file: "Encoding · 29%
+// · 1 min left", "Measuring loudness · 40%", "Encoder stuck · stops in
+// 45 s", "Waiting to encode".
+func (r Row) EncodingText() string {
+	e := r.Encoding
+	switch {
+	case e.Phase == proto.PhaseWaiting:
+		return lang.WaitingToEncode
+	case r.Stuck():
+		return fmt.Sprintf(lang.EncoderStuck, max(0, proto.EncodeStallS-e.StalledS))
+	case e.Phase == proto.PhaseLoudness:
+		return fmt.Sprintf(lang.MeasuringLoudness, e.Percent)
+	case e.EtaS >= 0:
+		return fmt.Sprintf(lang.EncodingLeft, e.Percent, TimeLeft(e.EtaS))
+	}
+	return fmt.Sprintf(lang.EncodingDone, e.Percent)
+}
+
+// HowFar is how far the encode of a take is, for the Quit dialog: "29%,
+// about 1 min left", or "29%" until the time left is known.
+func (r Row) HowFar() string {
+	if e := r.Encoding; e.Phase == proto.PhaseEncode && e.EtaS >= 0 {
+		return fmt.Sprintf(lang.EncodingHowFar, e.Percent, TimeLeft(e.EtaS))
+	}
+	return fmt.Sprintf(lang.EncodingPercent, r.Encoding.Percent)
+}
+
+// TimeLeft is s seconds as a row says them: "45 s" under a minute, then
+// whole minutes, "2 min".
+func TimeLeft(s int) string {
+	if s < 60 {
+		return fmt.Sprintf(lang.SecondsLeft, max(1, s))
+	}
+	return fmt.Sprintf(lang.MinutesLeft, (s+30)/60)
 }
 
 // StatusText is the chip label: "Saved", "Skipped: duplicate".
 func (r Row) StatusText() string {
+	if r.Status == Skipped && r.Reason == proto.SkipEncodeStopped {
+		return fmt.Sprintf(lang.NotSavedFor, ReasonText(r.Reason))
+	}
+	if r.Stoppable() {
+		return r.EncodingText()
+	}
 	if r.Status == Skipped && r.Reason != "" {
 		return fmt.Sprintf(lang.SkippedFor, ReasonText(r.Reason))
 	}
@@ -434,8 +503,15 @@ func (m *Model) apply(s *State, ev proto.Event) {
 			return
 		}
 		if s.Session == proto.StateIdle && e.State != proto.StateIdle {
-			// A new session starts a new list.
-			s.Rows, s.Current, s.LastError, s.Playlist, s.EndedAtRecorded = nil, nil, nil, "", false
+			// A new session starts a new list, with the last one's takes still
+			// on their way to their files.
+			var saving []Row
+			for _, r := range s.Rows {
+				if r.Status == Saving {
+					saving = append(saving, r)
+				}
+			}
+			s.Rows, s.Current, s.LastError, s.Playlist, s.EndedAtRecorded = saving, nil, nil, "", false
 		}
 		s.Session = e.State
 		if e.State == proto.StateIdle {
@@ -498,6 +574,25 @@ func (m *Model) apply(s *State, ev proto.Event) {
 			})
 		}
 		m.edit(s, e.ID, func(r *Row) { r.Status, r.Reason, r.Path, r.RecordedBy = Skipped, e.Reason, path, e.Of })
+	case proto.EventTrackEncoding:
+		var e proto.TrackEncodingEvent
+		if ev.Decode(&e) != nil {
+			return
+		}
+		m.edit(s, e.ID, func(r *Row) {
+			// Its take ended: the recorder hands it on.
+			if r.Status == Recording {
+				r.Status = Saving
+			}
+			if r.Status != Saving {
+				return
+			}
+			eta := -1
+			if e.EtaS != nil {
+				eta = *e.EtaS
+			}
+			r.Encoding = Encoding{Phase: e.Phase, Percent: e.Percent, EtaS: eta, StalledS: e.StalledS}
+		})
 	case proto.EventTrackKeepable:
 		var e proto.TrackKeepableEvent
 		if ev.Decode(&e) != nil {

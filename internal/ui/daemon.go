@@ -17,18 +17,28 @@ import (
 )
 
 // stopDaemon shuts spytifyd down as the app quits, unless it runs as a
-// login service (spytify-cli service install), which keeps it alive.
+// login service (spytify-cli service install), which keeps it alive. It
+// goes once the takes on their way to their files are saved, or at once,
+// those takes stopped, after Stop it and quit.
 func (a *App) stopDaemon() {
-	if daemonIsService() {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = a.link.Do(ctx, proto.MethodCoreShutdown, nil, nil)
+	if daemonIsService() {
+		// It goes on without the app: the takes the user gave up go all
+		// the same.
+		if a.stopEncodes {
+			for _, r := range encodingRows(a.last) {
+				_ = a.link.Do(ctx, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: r.ID}, nil)
+			}
+		}
+		return
+	}
+	_ = a.link.Do(ctx, proto.MethodCoreShutdown, proto.CoreShutdownParams{StopEncodes: a.stopEncodes}, nil)
 }
 
-// daemonIsService reports whether spytifyd is installed as a login service.
-func daemonIsService() bool {
+// daemonIsService reports whether spytifyd is installed as a login
+// service; tests replace it.
+var daemonIsService = func() bool {
 	daemon, err := link.FindDaemon()
 	if err != nil {
 		return false

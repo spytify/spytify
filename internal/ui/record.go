@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"path/filepath"
@@ -277,11 +278,20 @@ func newRecordScreen(a *App) *recordScreen {
 			keepBtn := keep.Objects[0].(*rowButton)
 			revealBtn := right.Objects[2].(*fyne.Container).Objects[0].(*rowButton)
 			playBtn := right.Objects[3].(*fyne.Container).Objects[0].(*rowButton)
-			if row.Keepable {
-				id := row.ID
-				keepBtn.OnTapped = func() { a.keep(id) }
+			// A take on its way to its file can be stopped; one cut short, kept.
+			take := row.ID
+			switch {
+			case row.Stoppable():
+				keepBtn.SetText(lang.Stop)
+				keepBtn.SetIcon(theme.MediaStopIcon())
+				keepBtn.OnTapped = func() { a.stopEncode(take) }
 				keep.Show()
-			} else {
+			case row.Keepable:
+				keepBtn.SetText(lang.KeepAnyway)
+				keepBtn.SetIcon(theme.DocumentSaveIcon())
+				keepBtn.OnTapped = func() { a.keep(take) }
+				keep.Show()
+			default:
 				keep.Hide()
 			}
 			// A track already recorded has its file from before.
@@ -383,8 +393,11 @@ func (r *recordScreen) slimHeight() float32 {
 }
 
 // badgeColors is a row's status badge: green for a saved file, sand for a
-// skipped one, grey while it is on its way.
+// skipped one or an encoder stuck, grey while it is on its way.
 func badgeColors(r model.Row) (fill, ink fyne.ThemeColorName) {
+	if r.Stuck() {
+		return colorSkippedBadge, colorOnSkippedBadge
+	}
 	switch r.Status {
 	case model.Saved:
 		return colorSavedBadge, colorOnSavedBadge
@@ -392,6 +405,21 @@ func badgeColors(r model.Row) (fill, ink fyne.ThemeColorName) {
 		return colorSkippedBadge, colorOnSkippedBadge
 	}
 	return theme.ColorNameInputBackground, theme.ColorNamePlaceHolder
+}
+
+// stopEncode gives up a take on its way to its file: the recorder stops
+// its ffmpeg and skips it. One saved or skipped meanwhile says so itself.
+func (a *App) stopEncode(id string) {
+	a.noteAction("stop an encode")
+	a.calls.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := a.link.Do(ctx, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: id}, nil)
+		var perr *proto.Error
+		if err != nil && !(errors.As(err, &perr) && perr.Code == proto.CodeNotAvailable) {
+			fyne.Do(func() { a.showError(err) })
+		}
+	})
 }
 
 // keep saves a take cut short after all, the part that played: the row
