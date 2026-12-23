@@ -319,6 +319,12 @@ func TestThePlayerSavesWithoutAButton(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	// os.UserConfigDir reads AppData on Windows, not HOME or XDG_CONFIG_HOME;
+	// without it the test writes the real %APPDATA%\spytify\.env (#964).
+	t.Setenv("APPDATA", dir)
+	if path := target.UserEnvPath(); !strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		t.Fatalf("the player would be saved to %s, outside the test's folder", path)
+	}
 	for _, k := range target.TargetKeys {
 		t.Setenv(k, "")
 	}
