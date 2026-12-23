@@ -682,6 +682,11 @@ func (a *App) toggleRecording() {
 			err = a.link.Do(ctx, proto.MethodSessionStart, proto.SessionStartParams{}, nil)
 		}
 		var perr *proto.Error
+		if errors.As(err, &perr) && perr.Code == proto.CodeSessionActive {
+			// Record clicked again before the session it started said so:
+			// that session runs, as the click asked.
+			return
+		}
 		if errors.As(err, &perr) && perr.Code == proto.CodeOutputDir {
 			// The output folder went since the checks ran: the
 			// diagnostics show them, run again.

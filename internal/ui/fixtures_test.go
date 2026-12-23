@@ -272,6 +272,15 @@ type recordingCore struct {
 	// proto.DefaultPlayer for the player builds record by default, as
 	// proto.NoAppID for a session with no app id (#965).
 	noSession string
+	// starting is a session already starting: session.start is refused
+	// with CodeSessionActive.
+	starting bool
+}
+
+func (c *recordingCore) setStarting(starting bool) {
+	c.mu.Lock()
+	c.starting = starting
+	c.mu.Unlock()
 }
 
 func (c *recordingCore) setNoOutput(gone bool) {
@@ -304,7 +313,7 @@ func (c *recordingCore) handle(ctx context.Context, method string, params json.R
 		_ = json.Unmarshal(params, &p)
 		c.controls = append(c.controls, p.Cmd)
 	}
-	noOutput, silent, noSession := c.noOutput, c.silent, c.noSession
+	noOutput, silent, noSession, starting := c.noOutput, c.silent, c.noSession, c.starting
 	c.mu.Unlock()
 	switch method {
 	case proto.MethodPlayerControl:
@@ -326,6 +335,9 @@ func (c *recordingCore) handle(ctx context.Context, method string, params json.R
 	case proto.MethodSessionStart:
 		if noOutput {
 			return nil, proto.Errorf(proto.CodeOutputDir, "the output folder cannot be written to: mkdir L:\\Music: The system cannot find the path specified.")
+		}
+		if starting {
+			return nil, proto.Errorf(proto.CodeSessionActive, "a session is already starting")
 		}
 	case proto.MethodSettingsGet:
 		return proto.SettingsValues{Values: defaults()}, nil
