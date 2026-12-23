@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/internal/telemetry/fakesentry"
 	"github.com/spytify/spytify/internal/ui/lang"
 	"github.com/spytify/spytify/internal/ui/link"
@@ -272,8 +273,33 @@ func TestTheLaunchSaysWhereTheOutputFolderIs(t *testing.T) {
 	values[trackerKey] = true
 	m.SetSettings(values)
 	a.render()
+	a.reports.Wait()
 	a.tel.Flush(2 * time.Second)
 	if l := launchLog(t, srv); l.Attrs["output.drive"] != "fixed" || l.Attrs["output.cloud"] != "OneDrive" {
+		t.Errorf("launch %v", l.Attrs)
+	}
+}
+
+// Every launch says where the app runs from, as its crashes do: what
+// share of them a drive that fails the app would reach.
+func TestTheLaunchSaysWhereTheAppRunsFrom(t *testing.T) {
+	srv := fakesentry.New(t)
+	a, m := privacyApp(t, srv, true)
+	m.SetConn(model.Connected, "")
+	m.SetInfo(info())
+	values := defaults()
+	values[trackerKey] = true
+	m.SetSettings(values)
+	a.render()
+	a.reports.Wait()
+	a.tel.Flush(2 * time.Second)
+	l := launchLog(t, srv)
+	for k, v := range place.Program() {
+		if l.Attrs[k] != v {
+			t.Errorf("%s = %q, want %q", k, l.Attrs[k], v)
+		}
+	}
+	if l.Attrs["exe.known"] == "" || l.Attrs["exe.cloud"] == "" {
 		t.Errorf("launch %v", l.Attrs)
 	}
 }

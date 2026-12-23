@@ -183,6 +183,11 @@ func crashEvent(cr Crash) *sentry.Event {
 		vitals := sentry.Context{}
 		for k, v := range cr.Vitals {
 			vitals[k] = v
+			// Where the program ran from (place.Program) is a tag too: an
+			// issue's crashes count by kind of drive.
+			if strings.HasPrefix(k, "exe.") {
+				ev.Tags[k] = v
+			}
 		}
 		// How long before the crash they were written, a minute at most
 		// unless the run stopped writing them.

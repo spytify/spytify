@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/spytify/spytify/internal/place"
 )
 
 // vitalsEvery is how often Vitals writes.
@@ -21,17 +23,38 @@ const vitalsEvery = time.Minute
 // were just before the crash, as when the runtime could not get memory or
 // a handle from the system. extra, when not nil, adds the program's own
 // counts, such as how many rows the app lists, read at each write from
-// the goroutine that writes. Numbers only, no names.
+// the goroutine that writes. Numbers only, no names, but for where the
+// program runs from (place.Program): the kind of drive, never a path, as
+// when Windows could not read a page of the program back from its drive.
 func Vitals(path string, extra func() map[string]string) {
 	started := time.Now()
 	go func() {
+		file := VitalsOf(path)
+		_ = writeVitals(file, started, time.Now(), extra)
+		// Read once the first vitals are written: a drive gone slow
+		// cannot keep them from it.
+		extra = withPlace(place.Program(), extra)
 		tick := time.NewTicker(vitalsEvery)
 		defer tick.Stop()
 		for {
-			_ = writeVitals(VitalsOf(path), started, time.Now(), extra)
+			_ = writeVitals(file, started, time.Now(), extra)
 			<-tick.C
 		}
 	}()
+}
+
+// withPlace adds where the program runs from to extra's counts.
+func withPlace(where map[string]string, extra func() map[string]string) func() map[string]string {
+	return func() map[string]string {
+		out := maps.Clone(where)
+		if out == nil {
+			out = map[string]string{}
+		}
+		if extra != nil {
+			maps.Copy(out, extra())
+		}
+		return out
+	}
 }
 
 // vital is one line of a vitals file: a count, or bytes.

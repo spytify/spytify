@@ -78,6 +78,7 @@ func TestTheLaunchNamesTheAdvice(t *testing.T) {
 	values[trackerKey] = true
 	m.SetSettings(values)
 	a.render()
+	a.reports.Wait()
 	a.tel.Flush(2 * time.Second)
 	if l := launchLog(t, srv); !strings.Contains(l.Attrs["advice"], lowRates.Name) || strings.Contains(l.Attrs["failing"], lowRates.Name) {
 		t.Errorf("advice %q, failing %q", l.Attrs["advice"], l.Attrs["failing"])

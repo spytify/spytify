@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/internal/telemetry"
 	"github.com/spytify/spytify/internal/ui/lang"
 	"github.com/spytify/spytify/internal/ui/link"
@@ -50,7 +51,7 @@ func (a *App) launchReady(s model.State) {
 			attrs[k] = v
 		}
 	}
-	a.tel.Log("launch", attrs)
+	a.logLaunch(attrs)
 	var spans []telemetry.Span
 	if !a.launch.started.IsZero() && a.launch.connected.After(a.launch.started) {
 		spans = append(spans, telemetry.Span{Op: "recorder.start", Start: a.launch.started, End: a.launch.connected})
@@ -65,12 +66,25 @@ func (a *App) launchReady(s model.State) {
 // found and saw.
 func (a *App) launchFailed(err error) {
 	kind := startErrorKind(err)
-	a.tel.Log("launch", map[string]any{"ready": false, "start_error": kind, "software_opengl": a.opts.SoftwareOpenGL})
+	a.logLaunch(map[string]any{"ready": false, "start_error": kind, "software_opengl": a.opts.SoftwareOpenGL})
 	start := a.link.EndStart()
 	waited := time.Since(start.At)
 	// Not on the toolkit's goroutine, which this is: the report waits for
 	// the window's picture, taken there.
 	a.reports.Go(func() { a.tel.ProblemWith("recorder_start", kind, a.startFacts(start, waited)) })
+}
+
+// logLaunch sends the launch log with where the app runs from
+// (place.Program), what share of the launches a drive that fails the app
+// would reach. Not on the toolkit's goroutine, which this is: the first
+// look at a drive gone slow would hold the window.
+func (a *App) logLaunch(attrs map[string]any) {
+	a.reports.Go(func() {
+		for k, v := range place.Program() {
+			attrs[k] = v
+		}
+		a.tel.Log("launch", attrs)
+	})
 }
 
 // startFacts are what a recorder that did not start leaves beside its

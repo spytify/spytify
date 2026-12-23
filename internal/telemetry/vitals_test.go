@@ -29,7 +29,7 @@ func TestACrashSendsItsVitals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	vitals := "written_at=" + strconv.FormatInt(at.Add(-42*time.Second).Unix(), 10) + "\ngo.heap_bytes=123456\nsystem.commit_bytes=789\n"
+	vitals := "written_at=" + strconv.FormatInt(at.Add(-42*time.Second).Unix(), 10) + "\ngo.heap_bytes=123456\nsystem.commit_bytes=789\nexe.drive=network\n"
 	if err := os.WriteFile(crash.VitalsOf(filepath.Join(dir, "spytify-ui.crash.log.1")), []byte(vitals), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -46,16 +46,21 @@ func TestACrashSendsItsVitals(t *testing.T) {
 	}
 	for _, it := range srv.Wait(t, "event", 2) {
 		ev := it.JSON()
-		program := ev["tags"].(map[string]any)["program"]
+		tags := ev["tags"].(map[string]any)
+		program := tags["program"]
 		got, _ := ev["contexts"].(map[string]any)["vitals"].(map[string]any)
 		switch program {
 		case "spytify-ui":
-			if got["go.heap_bytes"] != "123456" || got["system.commit_bytes"] != "789" || got["age_s"] != "42" {
+			if got["go.heap_bytes"] != "123456" || got["system.commit_bytes"] != "789" || got["age_s"] != "42" || got["exe.drive"] != "network" {
 				t.Errorf("vitals %v", got)
 			}
+			// Where it ran from is a tag, to count an issue's crashes by it.
+			if tags["exe.drive"] != "network" || tags["go.heap_bytes"] != nil {
+				t.Errorf("tags %v", tags)
+			}
 		case "spytifyd":
-			if got != nil {
-				t.Errorf("a crash without vitals sent %v", got)
+			if got != nil || tags["exe.drive"] != nil {
+				t.Errorf("a crash without vitals sent %v, tags %v", got, tags)
 			}
 		default:
 			t.Errorf("event of %v", program)

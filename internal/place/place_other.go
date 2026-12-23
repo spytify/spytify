@@ -1,6 +1,6 @@
 //go:build !windows && !darwin && !linux
 
-package core
+package place
 
 func volumeOf(string) (drive, fs string) { return "", "" }
 
