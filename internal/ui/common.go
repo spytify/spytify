@@ -19,14 +19,15 @@ import (
 )
 
 func showError(w fyne.Window, err error) dialog.Dialog {
+	text := err.Error()
 	var perr *proto.Error
 	if errors.As(err, &perr) {
-		err = errors.New(perr.Message)
+		text = perr.Message
 		if perr.Code == proto.CodeNoMediaSession {
-			err = errors.New(lang.NoMediaSession)
+			text = lang.NoMediaSession
 		}
 	}
-	return showText(w, lang.Error, capitalized(err.Error()), lang.OK, "", nil)
+	return showText(w, lang.Error, capitalized(text), lang.OK, "", nil)
 }
 
 func fmtDuration(ms int64) string {
