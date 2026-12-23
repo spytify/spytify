@@ -20,13 +20,14 @@
     9320ms  started t-002 "B" artist="Artist" album="Album" length=0ms cut=interrupt/silence offset=-500ms source=44100/2
     9320ms  take t-002 "B" start=374850(8500ms) length=0(0ms)
    10000ms  > player TrackChanged "B" id=/x/b length=3000ms pos=-1 (ring at 441000)
+   10000ms  take t-002 "B" start=374850(8500ms) length=132300(3000ms)
    10000ms  > audio music 2 at 1000ms, 88200(2000ms)
    12000ms  > audio silence, 22050(500ms)
    12500ms  > player TrackChanged "C" id=/x/c length=3000ms pos=0 (ring at 551250)
+   12500ms  log debug: cut for "C" at 12000 ms (kind 1, noticed at 12500 ms, window 11200..12302 ms)
+   12500ms  started t-003 "C" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+   12500ms  take t-003 "C" start=529200(12000ms) length=132300(3000ms)
    12500ms  > audio music 3 at 0ms, 132300(3000ms)
-   12820ms  log debug: cut for "C" at 12000 ms (kind 2, noticed at 12500 ms, window 11500..12800 ms)
-   12820ms  started t-003 "C" artist="Artist" album="Album" length=3000ms cut=interrupt/silence offset=-500ms source=44100/2
-   12820ms  take t-003 "C" start=529200(12000ms) length=132300(3000ms)
    15500ms  > audio silence, 66150(1500ms)
    17000ms  > player Stopped pos=-1 (ring at 749700)
    17000ms  state waiting
@@ -35,6 +36,6 @@
    17000ms  take none
 --- jobs
 job t-001 "A" played=352789(7999.75ms) length=0(0ms) wav=352789 crc=91b53a14
-job t-002 "B" played=154350(3500ms) length=0(0ms) wav=154350 crc=a0330101
+job t-002 "B" played=154350(3500ms) length=132300(3000ms) wav=154350 crc=a0330101
 job t-003 "C" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=0130b55d
 --- end: idle, 0 skipped, 0 ads, 0 overruns

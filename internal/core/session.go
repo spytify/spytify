@@ -47,11 +47,15 @@ type segment struct {
 	// for its first sound moves start there, so the file skips an advert's
 	// tail, but the item's own quiet beginning counts in its length: its end
 	// is searched from origin + length to first sound + length.
-	origin  int64
-	length  int64
-	drained int64
-	w       *pcm.WAVWriter
-	reason  proto.SkipReason
+	origin int64
+	length int64
+	// outlived is a take that played past its declared length with no
+	// track change: it records on with none, and a length told for it
+	// later is not taken.
+	outlived bool
+	drained  int64
+	w        *pcm.WAVWriter
+	reason   proto.SkipReason
 	// recorded is where the file of a track skipped as already recorded
 	// is.
 	recorded recordedFile
@@ -168,7 +172,10 @@ type Session struct {
 	peak, sum []float64
 	count     int64
 	// diskFull is set when the output disk had no room for a track.
-	diskFull  bool
+	diskFull bool
+	// warnedLen is set once a take outlived its declared length: the
+	// warning is once per session. The take loses its length; others keep
+	// theirs (segment.outlived).
 	warnedLen bool
 	adMuted   bool
 	// resolving is the change whose cut is being made, while cutAt runs:

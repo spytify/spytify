@@ -184,6 +184,13 @@ type playerPoll struct {
 	noTimeline bool
 	// app is the media session's app id, for a skipped read.
 	app string
+	// reported is when the player made the position report the poll
+	// carries, and reportPos that report's position, for a player that
+	// dates its reports (Windows' media session); zero otherwise. Its
+	// title and its timeline (position and length) are updated apart, in
+	// either order (#962, #963).
+	reported  time.Time
+	reportPos time.Duration
 }
 
 // explain turns a scripting error into what the user can do about it.
@@ -266,6 +273,16 @@ type pollTracker struct {
 	volumeKnown bool
 	// ask is the backend's restart asked by Spytify, nil for none.
 	ask *restartAsk
+	// reported is the date of the last dated report seen.
+	reported time.Time
+	// ahead is since when a dated report has given the item a length of
+	// another item at its start, the next item's timeline come before its
+	// title; zero when not. aheadFrom is where the item stood then.
+	ahead     time.Time
+	aheadFrom int64
+	// staleAt is the date of a report still about the last item when the
+	// next one's title came first: its length is not the new item's.
+	staleAt time.Time
 }
 
 // expected is where the player should be at p from the last poll: as far
@@ -279,6 +296,34 @@ func (k *pollTracker) expected(p playerPoll) int64 {
 		e += p.at.Sub(k.lastAt).Milliseconds()
 	}
 	return e
+}
+
+// timelineAhead is a dated report of the next item's timeline come before
+// its title: the last item's title, another length, from its start. The
+// change waits for the title, up to titleWaitMs.
+func (k *pollTracker) timelineAhead(p playerPoll, info TrackInfo, fresh bool) bool {
+	if p.reported.IsZero() || info.Empty() || !sameItem(info, k.last) || info.LengthMs <= 0 || k.last.LengthMs <= 0 || info.LengthMs == k.last.LengthMs {
+		k.ahead = time.Time{}
+		return false
+	}
+	if k.ahead.IsZero() {
+		if !fresh || p.reportPos >= restartToMs*time.Millisecond {
+			return false
+		}
+		k.ahead, k.aheadFrom = p.at, k.lastPos
+	}
+	return true
+}
+
+// titleAhead is the next item's title come before its timeline: another
+// title with the last item's length, at a position that goes on from the
+// last item's.
+func (k *pollTracker) titleAhead(info TrackInfo, pos, expected int64, dated bool) bool {
+	if !dated || info.Empty() || k.last.Empty() || sameItem(info, k.last) || info.LengthMs <= 0 || info.LengthMs != k.last.LengthMs || expected < 0 || pos < restartToMs {
+		return false
+	}
+	d := pos - expected
+	return d <= seekSlackMs && d >= -seekSlackMs
 }
 
 // volumeChange is a VolumeChanged for a volume first known or changed.
@@ -304,6 +349,12 @@ const (
 	// between two polls before it counts as a seek.
 	seekSlackMs = 2000
 	restartToMs = 1500
+	// repeatToMs: a dated report this near the start of the item that
+	// was at its end, same title and length, is the item played again.
+	repeatToMs = 3000
+	// titleWaitMs is how long a timeline of another length may wait for
+	// its title before it counts as the same title started over.
+	titleWaitMs = 2000
 )
 
 func (k *pollTracker) next(p playerPoll) []Event {
@@ -333,10 +384,43 @@ func (k *pollTracker) next(p playerPoll) []Event {
 		out = append(out, Event{Kind: PlayerAppeared, PositionMs: -1})
 	}
 	info := p.info(k.unit)
-	if !equalInfo(info, k.last) {
+	dated := !p.reported.IsZero()
+	fresh := dated && !p.reported.Equal(k.reported)
+	if dated {
+		k.reported = p.reported
+	}
+	// The title came before its timeline: until the next report, the
+	// length is the last item's, not this one's.
+	if !k.staleAt.IsZero() {
+		if dated && p.reported.Equal(k.staleAt) {
+			info.LengthMs = 0
+		} else {
+			k.staleAt = time.Time{}
+		}
+	}
+	if k.timelineAhead(p, info, fresh) {
+		if p.at.Sub(k.ahead) >= titleWaitMs*time.Millisecond {
+			// No other title came: the same title, at another length,
+			// started over when it was further on, as any restart;
+			// near its start, the player only told its length again.
+			restart := k.aheadFrom > restartFromMs
+			k.ahead, k.last = time.Time{}, info
+			out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: restart})
+		}
+	} else if !equalInfo(info, k.last) {
+		evPos := pos
+		if k.titleAhead(info, pos, k.expected(p), dated) {
+			k.staleAt, info.LengthMs, evPos = p.reported, 0, -1
+		}
 		k.last = info
-		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos})
+		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: evPos})
 	} else if !info.Empty() && k.status == Playing && k.ask.made(p.at, pos, k.expected(p)) {
+		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+	} else if fresh && !info.Empty() && info.LengthMs > 0 && p.status() == Playing && p.reportPos < repeatToMs*time.Millisecond && k.lastPos >= info.LengthMs-endResetMs {
+		// A dated report back at the start of the item that was at its
+		// end, same title and length, is that item played again: a
+		// repeat, or the same song twice in a row. The next item comes
+		// with its own title or length.
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && info.LengthMs > 0 && k.lastPos >= info.LengthMs-endResetMs {
 		// The item ended; the next one's metadata follows.

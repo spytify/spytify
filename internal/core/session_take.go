@@ -93,7 +93,7 @@ func (s *Session) makeRoom(n int64) {
 				s.deps.log.Infof("no track change by the declared end of %q; recording on until the next one", c.info.Title)
 				s.warnedLen = true
 			}
-			c.length = 0
+			c.length, c.outlived = 0, true
 		}
 		s.write(c, c.drained, need)
 	}

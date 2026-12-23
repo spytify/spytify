@@ -201,7 +201,7 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 				s.adopt(c, info)
 				return
 			}
-			if c.length == 0 && info.LengthMs > 0 && !s.warnedLen {
+			if c.length == 0 && info.LengthMs > 0 && !c.outlived {
 				c.length = c.format.FramesFromMs(info.LengthMs)
 			}
 			c.info = info

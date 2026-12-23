@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/fake"
@@ -322,9 +324,8 @@ func TestPinnedCutCases(t *testing.T) {
 			r.status(meta.Stopped)
 		},
 		// After A outlived its length, B is named with none and gets one
-		// from a refresh. Today's behavior, which looks odd: the warning
-		// about A is once per session, and so is its effect: B keeps no
-		// length, and its end is searched as a skip's.
+		// from a refresh. Only A loses its length: B keeps the one told
+		// late, and C is cut where B ends.
 		"length-from-a-refresh-after-a-track-outlived-its-own": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(info("/x/a", "A", 2000), 0)
@@ -568,5 +569,56 @@ func TestPinnedCutCases(t *testing.T) {
 			scripts[name](r)
 			r.check("cases/" + name)
 		})
+	}
+}
+
+// A take that played past its declared length loses it, and a length told
+// for it again later stays dropped. A later take named with no length, as
+// Windows' media session names an item before it reports its timeline,
+// keeps the one told for it a moment later: only the take that outlived
+// its length loses it. The warning about it is once per session.
+func TestALateLengthIsLostOnlyByTheTakeThatOutlivedItsOwn(t *testing.T) {
+	r := newRig(t, nil, SessionOptions{EndOnStop: true})
+	r.status(meta.Playing)
+	r.track(info("/x/a", "A", 2000), 0)
+	r.quiet(500)
+	r.sound(1, 8000)
+	r.track(info("/x/a", "A", 2000), -1)
+	r.quiet(500)
+	r.track(info("/x/b", "B", 0), 0)
+	r.sound(2, 1000)
+	r.track(info("/x/b", "B", 3000), -1)
+	r.sound(2, 2000)
+	r.quiet(500)
+	r.track(info("/x/c", "C", 2000), 0)
+	r.sound(3, 8000)
+	r.quiet(500)
+	r.track(info("/x/d", "D", 0), 0)
+	r.sound(4, 1000)
+	r.track(info("/x/d", "D", 3000), -1)
+	r.sound(4, 2000)
+	r.quiet(1500)
+	r.status(meta.Stopped)
+	got := r.result("late length")
+	want := map[string]string{"A": "length=0(0ms)", "B": "length=132300(3000ms)", "C": "length=0(0ms)", "D": "length=132300(3000ms)"}
+	r.mu.Lock()
+	jobs := slices.Clone(r.jobs)
+	r.mu.Unlock()
+	for title, length := range want {
+		found := false
+		for _, j := range jobs {
+			if strings.Contains(j, fmt.Sprintf(" %q ", title)) {
+				found = true
+				if !strings.Contains(j, " "+length+" ") {
+					t.Errorf("take %s: %s, want %s", title, j, length)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no take of %s", title)
+		}
+	}
+	if n := strings.Count(got, "no track change by the declared end"); n != 1 {
+		t.Errorf("the warning came %d times, want once per session:\n%s", n, got)
 	}
 }
