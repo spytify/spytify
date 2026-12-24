@@ -201,13 +201,21 @@ func (tl *Timeline) validate() error {
 			it.Artists = []string{it.Artist}
 		}
 	}
-	if st := tl.Start; st != nil {
-		if st.Item < 0 || st.Item >= len(tl.Items) {
-			return fmt.Errorf("start: item %d is not in the timeline", st.Item)
-		}
-		if it := tl.Items[st.Item]; st.AtMs < 0 || (it.WAV == "" && st.AtMs >= it.LengthMs) {
-			return fmt.Errorf("start: at_ms must be within item %d", st.Item)
-		}
+	return tl.checkStart()
+}
+
+// checkStart says whether the timeline's start is within it. A WAV item's
+// length is known once its audio is read: NewPlayer checks again then.
+func (tl *Timeline) checkStart() error {
+	st := tl.Start
+	if st == nil {
+		return nil
+	}
+	if st.Item < 0 || st.Item >= len(tl.Items) {
+		return fmt.Errorf("start: item %d is not in the timeline", st.Item)
+	}
+	if it := tl.Items[st.Item]; st.AtMs < 0 || (it.LengthMs > 0 && st.AtMs >= it.LengthMs) {
+		return fmt.Errorf("start: at_ms must be within item %d", st.Item)
 	}
 	return nil
 }

@@ -2,7 +2,6 @@ package fake
 
 import (
 	"context"
-	"fmt"
 	"math/rand"
 	"net/url"
 	"path/filepath"
@@ -104,10 +103,10 @@ func NewPlayer(tl *Timeline, realtime bool) (*Player, error) {
 			tl.Items[i].LengthMs = f.MsFromFrames(int64(len(data) / f.FrameBytes()))
 		}
 	}
+	if err := tl.checkStart(); err != nil {
+		return nil, err
+	}
 	if st := tl.Start; st != nil {
-		if st.AtMs >= tl.Items[st.Item].LengthMs {
-			return nil, fmt.Errorf("start: at_ms must be within item %d", st.Item)
-		}
 		p.begin(*st)
 		return p, nil
 	}
