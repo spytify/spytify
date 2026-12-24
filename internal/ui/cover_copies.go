@@ -158,22 +158,46 @@ func (c *coverCopies) prune(dir string, held map[string]bool) {
 	for id := range held {
 		names[copyName(id)] = true
 	}
-	go func() {
-		folder := filepath.Join(dir, coverFolder)
-		entries, err := os.ReadDir(folder)
-		if err != nil {
-			return
+	go c.sweep(dir, names)
+}
+
+// sweep deletes the copies in dir but those named in names and those of
+// the tracks the list holds now: being copied or looked for, or copied or
+// found since prune began. Under load the sweep of a window's first draw
+// read the folder after the first tracks' copies were made, and deleted
+// them.
+func (c *coverCopies) sweep(dir string, names map[string]bool) {
+	folder := filepath.Join(dir, coverFolder)
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		c.mu.Lock()
+		keep := names[name] || c.inList(name)
+		c.mu.Unlock()
+		if !keep && !e.IsDir() {
+			_ = os.Remove(filepath.Join(folder, e.Name()))
 		}
-		for _, e := range entries {
-			name := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
-			c.mu.Lock()
-			keep := names[name] || c.pending[name]
-			c.mu.Unlock()
-			if !keep && !e.IsDir() {
-				_ = os.Remove(filepath.Join(folder, e.Name()))
-			}
+	}
+}
+
+// inList says whether the copy named name is a track's the list holds: one
+// being copied or looked for, or one made or found, as prune let go of the
+// others. c.mu is held.
+func (c *coverCopies) inList(name string) bool {
+	for id := range c.pending {
+		if copyName(id) == name {
+			return true
 		}
-	}()
+	}
+	for id, p := range c.paths {
+		if p != "" && copyName(id) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // statCopy is os.Stat; tests replace it.

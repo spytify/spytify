@@ -152,6 +152,23 @@ func TestClearListDeletesTheCoversOfTheRowsItClears(t *testing.T) {
 	}
 }
 
+// A deletion that began before a track's copy was made leaves that copy.
+// The window's first draw deletes, off the toolkit's goroutine, the copies
+// of the tracks it does not hold: under load it read the folder once the
+// first tracks' copies were made, and deleted them (copies [], want the
+// ended session's two).
+func TestADeletionBegunBeforeACopyLeavesIt(t *testing.T) {
+	r := newCoverRig(t)
+	// What the first draw held: no track.
+	held := map[string]bool{}
+	r.play(1)
+	r.play(2)
+	r.a.covers.copies.sweep(r.out, held)
+	if got := r.copied(); len(got) != 2 {
+		t.Errorf("copies %v, want both tracks'", got)
+	}
+}
+
 // A new session starts a new list: the last session's copies go, once its
 // last take, saved after the session ended, is in its file.
 func TestANewSessionDeletesTheLastSessionsCovers(t *testing.T) {
