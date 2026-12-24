@@ -30,6 +30,10 @@ import (
 type FFmpeg struct {
 	Path    string
 	Version string
+	// StallAfter, when set, is how long a run may go without moving
+	// through the audio before it is stopped; zero is stallAfter. Only
+	// tests set it, to see a stall in seconds.
+	StallAfter time.Duration
 
 	// encoders is the build's encoder list once read: core.info asks at
 	// every connection, and the list never changes (#845).
@@ -535,13 +539,16 @@ func (p *progress) where() (done, idle time.Duration) {
 }
 
 // run runs ffmpeg and returns its error output, and a *RunError named what
-// when it fails. It is stopped once it made no progress for stallAfter.
-// report, when set, is told where it is as it starts, then every
-// progressEvery; never once run returned.
+// when it fails. It is stopped once it made no progress for stallAfter, or
+// f.StallAfter when set. report, when set, is told where it is as it
+// starts, then every progressEvery; never once run returned.
 func (f *FFmpeg) run(ctx context.Context, what string, args []string, report func(Progress)) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := stallAfter
+	if f.StallAfter > 0 {
+		stall = f.StallAfter
+	}
 	p := &progress{last: time.Now()}
 	cmd := proc.CommandContext(ctx, f.Path, append([]string{"-progress", "pipe:1", "-nostats"}, args...)...)
 	var stderr bytes.Buffer

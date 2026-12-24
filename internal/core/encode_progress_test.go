@@ -199,6 +199,11 @@ func TestStoppingAnEncodeLeavesNoFile(t *testing.T) {
 	id := idOf(s, "Midnight Ferry")
 	awaitEvent(t, s, "Midnight Ferry encoding", encodingOf(id, proto.PhaseEncode))
 	waitFor(t, func() bool { return ff.ranOn("Midnight Ferry") == 1 }, "ffmpeg run on Midnight Ferry")
+	// ffmpeg opens its file as it starts: the stop has a .part to remove.
+	waitFor(t, func() bool {
+		parts, _ := filepath.Glob(filepath.Join(s.out, "*Midnight Ferry*.part"))
+		return len(parts) == 1
+	}, "Midnight Ferry's .part")
 	if err := call(t, s.core, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: id}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +227,33 @@ func TestStoppingAnEncodeLeavesNoFile(t *testing.T) {
 	}
 	if err := call(t, s.core, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: id}, nil); code(err) != proto.CodeNotAvailable {
 		t.Fatalf("stopping a take no longer on its way: %v", err)
+	}
+}
+
+// A run that stopped moving through the audio is stopped, and not run again
+// without its tags, which would stall the same way after as long again: the
+// take fails once, as stalled (#956).
+func TestAStalledEncodeIsNotRunAgainUntagged(t *testing.T) {
+	s, ff := fakeScenario(t, "basic", "stall", nil)
+	s.core.ffmpeg.StallAfter = 2 * time.Second
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	if runs := ff.runs(); len(runs) != 3 {
+		t.Errorf("ffmpeg ran %d times on 3 takes, want once each:\n%s", len(runs), strings.Join(runs, "\n"))
+	}
+	errs := errorsOf(s)
+	if len(errs) != 3 {
+		t.Errorf("%d errors on 3 takes, want one each: %+v", len(errs), errs)
+	}
+	for _, e := range errs {
+		if e.Code != proto.ErrorEncode || !strings.Contains(e.Msg, encode.ErrStalled.Error()) {
+			t.Errorf("error %s %q, want an encode that stalled", e.Code, e.Msg)
+		}
+	}
+	if strings.Contains(s.logs.String(), "tags not written") {
+		t.Error("a stalled take was encoded again without its tags")
+	}
+	if saved, _ := outcome(t, s); len(saved) != 0 {
+		t.Errorf("saved %v, though every run stalled", saved)
 	}
 }
 

@@ -347,17 +347,18 @@ func TestATrackThatCouldNotBeEncodedSaysWhatMayHaveKeptIt(t *testing.T) {
 // format, the frames trimmed to, how long after the scan ffmpeg started,
 // and ffmpeg's first lines, which the error's text cuts (#936).
 func TestATrackThatCouldNotBeEncodedSaysWhatFFmpegWasGiven(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the failing ffmpeg is a shell script")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, c := range []struct {
 		name, action string
 		trim         bool
 		now          func(scan int) string
 	}{
-		{"truncated", `printf x > "$in"`, true, func(int) string { return "1" }},
-		{"removed", `rm -f "$in"`, true, func(int) string { return "gone" }},
-		{"unchanged, not trimmed", `:`, false, strconv.Itoa},
+		{"truncated", "truncate", true, func(int) string { return "1" }},
+		{"removed", "remove", true, func(int) string { return "gone" }},
+		{"unchanged, not trimmed", "", false, strconv.Itoa},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -368,14 +369,9 @@ func TestATrackThatCouldNotBeEncodedSaysWhatFFmpegWasGiven(t *testing.T) {
 			}
 			// An ffmpeg that does something to its input, then fails on it
 			// with more lines than the error's text keeps.
-			script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -i ]; then in=$2; break; fi; shift; done\n" + c.action + "\n" +
-				"echo \"[in#0] Error opening input: Invalid data found when processing input\" >&2\n" +
-				"echo \"Error opening input file $in.\" >&2\n" +
-				"i=0; while [ $i -lt 40 ]; do echo \"what followed $i\" >&2; i=$((i+1)); done\nexit 1\n"
-			ff := filepath.Join(dir, "ffmpeg")
-			if err := os.WriteFile(ff, []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			t.Setenv("SPYTIFY_FAKE_FFMPEG", "fail")
+			t.Setenv("SPYTIFY_FAKE_FFMPEG_ACTION", c.action)
+			ff := exe
 			log, _ := NewLogger("", testWriter{t})
 			rec := &recorder{}
 			emit := func(method string, payload any) {
@@ -444,21 +440,13 @@ func TestATrackThatCouldNotBeEncodedSaysWhatFFmpegWasGiven(t *testing.T) {
 	}
 }
 
-// canDeny skips a test that needs a folder its user cannot write to.
+// canDeny skips a test that needs a folder its user cannot write to: root
+// writes anywhere. On Windows, denyWrites denies the test's user.
 func canDeny(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
 		t.Skip("needs a folder the test's user cannot write to")
 	}
-}
-
-// readOnly makes dir refuse writes, access denied, as Windows' ransomware
-// protection refuses them in a folder it holds.
-func readOnly(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return os.Chmod(dir, 0o500)
 }
 
 // An output folder that refuses writes, access denied, fails its check as
@@ -468,11 +456,9 @@ func TestADeniedOutputFolderFailsItsCheckAsDenied(t *testing.T) {
 	tl := loadTimeline(t, "basic")
 	canDeny(t)
 	s := newScenario(t, tl, nil)
-	denied := s.out
-	if err := readOnly(denied); err != nil {
+	if err := denyWrites(t, s.out); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(denied, 0o755) })
 	check := func() proto.Check {
 		for _, c := range s.core.Info().Checks {
 			if c.ID == proto.CheckOutputWritable {
@@ -503,9 +489,8 @@ func TestATakeTheOutputFolderRefusesIsDenied(t *testing.T) {
 	canDeny(t)
 	s := newScenario(t, tl, nil)
 	tmp := filepath.Join(s.out, ".spytify")
-	t.Cleanup(func() { os.Chmod(tmp, 0o755) })
 	onWaiting(s.events, func() {
-		if err := readOnly(tmp); err != nil {
+		if err := denyWrites(t, tmp); err != nil {
 			t.Error(err)
 		}
 	})

@@ -38,39 +38,48 @@ func TestWellKnownHasThePackageManagersPlaces(t *testing.T) {
 // ship, runs even when another ffmpeg comes first on PATH. SPYTIFY_FFMPEG
 // still wins over both.
 func TestTheFFmpegBesideTheProgramComesBeforePATH(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake ffmpeg is a shell script")
-	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Skip(err)
 	}
-	fake := func(path, version string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte("#!/bin/sh\necho 'ffmpeg version "+version+"'\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	// Both are the test binary, which says which it is (TestMain).
+	t.Setenv("SPYTIFY_FAKE_FFMPEG", "version")
+	name := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		name = "ffmpeg.exe"
 	}
-	beside := filepath.Join(filepath.Dir(self), "ffmpeg")
+	beside := filepath.Join(filepath.Dir(self), name)
 	if _, err := os.Stat(beside); err == nil {
 		t.Skipf("%s already exists", beside)
 	}
-	fake(beside, "beside")
 	t.Cleanup(func() { os.Remove(beside) })
+	copyFile(t, self, beside)
 	onPath := t.TempDir()
-	fake(filepath.Join(onPath, "ffmpeg"), "path")
+	chosen := filepath.Join(onPath, name)
+	copyFile(t, self, chosen)
 	t.Setenv("PATH", onPath+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	f, err := Find("ffmpeg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Path != beside || f.Version != "ffmpeg version beside" {
+	if f.Path != beside || f.Version != "ffmpeg version at "+beside {
 		t.Errorf("found %s (%s), want the one beside the program, %s", f.Path, f.Version, beside)
 	}
-	chosen := filepath.Join(onPath, "ffmpeg")
-	if f, err := Find(chosen); err != nil || f.Path != chosen {
+	if f, err := Find(chosen); err != nil || f.Path != chosen || f.Version != "ffmpeg version at "+chosen {
 		t.Errorf("SPYTIFY_FFMPEG=%s found %+v, %v", chosen, f, err)
+	}
+}
+
+// copyFile copies the program from to to, which it may run.
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	data, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, data, 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
 
