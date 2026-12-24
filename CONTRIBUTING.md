@@ -114,6 +114,18 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
   go test -tags integration -v ./test/integration/
   ```
 
+  On Windows, `cmd/fakeplayer` plays a timeline through WASAPI to an output. The capture helper records it by process loopback, and the Volume Mixer shows its slider. It publishes no media session yet, like a player whose media controls are off, so the recorder hears it but says that it "publishes no Windows media session", and records no track. Give it an output nobody listens to, such as VB-Cable's: by default it plays to the default output. The recorder is a plain one, started without `--fake`, with the four variables of [Run from source](#run-from-source) and the capture helper, built here with MSYS2's GCC ([Build](#build)):
+
+  ```powershell
+  go build -o bin/ ./cmd/fakeplayer ./cmd/spytifyd ./cmd/spytify-cli
+  C:\msys64\mingw64\bin\g++.exe -O2 -std=c++17 -static -municode -s -o bin\spytify-tap.exe windows\spytify-tap\main.cpp -lole32 -luuid
+  $env:SPYTIFY_TARGET_PROCESS = 'fakeplayer'; $env:SPYTIFY_TAP = "$PWD\bin\spytify-tap.exe"   # with the four variables, in both windows
+  .\bin\spytifyd.exe --set "output.dir=$env:TEMP\spytify-dev\out"
+  .\bin\fakeplayer.exe --device "CABLE Input" testdata\timelines\basic.json   # in a second window, then spytify-cli start
+  ```
+
+  `SPYTIFY_FAKE_DEVICE="CABLE Input" go test ./cmd/fakeplayer` plays silence to that output and checks the player's audio session.
+
   `TestUIStaysIdleWhileRecording`'s 12 % limit is for CI's runner. In a virtual machine on a busy host, such as podman's on a Mac, the app is charged the time the host takes back: the same app read 11 to 12 % with the Mac at its usual load, 18 to 65 % with its cores busy. There, compare two builds with `SPYTIFY_UI_BINARY`, in turn, rather than reading the limit.
 
 - **macOS capture**, against what `afplay` plays. It needs the System Audio Recording permission, so not in CI: `go test -tags macos_capture -v ./test/macos/`.

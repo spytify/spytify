@@ -123,3 +123,35 @@ func TestManifestsRead(t *testing.T) {
 		}
 	}
 }
+
+// The download's folder as build-windows.sh leaves it passes; a test tool
+// built into it, or any program below it, fails.
+func TestTheDownloadHoldsOnlyTheShippedPrograms(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("MZ"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe", "README.md", "LICENSE", "opengl/opengl32.dll", "opengl/libgallium_wgl.dll", "opengl/README.txt"} {
+		write(f)
+	}
+	if extra, err := extraPrograms(dir); err != nil || len(extra) != 0 {
+		t.Fatalf("the download as built: %q, %v", extra, err)
+	}
+	write("fakeplayer.exe")
+	write("opengl/spytifyd.exe")
+	write("tools/run.CMD")
+	extra, err := extraPrograms(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"fakeplayer.exe", "opengl/spytifyd.exe", "tools/run.CMD"}; !slices.Equal(extra, want) {
+		t.Errorf("extraPrograms = %q, want %q", extra, want)
+	}
+}
