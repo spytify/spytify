@@ -1,0 +1,73 @@
+two starts at once:
+  refused: spytify-cli: a session is already starting or running
+  session <id> started
+session 1: playlist Playlists/<date>.m3u8
+  001 Lune Vasquez - Ça plane; saved Lune Vasquez/Été indien/Lune Vasquez - Ça plane.mp3
+  002 Lune Vasquez - Short One; saved Lune Vasquez/Été indien/Lune Vasquez - Short One.mp3
+  003 Okon Reyes, Mila Strand - Hold That Thought; saved Okon Reyes/Pause Button/Okon Reyes - Hold That Thought.mp3
+  004 Okon Reyes - From the Top; skipped incomplete; could be kept
+  005 Okon Reyes - From the Top; saved Okon Reyes/Pause Button/Okon Reyes - From the Top.mp3
+  006 Sponsor - Advertisement; skipped ad
+  007 Tess Morrow - Skip Ahead; skipped seeked; could be kept; kept Tess Morrow/Aux_/Tess Morrow - Skip Ahead (partial).mp3
+  008 Tess Morrow - What? Now: Live; saved Tess Morrow/Aux_/Tess Morrow - What Now Live.mp3
+  009 Tess Morrow - What? Now: Live; skipped duplicate, saved by 008
+session 2: playlist Playlists/<date>.m3u8
+  001 Lune Vasquez - Ça plane; saved Lune Vasquez/Été indien/Lune Vasquez - Ça plane 2.mp3
+  002 Lune Vasquez - Short One; saved Lune Vasquez/Été indien/Lune Vasquez - Short One 2.mp3
+  003 Okon Reyes, Mila Strand - Hold That Thought; skipped incomplete; could be kept; kept Okon Reyes/Pause Button/Okon Reyes - Hold That Thought (partial).mp3
+session 3: playlist Playlists/<date>.m3u8, at a track already recorded
+  001 Lune Vasquez - Ça plane; skipped duplicate, has Lune Vasquez/Été indien/Lune Vasquez - Ça plane 2.mp3
+files:
+  .spytify/recorded.jsonl
+  Lune Vasquez/Été indien/Lune Vasquez - Short One 2.mp3
+    ~2.3s mp3 cover mjpeg 400x400 album="Été indien" album_artist="Lune Vasquez" artist="Lune Vasquez" title="Short One" track="2"
+  Lune Vasquez/Été indien/Lune Vasquez - Short One.mp3
+    ~2.3s mp3 cover mjpeg 400x400 album="Été indien" album_artist="Lune Vasquez" artist="Lune Vasquez" title="Short One" track="2"
+  Lune Vasquez/Été indien/Lune Vasquez - Ça plane 2.mp3
+    ~3.3s mp3 cover mjpeg 400x400 album="Été indien" album_artist="Lune Vasquez" artist="Lune Vasquez" title="Ça plane" track="1"
+  Lune Vasquez/Été indien/Lune Vasquez - Ça plane.mp3
+    ~3.3s mp3 cover mjpeg 400x400 album="Été indien" album_artist="Lune Vasquez" artist="Lune Vasquez" title="Ça plane" track="1"
+  Okon Reyes/Pause Button/Okon Reyes - From the Top.mp3
+    ~5.0s mp3 cover mjpeg 400x400 album="Pause Button" album_artist="Okon Reyes" artist="Okon Reyes" title="From the Top" track="2"
+  Okon Reyes/Pause Button/Okon Reyes - Hold That Thought (partial).mp3
+    ~1.2s mp3 cover mjpeg 400x400 album="Pause Button" album_artist="Okon Reyes" artist="Okon Reyes, Mila Strand" title="Hold That Thought (partial)" track="1"
+  Okon Reyes/Pause Button/Okon Reyes - Hold That Thought.mp3
+    ~4.0s mp3 cover mjpeg 400x400 album="Pause Button" album_artist="Okon Reyes" artist="Okon Reyes, Mila Strand" title="Hold That Thought" track="1"
+  Playlists/<date>.m3u8
+  Playlists/<date>.m3u8
+  Playlists/<date>.m3u8
+  Tess Morrow/Aux_/Tess Morrow - Skip Ahead (partial).mp3
+    ~2.3s mp3 cover mjpeg 400x400 album="Aux." album_artist="Tess Morrow" artist="Tess Morrow" title="Skip Ahead (partial)" track="1"
+  Tess Morrow/Aux_/Tess Morrow - What Now Live.mp3
+    ~3.0s mp3 cover mjpeg 400x400 album="Aux." album_artist="Tess Morrow" artist="Tess Morrow" title="What? Now: Live" track="2"
+session 1's playlist:
+  #EXTM3U
+  #PLAYLIST:<date>
+  #EXTINF:3,Lune Vasquez - Ça plane
+  ..\Lune Vasquez\Été indien\Lune Vasquez - Ça plane.mp3
+  #EXTINF:2,Lune Vasquez - Short One
+  ..\Lune Vasquez\Été indien\Lune Vasquez - Short One.mp3
+  #EXTINF:4,Okon Reyes, Mila Strand - Hold That Thought
+  ..\Okon Reyes\Pause Button\Okon Reyes - Hold That Thought.mp3
+  #EXTINF:5,Okon Reyes - From the Top
+  ..\Okon Reyes\Pause Button\Okon Reyes - From the Top.mp3
+  #EXTINF:2,Tess Morrow - Skip Ahead
+  ..\Tess Morrow\Aux_\Tess Morrow - Skip Ahead (partial).mp3
+  #EXTINF:3,Tess Morrow - What? Now: Live
+  ..\Tess Morrow\Aux_\Tess Morrow - What Now Live.mp3
+  #EXTINF:3,Tess Morrow - What? Now: Live
+  ..\Tess Morrow\Aux_\Tess Morrow - What Now Live.mp3
+session 2's playlist:
+  #EXTM3U
+  #PLAYLIST:<date>
+  #EXTINF:3,Lune Vasquez - Ça plane
+  ..\Lune Vasquez\Été indien\Lune Vasquez - Ça plane 2.mp3
+  #EXTINF:2,Lune Vasquez - Short One
+  ..\Lune Vasquez\Été indien\Lune Vasquez - Short One 2.mp3
+  #EXTINF:1,Okon Reyes, Mila Strand - Hold That Thought
+  ..\Okon Reyes\Pause Button\Okon Reyes - Hold That Thought (partial).mp3
+session 3's playlist:
+  #EXTM3U
+  #PLAYLIST:<date>
+  #EXTINF:3,Lune Vasquez - Ça plane
+  ..\Lune Vasquez\Été indien\Lune Vasquez - Ça plane 2.mp3
