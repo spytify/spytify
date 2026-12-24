@@ -1,0 +1,37 @@
+# formats/format-change-after-the-last-track-ran-over
+# option EndOnStop
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player Playing pos=-1 (ring at -)
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at 0)
+       0ms  > audio silence, 22050(500ms)
+     500ms  > audio music 1 at 0ms, 132300(3000ms)
+     510ms  log debug: cut for "A" at 500 ms (kind 0, noticed at 0 ms, window 0..0 ms)
+     510ms  started t-001 "A" artist="Artist" album="Album" length=3000ms cut=first/first_sound offset=500ms source=44100/2
+     510ms  state recording
+     510ms  take t-001 "A" start=22061(500.25ms) length=132300(3000ms)
+    3500ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 154350)
+    3500ms  > audio music 1 at 3000ms, 8820(200ms)
+    3700ms  > the stream is now s16le 48000 Hz 2ch
+    3700ms  > audio music 2 at 0ms, 144000(3000ms)
+    3710ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
+    3710ms  log debug: cut for "B" at 3501 ms (kind 1, noticed at 3500 ms, window 3200..3801 ms)
+    3710ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/length offset=1ms source=44100/2
+    3710ms  log debug: "B" starts at its first sound, 0 ms
+    3710ms  take t-002 "B" start=13(0.27ms) origin=0(0ms) length=144000(3000ms) format=48000/2
+    6700ms  > player TrackChanged "C" id=/x/c length=3000ms pos=0 (ring at 144000)
+    6700ms  > audio music 3 at 0ms, 144000(3000ms)
+    7020ms  log debug: cut for "C" at 3002 ms (kind 1, noticed at 3000 ms, window 2700..3302 ms)
+    7020ms  started t-003 "C" artist="Artist" album="Album" length=3000ms cut=boundary/length offset=2ms source=48000/2
+    7020ms  take t-003 "C" start=144117(3002.44ms) length=144000(3000ms) format=48000/2
+    9700ms  > audio silence, 72000(1500ms)
+   11200ms  > player Stopped pos=-1 (ring at 360000)
+   11200ms  state waiting
+   11200ms  state idle
+   11200ms  take none
+--- jobs
+job t-001 "A" played=132317(3000.39ms) length=132300(3000ms) wav=132317 crc=4636904c
+job t-002 "B" played=144104(3002.17ms) length=144000(3000ms) wav=144104 crc=52756b67 format=48000/2
+job t-003 "C" played=144480(3010ms) length=144000(3000ms) wav=144480 crc=dec640ee format=48000/2
+--- end: idle, 0 skipped, 0 ads, 0 overruns

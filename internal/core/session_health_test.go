@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -302,6 +303,36 @@ func TestPinnedNoSilenceWarningOverAnAd(t *testing.T) {
 	}
 }
 
+// A paused player plays nothing: only silence from the capture while it is
+// paused brings no silence warning, however long it lasts; played again,
+// the same silence does (#691).
+func TestNoSilenceWarningWhileThePlayerIsPaused(t *testing.T) {
+	silent := capture.Chunk{Data: make([]byte, f44.FramesFromMs(10)*int64(f44.FrameBytes())), Format: f44}
+	r := bareRig(t, map[string]any{}, endOnStop)
+	s := r.s
+	s.deps.watchSilence = true
+	ctx := context.Background()
+	long := time.Now().Add(-time.Hour)
+	warned := func() bool {
+		return slices.ContainsFunc(r.lines(), func(l string) bool { return strings.HasPrefix(l, "error capture_silent") })
+	}
+	s.onMeta(ctx, statusEvent(meta.Playing))
+	s.onMeta(ctx, statusEvent(meta.Paused))
+	s.onChunk(silent)
+	s.lastSound, s.trackStarted = long, long
+	s.onTick()
+	if warned() {
+		t.Fatalf("silence warned while the player is paused:\n%q", r.lines())
+	}
+	s.onMeta(ctx, statusEvent(meta.Playing))
+	s.onChunk(silent)
+	s.lastSound, s.trackStarted = long, long
+	s.onTick()
+	if !warned() {
+		t.Fatalf("no silence warning once the player plays again:\n%q", r.lines())
+	}
+}
+
 // Silence is reported for a track that played captureQuiet with no sound
 // since it started, at any point of the session, as when the player is
 // muted between two tracks. The quiet end of a song had sound before it,
@@ -595,6 +626,24 @@ func TestPinnedFormats(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// A plays 200 ms past its declared end, gapless, into B's take, and
+		// the stream is made again then. Sound shorter than the cut's
+		// window is not B playing: B starts over in the new stream with its
+		// whole length, and C is cut at its end (#734).
+		"format-change-after-the-last-track-ran-over": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 3000)
+			r.track(b, 0)
+			r.sound(1, 200)
+			r.setFormat(f48)
+			r.sound(2, 3000)
+			r.track(info("/x/c", "C", 3000), 0)
+			r.sound(3, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// The session starts in a call.
 		"starts-in-a-call": func(r *rig) {
 			r.setFormat(call)
@@ -746,6 +795,21 @@ func TestPinnedFormats(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// The session starts 1 s before A's end, and Next is pressed before
+		// any audio, which then comes at 48 kHz. The window where the
+		// skip's edge is searched is carried over in milliseconds, so B is
+		// cut at the edge, 290 ms in, not at A's length (#744).
+		"skip-before-audio-in-another-format": func(r *rig) {
+			r.setFormat(f48)
+			r.track(a, 2000)
+			r.status(meta.Playing)
+			r.track(b, 0)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(290), 0.25))
+			r.play("square 20.5 dB lower", square(r.f, 50, 0.25*math.Pow(10, -20.5/20)))
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(3000), 0.25))
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// A format change and the end of playback in the 3 s after it.
 		"stopped-after-a-format-change": func(r *rig) {
 			r.status(meta.Playing)
@@ -777,10 +841,31 @@ func TestPinnedDiskFull(t *testing.T) {
 		pause bool
 		// fullFrom is the take from which the disk is full.
 		fullFrom int32
+		// script is what the player and the capture do; nil plays A then
+		// B.
+		script func(r *rig)
 	}{
-		{"first-take", true, 1},
-		{"first-take-no-pause", false, 1},
-		{"second-take", true, 2},
+		{"first-take", true, 1, nil},
+		{"first-take-no-pause", false, 1, nil},
+		{"second-take", true, 2, nil},
+		// The disk is full when A is named again after a format change:
+		// the session ends there, not at B (#568).
+		{"after-a-format-change", true, 2, func(r *rig) {
+			a := info("/x/a", "A", 8000)
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 4000)
+			r.setFormat(pcm.Format{Rate: 48000, Channels: 2, Sample: pcm.S16LE})
+			r.sound(1, 500)
+			r.track(a, -1)
+			r.sound(1, 3500)
+			r.quiet(500)
+			r.track(trackB, 0)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var takes atomic.Int32
@@ -791,8 +876,12 @@ func TestPinnedDiskFull(t *testing.T) {
 				return 10 << 30, true
 			}
 			r := newRig(t, map[string]any{"recorder.pause_on_disk_full": c.pause}, endOnStop)
-			playA(r)
-			thenB(r)
+			if c.script != nil {
+				c.script(r)
+			} else {
+				playA(r)
+				thenB(r)
+			}
 			r.check("diskfull/" + c.name)
 			if c.pause {
 				waitFor(t, func() bool { return slices.Contains(r.sent(), proto.CmdPause) }, "player.control pause")

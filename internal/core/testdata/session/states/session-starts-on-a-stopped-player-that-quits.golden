@@ -1,0 +1,20 @@
+# states/session-starts-on-a-stopped-player-that-quits
+# option EndOnStop
+# A and B are 3000 ms each
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at -)
+       0ms  > player Stopped pos=-1 (ring at 0)
+       0ms  > audio silence, 13230(300ms)
+     300ms  > player gone (ring at 13230)
+     300ms  log info: player interface gone
+     300ms  > audio silence, 13230(300ms)
+     600ms  > player appeared (ring at 26460)
+     600ms  > player Playing pos=-1 (ring at 26460)
+     600ms  > audio music 2 at 0ms, 132300(3000ms)
+    3600ms  > audio silence, 66150(1500ms)
+    5100ms  > player Stopped pos=-1 (ring at 224910)
+    5100ms  state idle
+--- jobs
+--- end: idle, 0 skipped, 0 ads, 0 overruns
