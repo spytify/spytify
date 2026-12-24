@@ -393,7 +393,8 @@ func (p *PipeWire) stream(ctx context.Context, t target.Target, node streamNode,
 	// pw-top takes longer than a poll, so the graph's rate has a loop of
 	// its own and never delays following a recreated stream. With the graph
 	// monitor, it reads the rate after a node changes, at most once per
-	// rateInterval, and every monitorRatePoll otherwise (#833).
+	// rateInterval, and every monitorRatePoll otherwise (#833), for the
+	// driver the graph has then (rateDriver).
 	go func() {
 		defer watchers.Done()
 		every, nodes := rateInterval, (<-chan struct{})(nil)
@@ -413,7 +414,7 @@ func (p *PipeWire) stream(ctx context.Context, t target.Target, node streamNode,
 			case <-timer.C:
 			}
 			last = time.Now()
-			if r := p.clock.running(sctx, int(driver.Load())); r > 0 && r != f.Rate && sctx.Err() == nil {
+			if r := p.clock.running(sctx, p.rateDriver(t, node, &driver)); r > 0 && r != f.Rate && sctx.Err() == nil {
 				p.logf("capture: PipeWire runs at %d Hz now; recording again", r)
 				cancel()
 				return
@@ -447,6 +448,27 @@ func (p *PipeWire) stream(ctx context.Context, t target.Target, node streamNode,
 	cancel()
 	p.recorded(cmd.Wait())
 	return failed
+}
+
+// rateDriver is the driver whose rate a recording of node checks, 0 while
+// the stream does not run. With the graph monitor, it is the one in the
+// graph read so far: the monitor signals a node change once it has applied
+// it, so a reading that follows the signal sees the change. The stream
+// watcher's copy can still be from before it, as the watcher wakes on
+// another signal: after a driver restart, the reading would ask for the
+// suspended stream's driver, 0, and the next one would come only after
+// monitorRatePoll. Without the monitor, or once it has ended, it is the
+// watcher's copy.
+func (p *PipeWire) rateDriver(t target.Target, node streamNode, watched *atomic.Int64) int {
+	if p.mon != nil {
+		if now, ok, usable := p.mon.find(t); usable {
+			if ok && now.key == node.key && now.running {
+				return now.driver
+			}
+			return 0
+		}
+	}
+	return int(watched.Load())
 }
 
 type pipewireTools struct{}

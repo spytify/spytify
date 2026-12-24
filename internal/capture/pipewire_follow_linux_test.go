@@ -92,7 +92,7 @@ type fakeClock struct {
 	mu    sync.Mutex
 	rates map[int]int
 	s     clockSettings
-	reads int // how many times running was asked, as pw-top runs
+	asked []int // the driver of each time running was asked, as pw-top runs
 }
 
 func (c *fakeClock) set(driver, rate int) {
@@ -107,14 +107,21 @@ func (c *fakeClock) set(driver, rate int) {
 func (c *fakeClock) running(_ context.Context, driver int) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.reads++
+	c.asked = append(c.asked, driver)
 	return c.rates[driver]
 }
 
 func (c *fakeClock) readCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.reads
+	return len(c.asked)
+}
+
+// drivers is the driver of each reading, oldest first.
+func (c *fakeClock) drivers() []int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.asked)
 }
 
 func (c *fakeClock) settings(context.Context) clockSettings {
