@@ -6,7 +6,9 @@
 //   - Windows: audio through WASAPI to an output device, where the capture
 //     helper records it by process loopback and the Volume Mixer shows it,
 //     and now-playing through a media session that obeys its buttons, both
-//     under the name of its own binary.
+//     under the name of its own binary. The session is told what plays as
+//     the player tells it, or as the timeline's "smtc" block says
+//     (behave.go).
 //
 // macOS has its own, macos/fakeplayer.
 package main
@@ -35,6 +37,8 @@ type options struct {
 	device     string
 	startDelay time.Duration
 	leadIn     time.Duration
+	// timeline is the timeline file's path.
+	timeline string
 }
 
 func main() {
@@ -78,6 +82,7 @@ func run(o options, path string) error {
 		return err
 	}
 	p.Lead = outputLead
+	o.timeline = path
 	out, err := openOutput(o, p)
 	if err != nil {
 		return err

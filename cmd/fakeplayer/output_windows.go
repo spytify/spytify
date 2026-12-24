@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"runtime"
 	"time"
+	"unsafe"
 
 	"github.com/go-ole/go-ole"
+	"golang.org/x/sys/windows"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/fake"
@@ -28,21 +30,74 @@ func openOutput(o options, p *fake.Player) (output, error) {
 			return nil, fmt.Errorf("COM: %w", err)
 		}
 	}
+	b, err := loadBehavior(o.timeline)
+	if err != nil {
+		return nil, err
+	}
+	if b.AppID != nil {
+		// Before the session is made: its app id is the process's.
+		id, err := windows.UTF16PtrFromString(*b.AppID)
+		if err != nil {
+			return nil, err
+		}
+		if hr, _, _ := procSetAppID.Call(uintptr(unsafe.Pointer(id))); hr != 0 {
+			return nil, fmt.Errorf("app id %q: %w", *b.AppID, ole.NewError(hr))
+		}
+	}
 	w, err := openWASAPI(o.device)
 	if err != nil {
 		return nil, err
 	}
-	session, err := openSession(p.Control)
+	if !b.Session {
+		// As a player whose media controls are off (#960, #976).
+		fmt.Printf("fakeplayer: playing to %s, with no media session\n", w.deviceName)
+		return &winSink{w: w, delayed: newDelayed(printEvent)}, nil
+	}
+	session, err := openSession(b, p.Control)
 	if err != nil {
 		w.close()
 		return nil, fmt.Errorf("media session: %w", err)
 	}
-	fmt.Printf("fakeplayer: playing to %s, with a media session\n", w.deviceName)
+	fmt.Printf("fakeplayer: playing to %s, with a media session: %s\n", w.deviceName, describe(b))
 	publish := func(e meta.Event) {
 		printEvent(e)
 		session.update(e)
 	}
 	return &winSink{w: w, session: session, delayed: newDelayed(publish)}, nil
+}
+
+var procSetAppID = windows.NewLazySystemDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
+
+// describe says how the session is told, for the output.
+func describe(b behavior) string {
+	s := fmt.Sprintf("order %s", b.Order)
+	if b.Order == orderTimelineFirst {
+		s += fmt.Sprintf(" (title %d ms later)", b.TitleAfterMs)
+	}
+	if b.ReportEveryMs > 0 {
+		s += fmt.Sprintf(", a report every %d ms", b.ReportEveryMs)
+	}
+	for _, f := range []struct {
+		n    int64
+		what string
+	}{{b.ResumeReportAfterMs, "resume told %d ms late"}, {b.StatusLagMs, "status told %d ms late"}, {b.ThumbnailAfterMs, "cover %d ms after the title"}, {b.SessionAfterMs, "published %d ms late"}} {
+		if f.n > 0 {
+			s += ", " + fmt.Sprintf(f.what, f.n)
+		}
+	}
+	if b.StatusWithReports {
+		s += ", status only with the reports"
+	}
+	if b.RepeatWithReports && b.ReportEveryMs > 0 {
+		s += ", a repeat told with the next report"
+	}
+	if b.Restart == restartEcho {
+		s += ", a seek to 0 told and not followed"
+	}
+	if b.AppID != nil {
+		s += fmt.Sprintf(", app id %q", *b.AppID)
+	}
+	return s
 }
 
 type winSink struct {
@@ -58,7 +113,9 @@ func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
 func (s *winSink) Close() {
 	s.w.close()
 	s.delayed.close()
-	s.session.close()
+	if s.session != nil {
+		s.session.close()
+	}
 }
 
 // printEvent says what the player plays now, as a media session would.
