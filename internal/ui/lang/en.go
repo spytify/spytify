@@ -128,6 +128,7 @@ const (
 	ReasonLowQuality = "low quality"
 	ReasonSilent     = "only silence"
 	ReasonStopped    = "encoding stopped"
+	ReasonLatePause  = "pause told late"
 )
 
 // A take on its way to its file, in its chip: waiting behind another, the
