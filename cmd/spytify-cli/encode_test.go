@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // request is what the recorder got: one call's method and params.
@@ -77,6 +78,37 @@ func TestTheCLIStopsAnEncode(t *testing.T) {
 		r := <-got
 		if r.Method != c.method || string(r.Params) != c.params {
 			t.Errorf("%v sent %s %s, want %s %s", c.args, r.Method, r.Params, c.method, c.params)
+		}
+	}
+}
+
+// keep saves a take cut short after all, with track.keep: the one named,
+// or with no id the one there is (#547).
+func TestTheCLIKeepsATake(t *testing.T) {
+	for _, c := range []struct {
+		args   []string
+		params string
+	}{
+		{[]string{"keep", "s-002"}, `{"id":"s-002"}`},
+		{[]string{"keep"}, `{}`},
+	} {
+		path, got := answerOnce(t)
+		var out bytes.Buffer
+		root := newRoot(&out)
+		root.SetArgs(append([]string{"--socket", path}, c.args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		select {
+		case r := <-got:
+			if r.Method != "track.keep" || string(r.Params) != c.params {
+				t.Errorf("%v sent %s %s, want track.keep %s", c.args, r.Method, r.Params, c.params)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v sent nothing to the recorder", c.args)
+		}
+		if got, want := out.String(), "saving the part that played\n"; got != want {
+			t.Errorf("%v said %q, want %q", c.args, got, want)
 		}
 	}
 }

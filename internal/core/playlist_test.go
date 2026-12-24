@@ -175,6 +175,20 @@ func TestASessionThatSavesNothingWritesNoPlaylist(t *testing.T) {
 	}
 }
 
+// A title with a line break stays on its #EXTINF line: each break becomes
+// a space, or the rest of the title would be a line of its own, read as a
+// file (#730).
+func TestATitleWithALineBreakStaysOnItsLine(t *testing.T) {
+	l := newListening(t)
+	l.started("s-001", "M83", "Intro\r\nPart Two", 134000)
+	l.saved("s-001", "M83 - Intro.flac", 134000)
+	want := "#EXTM3U\n#PLAYLIST:2026-11-03 14.20\n" +
+		"#EXTINF:134,M83 - Intro  Part Two\n" + fromList("M83 - Intro.flac") + "\n"
+	if got := l.file("2026-11-03 14.20.m3u8"); got != want {
+		t.Errorf("playlist\n%q\nwant\n%q", got, want)
+	}
+}
+
 // output.playlist turned on mid-session writes the session's playlist with
 // the tracks saved before it too, at the next track saved or, when none
 // is, as the session ends. Turned off, it is no longer written or named.
@@ -413,5 +427,39 @@ func TestASessionWritesItsPlaylist(t *testing.T) {
 				t.Errorf("playlist\n%s\nwant\n%s", got, want)
 			}
 		})
+	}
+}
+
+// output.playlist turned on during a session counts for that session, and
+// so does output.dir changed with it: as the session ends, it names its
+// playlist in the new output folder's Playlists, with its 3 tracks (#756).
+func TestThePlaylistSettingsChangedDuringASessionCount(t *testing.T) {
+	tl := loadTimeline(t, "basic")
+	s := newScenario(t, tl, map[string]any{"output.playlist": false})
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	// Paper Lanterns, the second track, plays from 6.5 s.
+	s.player.At(8500, func() {
+		res, err := s.core.SetSettings(map[string]any{"output.playlist": true, "output.dir": elsewhere})
+		if err != nil || len(res.Rejected) > 0 {
+			t.Errorf("settings.set: %v, rejected %v", err, res.Rejected)
+		}
+	})
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	var named string
+	for _, ev := range s.events.all() {
+		var st proto.SessionStateEvent
+		if ev.Method == proto.EventSessionState && ev.Decode(&st) == nil && st.State == proto.StateIdle {
+			named = st.Playlist
+		}
+	}
+	if want := filepath.Join(elsewhere, "Playlists"); named == "" || filepath.Dir(named) != want {
+		t.Fatalf("named %q, want a playlist in %s", named, want)
+	}
+	data, err := os.ReadFile(named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "#EXTINF:"); n != 3 {
+		t.Errorf("the playlist lists %d tracks, want the session's 3:\n%s", n, data)
 	}
 }
