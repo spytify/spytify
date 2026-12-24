@@ -11,6 +11,10 @@
 //     (behave.go). It plays with no output for a while as the timeline's
 //     "audio_output" block says (outage.go).
 //
+// With --recorder, it sends the timeline's actions through the recorder as
+// a client would, and on every OS it does the timeline's "player_actions"
+// as the user in its window (actions.go).
+//
 // macOS has its own, macos/fakeplayer.
 package main
 
@@ -38,6 +42,9 @@ type options struct {
 	device     string
 	startDelay time.Duration
 	leadIn     time.Duration
+	// recorder is the socket of the recorder that the timeline's actions
+	// are sent through; empty sends none.
+	recorder string
 	// timeline is the timeline file's path.
 	timeline string
 }
@@ -48,6 +55,7 @@ func main() {
 	flag.StringVar(&o.device, "device", "", "Windows: play to the output whose name holds this, such as \"CABLE Input\" (default: the default output)")
 	flag.DurationVar(&o.startDelay, "start-delay", 2*time.Second, "time on the bus, stopped, before playing")
 	flag.DurationVar(&o.leadIn, "lead-in", 2*time.Second, "minimum silence before the first item, so a recorder can attach to the stream")
+	flag.StringVar(&o.recorder, "recorder", "", "send the timeline's actions as player.control through the recorder on this socket (or tcp://host:port), each when its moment is heard")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: %s [flags] timeline.json\n", os.Args[0])
 		flag.PrintDefaults()
@@ -75,8 +83,13 @@ func run(o options, path string) error {
 	if err != nil {
 		return err
 	}
+	var added int64
 	if ms := o.leadIn.Milliseconds(); tl.LeadInMs < ms {
-		tl.LeadInMs = ms
+		added, tl.LeadInMs = ms-tl.LeadInMs, ms
+	}
+	inPlayer, err := loadPlayerActions(path)
+	if err != nil {
+		return err
 	}
 	p, err := fake.NewPlayer(tl, true)
 	if err != nil {
@@ -88,6 +101,12 @@ func run(o options, path string) error {
 	if err != nil {
 		return err
 	}
+	if s := describeActions(tl.Actions, inPlayer); s != "" {
+		fmt.Println("fakeplayer: actions", s)
+	}
+	actInPlayer(p, inPlayer, added)
+	sent := sendActions(p, tl.Actions, added, o.recorder)
+	defer sent()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	select {

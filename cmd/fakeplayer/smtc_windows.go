@@ -146,6 +146,7 @@ func openSession(b behavior, control func(string) error) (*mediaSession, error) 
 		for {
 			select {
 			case cmd := <-s.cmds:
+				fmt.Printf("%s fakeplayer: %s from the media session\n", time.Now().Format("15:04:05.000"), cmd)
 				if err := control(cmd); err != nil {
 					fmt.Printf("fakeplayer: %s: %v\n", cmd, err)
 				}
