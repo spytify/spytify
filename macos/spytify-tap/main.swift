@@ -320,6 +320,11 @@ if options.plan {
     exit(0)
 }
 
+// The computer must not go to sleep by itself while the helper runs, which is
+// as long as a session does; the screen may turn off. macOS ends the activity
+// with the process.
+let awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Spytify is recording")
+
 var recorder: Recorder?
 func shutdown(_ code: Int32) -> Never {
     recorder?.stop()

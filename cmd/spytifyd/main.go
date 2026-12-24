@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spytify/spytify/internal/awake"
 	"github.com/spytify/spytify/internal/bus"
 	"github.com/spytify/spytify/internal/core"
 	"github.com/spytify/spytify/internal/crash"
@@ -124,11 +125,14 @@ func run() int {
 		}
 		return 2
 	}
+	// The fake player needs no computer awake.
+	var keepAwake func() (func(), error)
 	if backends == nil {
+		keepAwake = awake.Hold
 		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper, MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) }}
 	}
 
-	c := core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess})
+	c := core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess, KeepAwake: keepAwake})
 	events, closeEvents, err := eventSink(*eventsPath)
 	if err != nil {
 		log.Errorf("--events: %v", err)
