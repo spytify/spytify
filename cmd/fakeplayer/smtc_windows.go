@@ -119,7 +119,7 @@ type mediaSession struct {
 }
 
 // openSession publishes the media session, stopped with nothing to play,
-// at once or b.SessionAfterMs later, and hands the buttons pressed to
+// at once or b.SessionLagMs later, and hands the buttons pressed to
 // control.
 func openSession(b behavior, control func(string) error) (*mediaSession, error) {
 	start := time.Now()
@@ -133,7 +133,7 @@ func openSession(b behavior, control func(string) error) (*mediaSession, error) 
 	if err := <-started; err != nil {
 		return nil, err
 	}
-	late := b.SessionAfterMs > 0
+	late := b.SessionLagMs > 0
 	if !late {
 		if err := s.do(s.open); err != nil {
 			s.do(s.release)
@@ -141,7 +141,7 @@ func openSession(b behavior, control func(string) error) (*mediaSession, error) 
 			return nil, err
 		}
 	}
-	go s.drive(!late, start.Add(ms(b.SessionAfterMs)))
+	go s.drive(!late, start.Add(ms(b.SessionLagMs)))
 	go func() {
 		for {
 			select {
@@ -251,12 +251,15 @@ func (s *mediaSession) open() error {
 			fmt.Printf("%s fakeplayer: a seek to %d ms, which it cannot do\n", time.Now().Format("15:04:05.000"), pos/10000)
 			return
 		}
-		if s.b.Restart == restartEcho {
-			fmt.Printf("%s fakeplayer: a seek to 0, told and not followed\n", time.Now().Format("15:04:05.000"))
+		switch s.b.Restart {
+		case restartEcho:
+			fmt.Printf("%s fakeplayer: a seek to 0, told and not made\n", time.Now().Format("15:04:05.000"))
 			s.send(func(now time.Time) { s.rep.echo(now) }, false)
-			return
+		case restartRefuse:
+			fmt.Printf("%s fakeplayer: a seek to 0, refused\n", time.Now().Format("15:04:05.000"))
+		default:
+			s.command("restart")
 		}
-		s.command("restart")
 	})
 	if err := call(s.smtc2, slotSMTC2AddSeeks, uintptr(unsafe.Pointer(s.seeks)), uintptr(unsafe.Pointer(&s.seeksToken))); err != nil {
 		return fmt.Errorf("the media controls' seeks: %w", err)

@@ -42,7 +42,7 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	// The player follows play and pause at once, as a player does: Windows
 	// hands no Pause to a session that says it is paused.
 	var published atomic.Pointer[mediaSession]
-	s, err := openSession(immediateBehavior(), func(c string) error {
+	s, err := openSession(behavior{}, func(c string) error {
 		cmds <- c
 		if st := map[string]meta.Status{"play": meta.Playing, "pause": meta.Paused}[c]; st != "" {
 			published.Load().update(meta.Event{Kind: meta.StatusChanged, Status: st, PositionMs: -1})

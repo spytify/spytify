@@ -7,7 +7,7 @@
 //     helper records it by process loopback and the Volume Mixer shows it,
 //     and now-playing through a media session that obeys its buttons, both
 //     under the name of its own binary. The session is told what plays as
-//     the player tells it, or as the timeline's "smtc" block says
+//     the player tells it, or as the timeline's "media_session" block says
 //     (behave.go).
 //
 // macOS has its own, macos/fakeplayer.

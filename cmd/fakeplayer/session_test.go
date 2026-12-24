@@ -58,7 +58,7 @@ func play(t *testing.T, r *reporter, steps []step) {
 }
 
 func TestTheMediaSessionFollowsThePlayer(t *testing.T) {
-	play(t, newReporter(immediateBehavior(), t0), []step{
+	play(t, newReporter(behavior{}, t0), []step{
 		{0, hear(meta.Event{Kind: meta.TrackChanged, PositionMs: -1}), []sessionReport{display(meta.TrackInfo{}), timeline(0, 0)}},
 		{0, hear(meta.Event{Kind: meta.StatusChanged, Status: meta.Stopped, PositionMs: -1}), []sessionReport{timeline(0, 0), status(meta.Stopped)}},
 		// The player says it plays, then what.
@@ -85,7 +85,7 @@ func TestTheMediaSessionFollowsThePlayer(t *testing.T) {
 // The player reports its timeline every 4.5 s, paused or not, on a grid
 // that a pause or a new item does not move (smtc-order-pauses.txt).
 func TestThePlayerReportsItsTimelineOnAGridOfItsOwn(t *testing.T) {
-	b := immediateBehavior()
+	b := behavior{}
 	b.ReportEveryMs = 4500
 	play(t, newReporter(b, t0), []step{
 		{1000, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
@@ -105,8 +105,8 @@ func TestThePlayerReportsItsTimelineOnAGridOfItsOwn(t *testing.T) {
 // On the PC of the captures, the next item's timeline comes 120 to 250 ms
 // before its title (smtc-order-visible.txt, smtc-order-minimized.txt).
 func TestThePlayerTellsTheNewTimelineBeforeTheTitle(t *testing.T) {
-	b := immediateBehavior()
-	b.Order, b.TitleAfterMs = orderTimelineFirst, 150
+	b := behavior{}
+	b.TitleLagMs = 150
 	play(t, newReporter(b, t0), []step{
 		{0, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
 		{0, hear(trackChanged(song)), []sessionReport{timeline(0, 60000)}},
@@ -117,15 +117,20 @@ func TestThePlayerTellsTheNewTimelineBeforeTheTitle(t *testing.T) {
 	})
 }
 
-// On the PC of #962 and #963, the title comes first, and the timeline
-// with the next dated report.
-func TestThePlayerTellsTheTitleFirstAndTheTimelineWithTheNextReport(t *testing.T) {
-	b := immediateBehavior()
-	b.Order, b.ReportEveryMs = orderTitleFirst, 4500
+// On the PC of #963, the title came 3 to 4 s before its timeline, which
+// came with a dated report. Until the timeline is told, the dated reports
+// wait: none says where the player is in an item it has not timed yet.
+func TestThePlayerTellsTheTitleFirstAndTheTimelineLate(t *testing.T) {
+	b := behavior{TimelineLagMs: 2000, ReportEveryMs: 4500}
 	play(t, newReporter(b, t0), []step{
-		{1000, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
-		{1000, hear(trackChanged(song)), []sessionReport{display(song)}},
-		{4500, nil, []sessionReport{timeline(3500, 60000)}},
+		{3000, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
+		{3000, hear(trackChanged(song)), []sessionReport{display(song)}},
+		{4500, nil, nil},
+		// A pause before the timeline: its status alone.
+		{4600, hear(statusChanged(meta.Paused)), []sessionReport{status(meta.Paused)}},
+		{4700, hear(statusChanged(meta.Playing)), []sessionReport{status(meta.Playing)}},
+		{5000, nil, []sessionReport{timeline(1900, 60000)}},
+		{9000, nil, []sessionReport{timeline(5900, 60000)}},
 	})
 }
 
@@ -133,8 +138,8 @@ func TestThePlayerTellsTheTitleFirstAndTheTimelineWithTheNextReport(t *testing.T
 // the position by then (smtc-order-pauses.txt: +282, +259, +283, +273,
 // +292 ms).
 func TestThePlayerTellsAResumeAfterTheSound(t *testing.T) {
-	b := immediateBehavior()
-	b.ResumeReportAfterMs = 280
+	b := behavior{}
+	b.ResumeLagMs = 280
 	play(t, newReporter(b, t0), []step{
 		{0, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
 		{0, hear(trackChanged(song)), []sessionReport{display(song), timeline(0, 60000)}},
@@ -148,7 +153,7 @@ func TestThePlayerTellsAResumeAfterTheSound(t *testing.T) {
 // On the PC of #963, the status came up to 10 s late, while the timeline
 // went on (smtc-order-late-status.txt).
 func TestThePlayerTellsItsStatusLate(t *testing.T) {
-	b := immediateBehavior()
+	b := behavior{}
 	b.StatusLagMs = 10000
 	play(t, newReporter(b, t0), []step{
 		{0, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0)}},
@@ -162,7 +167,7 @@ func TestThePlayerTellsItsStatusLate(t *testing.T) {
 }
 
 func TestThePlayerTellsItsStatusOnlyWithItsReports(t *testing.T) {
-	b := immediateBehavior()
+	b := behavior{}
 	b.StatusWithReports, b.ReportEveryMs = true, 4500
 	play(t, newReporter(b, t0), []step{
 		{0, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0)}},
@@ -176,8 +181,8 @@ func TestThePlayerTellsItsStatusOnlyWithItsReports(t *testing.T) {
 // An item played again, the same title and length, is first told with the
 // next dated report: 0.4 to 4.4 s into its second play on the PC of #963.
 func TestThePlayerTellsARepeatWithItsNextReport(t *testing.T) {
-	b := immediateBehavior()
-	b.RepeatWithReports, b.ReportEveryMs = true, 4500
+	b := behavior{}
+	b.LateRepeat, b.ReportEveryMs = true, 4500
 	short := meta.TrackInfo{Title: "Short", LengthMs: 8000}
 	play(t, newReporter(b, t0), []step{
 		{0, hear(statusChanged(meta.Playing)), []sessionReport{timeline(0, 0), status(meta.Playing)}},
@@ -191,8 +196,8 @@ func TestThePlayerTellsARepeatWithItsNextReport(t *testing.T) {
 }
 
 func TestThePlayerTellsTheCoverAfterTheTitle(t *testing.T) {
-	b := immediateBehavior()
-	b.ThumbnailAfterMs = 400
+	b := behavior{}
+	b.CoverLagMs = 400
 	covered := song
 	covered.ArtURL = "file:///C:/covers/cover-01.jpg"
 	play(t, newReporter(b, t0), []step{
@@ -205,7 +210,7 @@ func TestThePlayerTellsTheCoverAfterTheTitle(t *testing.T) {
 // A player that does not follow a seek to 0 tells 0, then where it still
 // is with its next report.
 func TestARestartEchoedIsTakenBackByTheNextReport(t *testing.T) {
-	b := immediateBehavior()
+	b := behavior{}
 	b.ReportEveryMs = 4500
 	r := newReporter(b, t0)
 	play(t, r, []step{
@@ -220,7 +225,7 @@ func TestARestartEchoedIsTakenBackByTheNextReport(t *testing.T) {
 }
 
 func TestASessionPublishedLateStartsWithWhatPlays(t *testing.T) {
-	r := newReporter(immediateBehavior(), t0)
+	r := newReporter(behavior{}, t0)
 	r.heard(statusChanged(meta.Playing), at(0))
 	r.heard(trackChanged(song), at(0))
 	if got, want := r.snapshot(at(2000)), []sessionReport{display(song), timeline(2000, 60000), status(meta.Playing)}; !reflect.DeepEqual(got, want) {
@@ -239,12 +244,12 @@ func TestAReporterSaysWhenItIsNextDue(t *testing.T) {
 	if got := r.next(); !got.Equal(at(1150)) {
 		t.Fatalf("next %v, want the title, 150 ms after the timeline", got)
 	}
-	if got := newReporter(immediateBehavior(), t0).next(); !got.IsZero() {
+	if got := newReporter(behavior{}, t0).next(); !got.IsZero() {
 		t.Fatalf("next %v with nothing to tell", got)
 	}
 }
 
-func TestTheTimelinesSMTCBlockSetsTheBehavior(t *testing.T) {
+func TestTheTimelinesMediaSessionBlockSetsTheBehavior(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, s string) string {
 		p := filepath.Join(dir, name)
@@ -257,27 +262,50 @@ func TestTheTimelinesSMTCBlockSetsTheBehavior(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(b, playerBehavior()) {
 		t.Fatalf("no block: %+v, %v; want the player's way", b, err)
 	}
-	b, err = loadBehavior(write("some.json", `{"smtc": {"order": "title_first", "status_lag_ms": 10000, "report_every_ms": 0, "app_id": " "}}`))
+	// A block says the whole way: what it leaves out is told at once.
+	b, err = loadBehavior(write("some.json", `{"media_session": {"timeline_lag_ms": 3500, "status_lag_ms": 10000, "app_id": " ", "restart": "refuse"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := playerBehavior()
-	want.Order, want.StatusLagMs, want.ReportEveryMs = orderTitleFirst, 10000, 0
 	if b.AppID == nil || *b.AppID != " " {
 		t.Fatalf("app id %v, want one space", b.AppID)
 	}
 	b.AppID = nil
-	if !reflect.DeepEqual(b, want) {
+	if want := (behavior{TimelineLagMs: 3500, StatusLagMs: 10000, Restart: restartRefuse}); !reflect.DeepEqual(b, want) {
 		t.Fatalf("got %+v, want %+v", b, want)
 	}
+	// The in-recorder fake player's fields are known, those it alone
+	// plays too.
+	b, err = loadBehavior(write("shared.json", `{"media_session": {"report_every_ms": 4500, "title_lag_ms": 3000, "no_timeline": [{"at_ms": 1000, "for_ms": 500}], "no_playback_info": []}}`))
+	if err != nil || b.ReportEveryMs != 4500 || b.TitleLagMs != 3000 || len(b.NoTimeline) != 1 || b.NoTimeline[0] != (moment{AtMs: 1000, ForMs: 500}) {
+		t.Fatalf("the shared fields: %+v, %v", b, err)
+	}
+	// The old name is not this block.
+	if b, err := loadBehavior(write("old.json", `{"smtc": {"status_lag_ms": 10000}}`)); err != nil || !reflect.DeepEqual(b, playerBehavior()) {
+		t.Fatalf("an smtc block: %+v, %v; want the player's way", b, err)
+	}
 	for _, bad := range []string{
-		`{"smtc": {"oder": "title_first"}}`,
-		`{"smtc": {"order": "late"}}`,
-		`{"smtc": {"restart": "refuse"}}`,
-		`{"smtc": {"status_lag_ms": -1}}`,
+		`{"media_session": {"order": "title_first"}}`,
+		`{"media_session": {"restart": "late"}}`,
+		`{"media_session": {"status_lag_ms": -1}}`,
+		`{"media_session": {"no_timeline": [{"at": 1000}]}}`,
 	} {
-		if _, err := loadBehavior(write("bad.json", bad)); err == nil || !strings.Contains(err.Error(), "smtc") {
-			t.Errorf("%s: %v, want an error about the smtc block", bad, err)
+		if _, err := loadBehavior(write("bad.json", bad)); err == nil || !strings.Contains(err.Error(), "media_session") {
+			t.Errorf("%s: %v, want an error about the media_session block", bad, err)
 		}
 	}
 }
+
+func TestTheFakePlayerSaysHowItTellsTheSession(t *testing.T) {
+	for b, want := range map[*behavior]string{
+		{}:                    "each change told at once",
+		ptr(playerBehavior()): "the title 150 ms late, a report every 4500 ms, a resume told 280 ms late, a repeat told with the next report",
+		{NoTimeline: []moment{{1000, 500}}, Restart: restartRefuse}: "a seek to 0 refused, no_timeline and no_playback_info left out: a media session cannot answer nothing",
+	} {
+		if got := describe(*b); got != want {
+			t.Errorf("%+v: %q, want %q", *b, got, want)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

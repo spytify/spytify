@@ -48,7 +48,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !b.Session {
+	if b.NoSession {
 		// As a player whose media controls are off (#960, #976).
 		fmt.Printf("fakeplayer: playing to %s, with no media session\n", w.deviceName)
 		return &winSink{w: w, delayed: newDelayed(printEvent)}, nil
@@ -67,38 +67,6 @@ func openOutput(o options, p *fake.Player) (output, error) {
 }
 
 var procSetAppID = windows.NewLazySystemDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
-
-// describe says how the session is told, for the output.
-func describe(b behavior) string {
-	s := fmt.Sprintf("order %s", b.Order)
-	if b.Order == orderTimelineFirst {
-		s += fmt.Sprintf(" (title %d ms later)", b.TitleAfterMs)
-	}
-	if b.ReportEveryMs > 0 {
-		s += fmt.Sprintf(", a report every %d ms", b.ReportEveryMs)
-	}
-	for _, f := range []struct {
-		n    int64
-		what string
-	}{{b.ResumeReportAfterMs, "resume told %d ms late"}, {b.StatusLagMs, "status told %d ms late"}, {b.ThumbnailAfterMs, "cover %d ms after the title"}, {b.SessionAfterMs, "published %d ms late"}} {
-		if f.n > 0 {
-			s += ", " + fmt.Sprintf(f.what, f.n)
-		}
-	}
-	if b.StatusWithReports {
-		s += ", status only with the reports"
-	}
-	if b.RepeatWithReports && b.ReportEveryMs > 0 {
-		s += ", a repeat told with the next report"
-	}
-	if b.Restart == restartEcho {
-		s += ", a seek to 0 told and not followed"
-	}
-	if b.AppID != nil {
-		s += fmt.Sprintf(", app id %q", *b.AppID)
-	}
-	return s
-}
 
 type winSink struct {
 	*delayed
