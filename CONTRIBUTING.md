@@ -114,7 +114,7 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
   go test -tags integration -v ./test/integration/
   ```
 
-  On Windows, `cmd/fakeplayer` plays a timeline through WASAPI to an output. The capture helper records it by process loopback, and the Volume Mixer shows its slider. It publishes no media session yet, like a player whose media controls are off, so the recorder hears it but says that it "publishes no Windows media session", and records no track. Give it an output nobody listens to, such as VB-Cable's: by default it plays to the default output. The recorder is a plain one, started without `--fake`, with the four variables of [Run from source](#run-from-source) and the capture helper, built here with MSYS2's GCC ([Build](#build)):
+  On Windows, `cmd/fakeplayer` plays a timeline through WASAPI to an output. The capture helper records it by process loopback, and the Volume Mixer shows its slider. Its media session, under the app id `fakeplayer.exe`, says what it plays (title, artists, album, track number, cover, length and a dated position) and obeys play, pause, next, previous and a restart, as the recorder and `spytify-cli control` send them. It tells each change at once, where the player tells some late: it does not do that yet. Give it an output nobody listens to, such as VB-Cable's: by default it plays to the default output. The recorder is a plain one, started without `--fake`, with the four variables of [Run from source](#run-from-source) and the capture helper, built here with MSYS2's GCC ([Build](#build)):
 
   ```powershell
   go build -o bin/ ./cmd/fakeplayer ./cmd/spytifyd ./cmd/spytify-cli
@@ -124,7 +124,7 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
   .\bin\fakeplayer.exe --device "CABLE Input" testdata\timelines\basic.json   # in a second window, then spytify-cli start
   ```
 
-  `SPYTIFY_FAKE_DEVICE="CABLE Input" go test ./cmd/fakeplayer` plays silence to that output and checks the player's audio session.
+  `SPYTIFY_FAKE_DEVICE="CABLE Input" go test ./cmd/fakeplayer` plays silence to that output and checks the player's audio session. With `SPYTIFY_FAKE_SESSION=1`, it also publishes the media session for a second, reads it back as the recorder does and presses its buttons: the keyboard's media keys may go to it meanwhile. CI's Windows runners list no media sessions.
 
   `TestUIStaysIdleWhileRecording`'s 12 % limit is for CI's runner. In a virtual machine on a busy host, such as podman's on a Mac, the app is charged the time the host takes back: the same app read 11 to 12 % with the Mac at its usual load, 18 to 65 % with its cores busy. There, compare two builds with `SPYTIFY_UI_BINARY`, in turn, rather than reading the limit.
 

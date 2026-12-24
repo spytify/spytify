@@ -5,8 +5,8 @@
 //     on the session bus, under the name of its own binary. CI records it.
 //   - Windows: audio through WASAPI to an output device, where the capture
 //     helper records it by process loopback and the Volume Mixer shows it,
-//     under the name of its own binary. It publishes no media session yet,
-//     as a player whose media controls are turned off.
+//     and now-playing through a media session that obeys its buttons, both
+//     under the name of its own binary.
 //
 // macOS has its own, macos/fakeplayer.
 package main

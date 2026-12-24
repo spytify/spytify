@@ -79,7 +79,7 @@ type waveFormatEx struct {
 //
 //go:uintptrescapes
 func call(obj *ole.IUnknown, slot int, args ...uintptr) error {
-	vt := (*[32]uintptr)(unsafe.Pointer(obj.RawVTable))
+	vt := (*[64]uintptr)(unsafe.Pointer(obj.RawVTable))
 	hr, _, _ := syscall.SyscallN(vt[slot], append([]uintptr{uintptr(unsafe.Pointer(obj))}, args...)...)
 	if hr != 0 {
 		return ole.NewError(hr)
