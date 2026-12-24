@@ -115,14 +115,18 @@ func TestJXATrackerSeesARestartSpytifyAsked(t *testing.T) {
 	if len(got[2]) != 0 {
 		t.Fatalf("restart reported twice: %+v", got[2])
 	}
-	for _, c := range []struct {
-		state string
-		armed bool
-	}{{"playing", false}, {"paused", true}} {
-		for i, evs := range run(c.state, c.armed) {
-			if len(evs) != 0 {
-				t.Errorf("%s, asked %v, poll %d: %+v", c.state, c.armed, i, evs)
-			}
+	// Not asked, the fall is a restart from outside Spytify, seen once the
+	// next poll still plays (#1008).
+	got = run("playing", false)
+	if len(got[0]) != 0 || len(got[1]) != 0 {
+		t.Fatalf("not asked, before the next poll: %+v", got[:2])
+	}
+	if len(got[2]) != 1 || got[2][0].Kind != TrackChanged || !got[2][0].Restart || got[2][0].PositionMs != 254 {
+		t.Fatalf("not asked, restart = %+v", got[2])
+	}
+	for i, evs := range run("paused", true) {
+		if len(evs) != 0 {
+			t.Errorf("paused, asked, poll %d: %+v", i, evs)
 		}
 	}
 }

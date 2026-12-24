@@ -289,6 +289,10 @@ type pollTracker struct {
 	lastReport    time.Time
 	lastReportPos time.Duration
 	lastReportOf  TrackInfo
+	// fell is how far the last poll, playing, fell back near the item's
+	// start, short of a restart from further on; 0 when it did not. The
+	// next poll tells a restart, still playing, from a pause (#1008).
+	fell int64
 }
 
 // sinceReport is how far a fresh dated report of info moved from the last
@@ -387,6 +391,8 @@ func (k *pollTracker) next(p playerPoll) []Event {
 	if p.Position != nil {
 		pos = int64(math.Round(*p.Position * 1000))
 	}
+	fell := k.fell
+	k.fell = 0
 	if !k.started {
 		k.started = true
 		k.running = p.Running
@@ -452,6 +458,27 @@ func (k *pollTracker) next(p playerPoll) []Event {
 		// The item ended; the next one's metadata follows.
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && k.lastPos-pos > restartFromMs {
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+	} else if fell > 0 && !info.Empty() && p.status() == Playing && pos >= 0 && pos < restartToMs {
+		// Still playing near its start a poll after it fell there: the
+		// item started over, however little it had played.
+		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+	} else if !dated && !info.Empty() && pos >= 0 && pos < restartToMs && k.lastPos-pos > restartBackMs && (p.status() == Playing || pos == 0) {
+		// A short fall back near the start, where every poll is the
+		// player's own position. Playing, it may be a pause: the player's
+		// position runs about 0.5 s ahead while it plays and falls back
+		// as much when it pauses, even a poll before it says paused. So
+		// the next poll decides. Paused, a restart sets the position to 0
+		// itself. A pause lands there only at the very start of a track,
+		// which a restart then takes whole.
+		if p.status() == Playing {
+			k.fell = k.lastPos - pos
+		} else {
+			out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
+		}
+	} else if fell > seekSlackMs && !info.Empty() {
+		// The fall was paused at once: the track bar's, as a fall that
+		// far always was.
+		out = append(out, Event{Kind: Seeked, Track: info, PositionMs: pos})
 	} else if dated {
 		// A dated report is measured against the last one, not against
 		// the wall clock: a player may tell its status up to 10 s late
