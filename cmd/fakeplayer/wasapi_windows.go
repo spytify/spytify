@@ -323,6 +323,53 @@ func (w *wasapiOut) drainAndCloseStream() {
 	w.client, w.render, w.running = nil, nil, false
 }
 
+// dropStream stops the stream and closes it at once, with what it holds
+// unplayed, as an output that goes away takes its stream.
+func (w *wasapiOut) dropStream() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.client == nil {
+		return
+	}
+	if w.running {
+		_ = call(w.client, 11)
+	}
+	w.render.Release()
+	w.client.Release()
+	w.client, w.render, w.running = nil, nil, false
+}
+
+// isOutput reports whether the active output whose name holds part is the
+// one w plays to, and gives that output's name.
+func (w *wasapiOut) isOutput(part string) (bool, string, error) {
+	enum, err := ole.CreateInstance(clsidMMDeviceEnumerator, iidIMMDeviceEnumerator)
+	if err != nil {
+		return false, "", fmt.Errorf("audio devices: %w", err)
+	}
+	defer enum.Release()
+	dev, name, err := findOutput(enum, part)
+	if err != nil {
+		return false, "", err
+	}
+	defer dev.Release()
+	a, err := deviceID(dev)
+	if err != nil {
+		return false, name, err
+	}
+	b, err := deviceID(w.device)
+	return err == nil && a == b, name, err
+}
+
+// deviceID is an output's endpoint id (IMMDevice::GetId).
+func deviceID(dev *ole.IUnknown) (string, error) {
+	var id *uint16
+	if err := call(dev, 5, uintptr(unsafe.Pointer(&id))); err != nil {
+		return "", fmt.Errorf("device id: %w", err)
+	}
+	defer ole.CoTaskMemFree(uintptr(unsafe.Pointer(id)))
+	return windows.UTF16PtrToString(id), nil
+}
+
 // stopWhenIdle stops a stream that played all it was given and got
 // nothing for idleStop, so its audio session goes inactive as a paused
 // player's does.

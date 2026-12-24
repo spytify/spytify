@@ -44,14 +44,31 @@ func openOutput(o options, p *fake.Player) (output, error) {
 			return nil, fmt.Errorf("app id %q: %w", *b.AppID, ole.NewError(hr))
 		}
 	}
+	out, err := loadOutage(o.timeline)
+	if err != nil {
+		return nil, err
+	}
 	w, err := openWASAPI(o.device)
 	if err != nil {
 		return nil, err
 	}
+	if out != nil && out.To != "" {
+		same, name, err := w.isOutput(out.To)
+		if err == nil && !same {
+			err = fmt.Errorf("%s is another output than %s: a move goes back to the output played to, the only one nobody hears", name, w.deviceName)
+		}
+		if err != nil {
+			w.close()
+			return nil, fmt.Errorf("audio_output: to %q: %w", out.To, err)
+		}
+	}
+	if out != nil {
+		fmt.Printf("fakeplayer: %s\n", out)
+	}
 	if b.NoSession {
 		// As a player whose media controls are off (#960, #976).
 		fmt.Printf("fakeplayer: playing to %s, with no media session\n", w.deviceName)
-		return &winSink{w: w, delayed: newDelayed(printEvent)}, nil
+		return &winSink{w: w, out: out, delayed: newDelayed(printEvent)}, nil
 	}
 	session, err := openSession(b, p.Control)
 	if err != nil {
@@ -63,7 +80,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 		printEvent(e)
 		session.update(e)
 	}
-	return &winSink{w: w, session: session, delayed: newDelayed(publish)}, nil
+	return &winSink{w: w, session: session, out: out, delayed: newDelayed(publish)}, nil
 }
 
 var procSetAppID = windows.NewLazySystemDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
@@ -72,10 +89,85 @@ type winSink struct {
 	*delayed
 	w       *wasapiOut
 	session *mediaSession
+
+	// out is the timeline's audio_output block, nil without one; played
+	// is how much of the timeline's audio has played, and mode what the
+	// output does now.
+	out    *outage
+	played time.Duration
+	mode   outputMode
+	lostAt time.Duration // played when the output was lost
 }
 
+// Chunk plays c, or what the output does with it once lost: nothing, or
+// zeros. The player keeps its own time, so a lost output still takes as
+// long as the audio would play.
 func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
-	return s.w.write(ctx, c)
+	if s.out == nil {
+		return s.w.write(ctx, c)
+	}
+	fb := int64(c.Format.FrameBytes())
+	data := c.Data
+	for _, p := range s.out.split(s.played, c.Format, int64(len(data))/fb) {
+		if s.turn(p.mode) && p.mode != modeLost {
+			// A new stream starts empty, where the player writes outputLead
+			// ahead: zeros fill that, so its sound plays when the player
+			// says, and the stream does not run dry.
+			lead := capture.Chunk{Format: c.Format, Data: make([]byte, c.Format.FramesFromMs(outputLead.Milliseconds())*fb)}
+			if err := s.w.write(ctx, lead); err != nil {
+				return err
+			}
+		}
+		piece := capture.Chunk{Format: c.Format, Data: data[:p.frames*fb]}
+		data = data[p.frames*fb:]
+		s.played += framesDuration(c.Format, p.frames)
+		switch p.mode {
+		case modeLost:
+			continue
+		case modeZeros:
+			piece.Data = make([]byte, len(piece.Data))
+		}
+		if err := s.w.write(ctx, piece); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// turn makes the output do m from now, and says so: a lost output drops
+// its stream, and the next one opens with the next write. It reports
+// whether the output changed.
+func (s *winSink) turn(m outputMode) bool {
+	if m == s.mode {
+		return false
+	}
+	from := s.mode
+	s.mode = m
+	at := time.Now().Format("15:04:05.000")
+	s.w.dropStream()
+	switch m {
+	case modeLost:
+		fmt.Printf("%s fakeplayer: the output is lost at %d ms of audio: its stream is gone, with what it held\n", at, s.played.Milliseconds())
+	case modeZeros:
+		fmt.Printf("%s fakeplayer: a stream of zeros opens on %s\n", at, s.w.deviceName)
+	case modePlays:
+		fmt.Printf("%s fakeplayer: the output is back: a stream opens on %s\n", at, s.w.deviceName)
+	}
+	if s.session == nil || s.out.SessionSays != "paused" {
+		return true
+	}
+	// The status told while lost; the position is where the player is.
+	switch {
+	case m == modeLost:
+		s.lostAt = s.played
+		s.session.update(meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: -1})
+		fmt.Printf("%s   session told: Paused\n", at)
+	case from == modeLost:
+		// The player played on while lost.
+		s.session.playAgain(s.played - s.lostAt)
+		fmt.Printf("%s   session told: Playing\n", at)
+	}
+	return true
 }
 
 func (s *winSink) Close() {

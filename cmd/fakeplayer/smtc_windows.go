@@ -306,6 +306,16 @@ func (s *mediaSession) update(ev meta.Event) {
 	s.send(func(now time.Time) { s.rep.heard(ev, now) }, true)
 }
 
+// playAgain tells the session the player plays, after it said paused while
+// the player played on for ran: its position is where the player is, when
+// the track did not change meanwhile.
+func (s *mediaSession) playAgain(ran time.Duration) {
+	s.send(func(now time.Time) {
+		pos := s.rep.truth.positionMs(now) + ran.Milliseconds()
+		s.rep.heard(meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: pos}, now)
+	}, true)
+}
+
 // send hands f to the goroutine that drives the reporter, unless the
 // session is closed. From one of Windows' threads, it never waits.
 func (s *mediaSession) send(f func(time.Time), wait bool) {
