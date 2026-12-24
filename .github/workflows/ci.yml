@@ -18,8 +18,11 @@ on:
 # end: only a run still waiting for it gives way to a newer one. A tag and
 # each merge queue entry have a group of their own. rerun.yml runs no
 # replaced run again (scripts/ci/rerun-no-runner.sh).
+# On 2026-12-24 GitHub kept the group "ci-refs/heads/main" held with no run
+# in it after cancelling a run within a second of its start, and no main run
+# started for want of it: the key has a space instead of a hyphen since.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }} ${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
