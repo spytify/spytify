@@ -29,7 +29,11 @@ type Timeline struct {
 	PauseSilence bool `json:"pause_silence"`
 	// Volume is the player's volume when it starts, from 0 to 1 (1 when
 	// unset).
-	Volume   *float64       `json:"volume"`
+	Volume *float64 `json:"volume"`
+	// Start is where the player already is when a session begins, as a
+	// real player plays before Spytify records it. Unset, a session begins
+	// at the timeline's start.
+	Start    *Start         `json:"start"`
 	Items    []Item         `json:"items"`
 	Actions  []Action       `json:"actions"`
 	Settings map[string]any `json:"settings"`
@@ -83,6 +87,16 @@ type Item struct {
 	// empty, a track gets one of the covers in ../covers, picked from the
 	// timeline's seed; an ad gets none.
 	Art string `json:"art"`
+}
+
+// Start puts the player AtMs into item Item when a session begins, playing,
+// or Paused there until it is sent a command (play, restart, next...). The
+// lead-in, the items before and the item's own pause or seek before AtMs
+// are not played. Actions' at_ms count from the session's start.
+type Start struct {
+	Item   int   `json:"item"`
+	AtMs   int64 `json:"at_ms"`
+	Paused bool  `json:"paused"`
 }
 
 // Action is a command a test sends to the core while the timeline plays.
@@ -185,6 +199,14 @@ func (tl *Timeline) validate() error {
 		}
 		if len(it.Artists) == 0 && it.Artist != "" {
 			it.Artists = []string{it.Artist}
+		}
+	}
+	if st := tl.Start; st != nil {
+		if st.Item < 0 || st.Item >= len(tl.Items) {
+			return fmt.Errorf("start: item %d is not in the timeline", st.Item)
+		}
+		if it := tl.Items[st.Item]; st.AtMs < 0 || (it.WAV == "" && st.AtMs >= it.LengthMs) {
+			return fmt.Errorf("start: at_ms must be within item %d", st.Item)
 		}
 	}
 	return nil
