@@ -46,6 +46,11 @@
 #include <vector>
 #include "rate.h"
 
+// engine.h, wake.h, and follow.inc, hear.inc and tick.inc inside the loops,
+// hold lines of this file as they were, where they were, so
+// internal/capture/taploops_windows_test.go runs them: the helper builds
+// from the same code.
+#include "engine.h"
 #include "placement.h"
 
 // From audioclientactivationparams.h of the Windows SDK, which MinGW lacks.
@@ -437,149 +442,8 @@ static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const s
   return false;
 }
 
-// Wake is what Windows tells the follower: an output device added, removed,
-// enabled or disabled, the default output changed, a property of the
-// followed device changed, such as its mix format (IMMNotificationClient);
-// an audio session created (IAudioSessionNotification); one of the
-// player's sessions turned active or inactive, changed volume, or gone
-// (IAudioSessionEvents). Windows calls it on threads of its own, which must
-// not wait: it only notes what to read again and wakes the follower. Like
-// Source, it is never freed.
-class Wake : public IMMNotificationClient, public IAudioSessionNotification, public IAudioSessionEvents {
- public:
-  HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  // devices: register on the devices again; sessions: take the process
-  // tree again, as a new session may be a new child's.
-  std::atomic<bool> devices{false}, sessions{false};
-  // followed is the device the rate comes from; set before registering.
-  std::wstring followed;
-
-  STDMETHODIMP QueryInterface(REFIID riid, void **out) override {
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIMMNotificationClient)) {
-      *out = static_cast<IMMNotificationClient *>(this);
-    } else if (IsEqualGUID(riid, kIAudioSessionNotification)) {
-      *out = static_cast<IAudioSessionNotification *>(this);
-    } else if (IsEqualGUID(riid, kIAudioSessionEvents)) {
-      *out = static_cast<IAudioSessionEvents *>(this);
-    } else {
-      *out = nullptr;
-      return E_NOINTERFACE;
-    }
-    return S_OK;
-  }
-  STDMETHODIMP_(ULONG) AddRef() override { return 2; }
-  STDMETHODIMP_(ULONG) Release() override { return 1; }
-
-  STDMETHODIMP OnDeviceStateChanged(LPCWSTR, DWORD) override { return device(); }
-  STDMETHODIMP OnDeviceAdded(LPCWSTR) override { return device(); }
-  STDMETHODIMP OnDeviceRemoved(LPCWSTR) override { return device(); }
-  STDMETHODIMP OnDefaultDeviceChanged(EDataFlow flow, ERole, LPCWSTR) override { return flow == eRender ? device() : S_OK; }
-  STDMETHODIMP OnPropertyValueChanged(LPCWSTR id, const PROPERTYKEY) override {
-    if (id && followed == id) SetEvent(event);
-    return S_OK;
-  }
-
-  STDMETHODIMP OnSessionCreated(IAudioSessionControl *) override {
-    sessions = true;
-    SetEvent(event);
-    return S_OK;
-  }
-
-  STDMETHODIMP OnDisplayNameChanged(LPCWSTR, LPCGUID) override { return S_OK; }
-  STDMETHODIMP OnIconPathChanged(LPCWSTR, LPCGUID) override { return S_OK; }
-  // The player's volume in the Volume Mixer, which the follower says.
-  STDMETHODIMP OnSimpleVolumeChanged(float, WINBOOL, LPCGUID) override {
-    SetEvent(event);
-    return S_OK;
-  }
-  STDMETHODIMP OnChannelVolumeChanged(DWORD, float[], DWORD, LPCGUID) override { return S_OK; }
-  STDMETHODIMP OnGroupingParamChanged(LPCGUID, LPCGUID) override { return S_OK; }
-  STDMETHODIMP OnStateChanged(AudioSessionState) override {
-    SetEvent(event);
-    return S_OK;
-  }
-  STDMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason) override {
-    sessions = true;
-    SetEvent(event);
-    return S_OK;
-  }
-
- private:
-  HRESULT device() {
-    devices = true;
-    SetEvent(event);
-    return S_OK;
-  }
-};
-
-// Watched holds what Wake is registered on: each active output's session
-// manager, for new sessions, and each audio session of the tree, for its
-// state.
-struct Watched {
-  std::vector<IAudioSessionManager2 *> managers;
-  std::vector<IAudioSessionControl *> sessions;
-
-  void clear(Wake *wake) {
-    for (auto *m : managers) {
-      m->UnregisterSessionNotification(wake);
-      m->Release();
-    }
-    for (auto *c : sessions) {
-      c->UnregisterAudioSessionNotification(wake);
-      c->Release();
-    }
-    managers.clear();
-    sessions.clear();
-  }
-
-  // arm registers wake again on the active outputs and the tree's sessions.
-  void arm(IMMDeviceEnumerator *devices, const std::set<DWORD> &tree, Wake *wake) {
-    clear(wake);
-    IMMDeviceCollection *list = nullptr;
-    if (FAILED(devices->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &list))) return;
-    UINT count = 0;
-    list->GetCount(&count);
-    for (UINT d = 0; d < count; d++) {
-      IMMDevice *device = nullptr;
-      IAudioSessionManager2 *manager = nullptr;
-      if (FAILED(list->Item(d, &device))) continue;
-      if (SUCCEEDED(device->Activate(kIAudioSessionManager2, CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&manager)))) {
-        if (SUCCEEDED(manager->RegisterSessionNotification(wake))) {
-          managers.push_back(manager);
-          manager->AddRef();
-        }
-        // Windows sends new sessions only once the sessions were listed.
-        IAudioSessionEnumerator *listed = nullptr;
-        if (SUCCEEDED(manager->GetSessionEnumerator(&listed))) {
-          int n = 0;
-          listed->GetCount(&n);
-          for (int i = 0; i < n; i++) {
-            IAudioSessionControl *control = nullptr;
-            IAudioSessionControl2 *control2 = nullptr;
-            DWORD owner = 0;
-            if (SUCCEEDED(listed->GetSession(i, &control)) &&
-                SUCCEEDED(control->QueryInterface(kIAudioSessionControl2, reinterpret_cast<void **>(&control2))) &&
-                SUCCEEDED(control2->GetProcessId(&owner)) && tree.count(owner) &&
-                SUCCEEDED(control->RegisterAudioSessionNotification(wake))) {
-              sessions.push_back(control);
-              control = nullptr;
-            }
-            if (control2) control2->Release();
-            if (control) control->Release();
-          }
-          listed->Release();
-        }
-        manager->Release();
-      }
-      device->Release();
-    }
-    list->Release();
-  }
-};
-
-// recheck is how often the follower reads the source with no word from
-// Windows, should a notification be missed.
-static const DWORD recheck = 10000;
+// What wakes the follower: Wake, Watched and recheck.
+#include "wake.h"
 
 // followSource reads the source each time Windows says something it reads
 // changed, and every 10 s, on a thread of its own: reading the devices can
@@ -611,28 +475,8 @@ static DWORD WINAPI followSource(void *arg) {
     bool active = false;
     float volume = -1;
     s->changed = sourceChanged(devices, *s, tree, active, volume);
-    if (trace) fprintf(stderr, "spytify-tap: follow: read after %s\n", why);
-    if (int(active) != wasActive) {
-      fprintf(stderr, "spytify-tap: process %lu %s\n", (unsigned long)s->pid,
-              active ? "plays to its output" : "has no active audio session");
-      wasActive = active;
-    }
-    // As --get-volume prints it: a change too small to show is none.
-    char now[16];
-    if (volume >= 0 && snprintf(now, sizeof now, "%.3f", volume) > 0 && strcmp(now, wasVolume) != 0) {
-      fprintf(stderr, "spytify-tap: volume %s\n", now);
-      memcpy(wasVolume, now, sizeof now);
-    }
-    if (s->changed) break;
-    DWORD w = WaitForSingleObject(wake->event, recheck);
-    // A change comes as a burst of notifications: one read for them all.
-    if (w == WAIT_OBJECT_0) Sleep(100);
-    ResetEvent(wake->event);
-    const bool newSessions = wake->sessions.exchange(false), newDevices = wake->devices.exchange(false);
-    const bool timeout = w != WAIT_OBJECT_0;
-    retree = newSessions || timeout;
-    rearm = newSessions || newDevices || timeout;
-    why = timeout ? "10 s" : newDevices ? "a device change" : newSessions ? "a new or closed audio session" : "a session's state or volume";
+    // What the read says, the wait, and what to read again.
+    #include "follow.inc"
   }
   watched.clear(wake);
   devices->UnregisterEndpointNotificationCallback(wake);
@@ -716,15 +560,9 @@ int wmain(int argc, wchar_t **argv) {
   format.wBitsPerSample = 32;
   format.nBlockAlign = format.nChannels * format.wBitsPerSample / 8;
   format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
-  // The engine holds this much while the loop waits on spytifyd, which
-  // stdout's writes block for: a reader that stalls longer (a garbage
-  // collection, the previous take's encode, a disk) made the engine drop
-  // audio at 20 ms (#839). Packets still come every period, so a larger
-  // buffer adds no latency.
-  const REFERENCE_TIME buffer = 10000000;  // 1 s, in 100 ns units
   hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
                           AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-                          buffer, 0, &format, nullptr);
+                          engineBuffer, 0, &format, nullptr);
   if (FAILED(hr)) return fail("IAudioClient::Initialize", hr);
   HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   hr = client->SetEventHandle(ready);
@@ -765,10 +603,6 @@ int wmain(int argc, wchar_t **argv) {
   bool sound = false;
   int heard = -1;
 
-  // With no packet coming (the player paused or silent) the loop wakes
-  // this often to write silence lag behind the clock: half the lag is
-  // soon enough, where 20 ms woke it 50 times a second (#850).
-  const DWORD idleWake = 50;
   HANDLE waits[2] = {ready, target};
   for (;;) {
     DWORD w = WaitForMultipleObjects(2, waits, FALSE, idleWake);
@@ -791,14 +625,8 @@ int wmain(int argc, wchar_t **argv) {
       UINT64 devicePos = 0, qpcPos = 0;
       hr = capture->GetBuffer(&data, &frames, &flags, &devicePos, &qpcPos);
       if (FAILED(hr)) return fail("IAudioCaptureClient::GetBuffer", hr);
-      packets++;
-      if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) gaps++;
-      if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
-        marked++;
-      } else {
-        const float *sample = reinterpret_cast<const float *>(data);
-        for (uint64_t i = 0; !sound && i < (uint64_t)frames * format.nChannels; i++) sound = sample[i] != 0;
-      }
+      // What the packet brings to the 2 s window.
+      #include "hear.inc"
       Placement p = place(written, frameAt(qpcPos), frames, (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) != 0, rate);
       out.zeros(p.zeros, frameBytes);
       if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
@@ -809,21 +637,8 @@ int wmain(int argc, wchar_t **argv) {
       written += p.zeros + frames - p.skip;
       capture->ReleaseBuffer(frames);
     }
-    QueryPerformanceCounter(&now);
-    uint64_t clock = frameAt(hundredNs(now.QuadPart));
-    if (clock > lag && clock - lag > written) {
-      out.zeros(clock - lag - written, frameBytes);
-      written = clock - lag;
-    }
-    if (clock >= windowEnd) {
-      int now = sound ? Sound : packets == 0 ? NoPackets : marked == packets ? MarkedSilent : Zeros;
-      if (now != heard) fprintf(stderr, "spytify-tap: %s from process %lu\n", heardText[now], (unsigned long)pid);
-      if (gaps > 0) fprintf(stderr, "spytify-tap: %llu packets followed audio the engine dropped: spytifyd read too late\n", (unsigned long long)gaps);
-      heard = now;
-      packets = marked = gaps = 0;
-      sound = false;
-      windowEnd = clock + window;
-    }
+    // Silence lag behind the clock, then what each 2 s of packets brought.
+    #include "tick.inc"
     if (!out.flush()) return 0;
     if (source->changed) return 3;
   }
