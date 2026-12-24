@@ -198,11 +198,13 @@ func TestSetRejectsInvalidAndUnknown(t *testing.T) {
 
 func TestTemplatePlaceholders(t *testing.T) {
 	d, _ := Lookup("output.template")
-	if _, err := d.Coerce("{track} {artist} - {title} ({year})"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Coerce("{track} {album_artist} - {album} - {title} ({artists})"); err != nil {
-		t.Fatal(err)
+	// Each placeholder the template takes is kept: {artists} and
+	// {album_artist} (#624), {artist}, its old name, and {year}, which the
+	// note no longer offers (#654).
+	for _, tmpl := range []string{"{track} {artist} - {title} ({year})", "{track} {album_artist} - {album} - {title} ({artists})"} {
+		if v, err := d.Coerce(tmpl); err != nil || v != tmpl {
+			t.Fatalf("%s saved as %q, %v", tmpl, v, err)
+		}
 	}
 	// An unknown placeholder is left out, and the rest is saved.
 	if v, err := d.Coerce("{album_artist} {discc} - {title}"); err != nil || v != "{album_artist}  - {title}" {
@@ -221,8 +223,10 @@ func TestTemplatePlaceholders(t *testing.T) {
 	if _, err := d.Coerce("{Title}"); err == nil {
 		t.Fatal("template with only {Title} accepted")
 	}
-	if _, err := d.Coerce("no placeholder"); err == nil {
-		t.Fatal("template without placeholder accepted")
+	// Its message offers no {year}: the player gives none on macOS or
+	// Windows, where it always wrote nothing (#654).
+	if _, err := d.Coerce("no placeholder"); err == nil || !strings.Contains(err.Error(), "{album_artist}") || strings.Contains(err.Error(), "{year}") {
+		t.Fatalf("template without placeholder: %v", err)
 	}
 }
 

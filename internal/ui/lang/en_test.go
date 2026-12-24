@@ -130,3 +130,11 @@ func TestEachSettingTextIsWrittenOnce(t *testing.T) {
 		t.Errorf("only %d texts read in settings.go", len(seen))
 	}
 }
+
+// The template's note leaves {year} out: the player gives no year on
+// macOS or Windows, so it always wrote nothing there (#654).
+func TestTheTemplatesNoteOffersNoYear(t *testing.T) {
+	if note := SettingTexts["output.template"].Note; !strings.Contains(note, "{album_artist}") || strings.Contains(note, "{year}") {
+		t.Errorf("note %q", note)
+	}
+}
