@@ -1,0 +1,18 @@
+# pausecases/session-starts-paused-at-zero-then-the-player-stops
+# option EndOnStop
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at -)
+       0ms  > player Paused pos=-1 (ring at 0)
+       0ms  state paused
+       0ms  take t-001 "A" start=0(0ms) length=132300(3000ms) awaiting-sound
+       0ms  > audio silence, 22050(500ms)
+     500ms  > player Stopped pos=-1 (ring at 0)
+     500ms  state waiting
+     500ms  take none
+     500ms  > capture stream closed
+     500ms  log info: capture stream ended
+     500ms  state idle
+--- jobs
+--- end: idle, 0 skipped, 0 ads, 0 overruns

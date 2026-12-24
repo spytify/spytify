@@ -265,3 +265,30 @@ func TestTracksHeardAsSilenceAreSkippedAsSilent(t *testing.T) {
 		}
 	}
 }
+
+// The recorder keeps a silence heard while the player played past the
+// session's end: the player heard check still fails after it, with what
+// was known then (#691).
+func TestThePlayerHeardCheckFailsAfterASilence(t *testing.T) {
+	tl := loadTimeline(t, "basic")
+	tl.Items = tl.Items[:1]
+	tl.Items[0].LengthMs, tl.Items[0].LeadMs, tl.Items[0].GapMs = 1500, 1500, 0
+	tl.LeadInMs, tl.TailMs = 0, 200
+	// newScenarioAt skips the test without ffmpeg: captureQuiet changes
+	// after it, so a skip leaves it as the tests that follow expect.
+	s := newScenarioAt(t, tl, nil, true)
+	old := captureQuiet
+	captureQuiet = 300 * time.Millisecond
+	t.Cleanup(func() { captureQuiet = old })
+	s.run(t, tl)
+	for _, c := range s.core.Info().Checks {
+		if c.ID != proto.CheckPlayerHeard {
+			continue
+		}
+		if c.OK || c.Facts["silent.any_sound"] != "no" {
+			t.Fatalf("after a session that heard only silence: %+v, want the check failing with what was known", c)
+		}
+		return
+	}
+	t.Fatal("no player heard check")
+}

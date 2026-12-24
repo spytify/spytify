@@ -401,6 +401,23 @@ func TestPinnedCutCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// The same, on a track paused at its start when the session began:
+		// the chunk forces its start, which announces it, and it is saved
+		// (#729).
+		"big-chunk-after-a-pause-at-the-start": func(r *rig) {
+			r.track(a, 0)
+			r.status(meta.Paused)
+			r.status(meta.Playing)
+			r.quiet(1500)
+			r.chunk = r.f.FramesFromMs(3000)
+			r.sound(1, 3000)
+			r.chunk = r.f.FramesFromMs(10)
+			r.quiet(500)
+			r.track(b, 0)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// A take that starts at its first sound hears none for 2.5 s: it
 		// starts where it was cut.
 		"no-sound-for-the-start-timeout": func(r *rig) {
@@ -501,6 +518,26 @@ func TestPinnedCutCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// The same, but 750 ms after the notice the capture brings 3950 ms
+		// in one chunk, more than the ring holds after the skip's window:
+		// to make room, B's cut is found before A is written past that
+		// window, and B still starts at the skip's edge (#744).
+		"skip-in-the-last-second-then-a-big-chunk": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(1900), 0.25))
+			r.play("square 20.5 dB lower", square(r.f, 50, 0.25*math.Pow(10, -20.5/20)))
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(100)-50, 0.25))
+			r.track(b, 0)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(750), 0.25))
+			r.chunk = r.f.FramesFromMs(3950)
+			silence := make([]byte, r.f.FramesFromMs(1800)*int64(r.f.FrameBytes()))
+			r.play("square at -12 dBFS, then silence", append(square(r.f, r.f.FramesFromMs(2150), 0.25), silence...))
+			r.chunk = r.f.FramesFromMs(10)
+			r.quiet(500)
+			r.status(meta.Stopped)
+		},
 		// S, 200 ms long, is skipped at once: B is named 50 ms after it,
 		// before any sound. S never played, so its take stays empty, and
 		// B starts at its first sound.
@@ -515,6 +552,24 @@ func TestPinnedCutCases(t *testing.T) {
 			r.track(b, 0)
 			r.quiet(250)
 			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// S, 1000 ms long, plays 800 ms of silence, then B is named 100 ms
+		// into its sound, gapless. S's whole sound did not play, so its end
+		// is searched from 300 ms before its declared end, as for any take,
+		// not from its first sound: B is cut in the silence before S's
+		// sound, and loses none of its start (#745).
+		"skipped-just-after-a-late-first-sound": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 3000)
+			r.track(info("/x/s", "S", 1000), 0)
+			r.quiet(800)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(100), 0.25))
+			r.track(b, 0)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(3000), 0.25))
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},

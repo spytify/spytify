@@ -116,6 +116,20 @@ func TestThePauseFadeThresholdSetting(t *testing.T) {
 	}
 }
 
+// A seam still waiting to be measured when the stream's format changes is
+// let go: its frame counts in the old stream, and measured in the new one
+// it could mark the next take (pause fade) for a dip it does not have
+// (#678).
+func TestAFormatChangeLetsThePendingSeamGo(t *testing.T) {
+	r := bareRig(t, nil, SessionOptions{})
+	r.s.formatChange(f44)
+	r.s.seam = f44.FramesFromMs(1500)
+	r.s.formatChange(pcm.Format{Rate: 48000, Channels: 2, Sample: pcm.S16LE})
+	if r.s.seam != 0 {
+		t.Fatalf("seam at frame %d after the format change, want none", r.s.seam)
+	}
+}
+
 // Pauses the timelines cannot play.
 func TestPinnedPauseCases(t *testing.T) {
 	a, b, c := info("/x/a", "A", 3000), info("/x/b", "B", 3000), info("/x/c", "C", 3000)
@@ -312,6 +326,14 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.status(meta.Paused)
 			r.quiet(500)
 			r.stop(true)
+		},
+		// The player stops before A ever played: A leaves no take, and
+		// nothing is said skipped (#729).
+		"session-starts-paused-at-zero-then-the-player-stops": func(r *rig) {
+			r.track(a, 0)
+			r.status(meta.Paused)
+			r.quiet(500)
+			r.status(meta.Stopped)
 		},
 		// Paused before the first track's first sound, while its start is
 		// still searched.

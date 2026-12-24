@@ -278,6 +278,21 @@ func TestPinnedStarts(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		}},
+		// The player quits before Play, then comes back and plays with no
+		// track named: the track it showed went with it, and is not
+		// recorded (#731).
+		"session-starts-on-a-stopped-player-that-quits": {endOnStop, nil, func(r *rig) {
+			r.track(trackA, 0)
+			r.status(meta.Stopped)
+			r.quiet(300)
+			r.send(meta.Event{Kind: meta.PlayerGone, PositionMs: -1})
+			r.quiet(300)
+			r.send(meta.Event{Kind: meta.PlayerAppeared, PositionMs: -1})
+			r.status(meta.Playing)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		}},
 		"status-before-any-track": {endOnStop, nil, func(r *rig) {
 			r.status(meta.Playing)
 			r.quiet(300)
@@ -399,6 +414,24 @@ func TestPinnedTrackChanges(t *testing.T) {
 			r.send(meta.Event{Kind: meta.TrackChanged, Track: trackA, PositionMs: 0, Restart: true})
 			r.rewind(1)
 			r.sound(1, 3000)
+			r.quiet(500)
+			r.track(trackB, 0)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		}},
+		// A is started over 1.5 s in, and the player tells it twice, 100 ms
+		// apart, before its cut is found: the second notice folds into the
+		// change still pending, and A has one take, whole, from where it
+		// started over, with no empty take before it (#740).
+		"restart-told-twice": {endOnStop, nil, func(r *rig) {
+			playA(r)
+			r.sound(1, 500)
+			r.send(meta.Event{Kind: meta.TrackChanged, Track: trackA, PositionMs: 0, Restart: true})
+			r.rewind(1)
+			r.sound(1, 100)
+			r.send(meta.Event{Kind: meta.TrackChanged, Track: trackA, PositionMs: 0, Restart: true})
+			r.sound(1, 2900)
 			r.quiet(500)
 			r.track(trackB, 0)
 			r.sound(2, 3000)

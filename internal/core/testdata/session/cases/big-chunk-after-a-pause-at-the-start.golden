@@ -1,0 +1,30 @@
+# cases/big-chunk-after-a-pause-at-the-start
+# option EndOnStop
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at -)
+       0ms  > player Paused pos=-1 (ring at 0)
+       0ms  state paused
+       0ms  take t-001 "A" start=0(0ms) length=132300(3000ms) awaiting-sound
+       0ms  > player Playing pos=-1 (ring at 0)
+       0ms  state recording
+       0ms  > audio silence, 66150(1500ms)
+    1500ms  > audio music 1 at 0ms, 132300(3000ms)
+    4500ms  started t-001 "A" artist="Artist" album="Album" length=3000ms source=44100/2
+    4500ms  take t-001 "A" start=0(0ms) length=132300(3000ms)
+    4500ms  > audio silence, 22050(500ms)
+    5000ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 220500)
+    5000ms  log debug: cut for "B" at 4500 ms (kind 1, noticed at 5000 ms, window 2700..4803 ms)
+    5000ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+    5000ms  take t-002 "B" start=198450(4500ms) length=132300(3000ms)
+    5000ms  > audio music 2 at 0ms, 132300(3000ms)
+    8000ms  > audio silence, 66150(1500ms)
+    9500ms  > player Stopped pos=-1 (ring at 418950)
+    9500ms  state waiting
+    9500ms  state idle
+    9500ms  take none
+--- jobs
+job t-001 "A" played=198450(4500ms) length=132300(3000ms) wav=198450 crc=202bcb9a
+job t-002 "B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=c244853d
+--- end: idle, 0 skipped, 0 ads, 0 overruns
