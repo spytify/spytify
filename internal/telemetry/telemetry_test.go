@@ -532,6 +532,19 @@ func TestScrubberOutputFromHome(t *testing.T) {
 	}
 }
 
+// A home folder written with slashes, as a Git Bash script exports it on
+// Windows, is left out of the paths built from it, which have backslashes.
+func TestScrubberHomeWrittenWithSlashes(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("HOME", filepath.ToSlash(home))
+	t.Setenv("USERPROFILE", filepath.ToSlash(home))
+	s := NewScrubber()
+	path := filepath.Join(home, "Music", "x.flac")
+	if got, want := s.String(path), filepath.Join("~", "Music", "x.flac"); got != want {
+		t.Errorf("String(%q) = %q, want %q", path, got, want)
+	}
+}
+
 func TestEnvironment(t *testing.T) {
 	if environment("v2.0.0-alpha.dev") != "development" || environment("v2.0.0-alpha+3f2c1d") != "development" || environment("v2.0.0-alpha.3") != "production" {
 		t.Error("environments")

@@ -56,8 +56,12 @@ func NewScrubber() *Scrubber {
 	s := &Scrubber{}
 	if home, err := os.UserHomeDir(); err == nil && len(home) > 1 {
 		s.home = []string{home}
-		if slash := filepath.ToSlash(home); slash != home {
-			s.home = append(s.home, slash)
+		// A home folder written with slashes on Windows still names the
+		// paths built from it, which have backslashes.
+		for _, h := range []string{filepath.Clean(home), filepath.ToSlash(home)} {
+			if !slices.Contains(s.home, h) {
+				s.home = append(s.home, h)
+			}
 		}
 	}
 	if u, err := user.Current(); err == nil {
