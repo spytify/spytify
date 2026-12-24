@@ -32,8 +32,10 @@ type coverCopies struct {
 	pending map[string]bool
 	// looking holds the tracks look is looking for, among pending.
 	looking map[string]bool
-	// done counts the copies made or found, for the Record list to redraw:
-	// it draws its rows again only when they or covers.loads() change.
+	// done counts the copies made or found, and the lookups that found
+	// none, for the Record list to redraw: it draws its rows again only
+	// when they or covers.loads() change. A row drawn while look looked
+	// showed no cover, and draws the player's once its lookup found none.
 	done   int
 	loaded func()
 }
@@ -81,14 +83,15 @@ func (c *coverCopies) look(dir string, ids []string) {
 // found ends the lookup or copy of track id with its copy p, "" for none.
 func (c *coverCopies) found(id, p string) {
 	c.mu.Lock()
+	redraw := p != "" || c.looking[id]
 	delete(c.pending, id)
 	delete(c.looking, id)
 	c.paths[id] = p
-	if p != "" {
+	if redraw {
 		c.done++
 	}
 	c.mu.Unlock()
-	if p != "" && c.loaded != nil {
+	if redraw && c.loaded != nil {
 		c.loaded()
 	}
 }
