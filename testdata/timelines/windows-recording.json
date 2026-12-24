@@ -1,0 +1,15 @@
+{
+  "name": "windows-recording",
+  "seed": 21,
+  "lead_in_ms": 500,
+  "tail_ms": 1500,
+  "items": [
+    {"artist": "Lune Vasquez", "title": "Ça plane", "album": "Été indien", "track_number": 1, "length_ms": 3300, "gap_ms": 500},
+    {"artist": "Lune Vasquez", "title": "Short One", "album": "Été indien", "track_number": 2, "length_ms": 2300, "gap_ms": 500},
+    {"artists": ["Okon Reyes", "Mila Strand"], "title": "Hold That Thought", "album": "Pause Button", "track_number": 1, "length_ms": 4000, "gap_ms": 500, "pause_at_ms": 1200, "pause_ms": 2000},
+    {"artist": "Okon Reyes", "title": "From the Top", "album": "Pause Button", "track_number": 2, "length_ms": 5000, "gap_ms": 500},
+    {"kind": "ad", "artist": "Sponsor", "title": "Advertisement", "length_ms": 2000, "gap_ms": 300},
+    {"artist": "Tess Morrow", "title": "Skip Ahead", "album": "Aux.", "track_number": 1, "length_ms": 5000, "gap_ms": 500, "seek_at_ms": 1000, "seek_to_ms": 3700},
+    {"artist": "Tess Morrow", "title": "What? Now: Live", "album": "Aux.", "track_number": 2, "length_ms": 3000, "gap_ms": 2000}
+  ]
+}
