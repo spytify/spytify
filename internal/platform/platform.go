@@ -31,6 +31,13 @@ func (b Backends) logf(format string, args ...any) {
 type Fake struct {
 	Timeline *fake.Timeline
 	Realtime bool
+	// Control sends the timeline's actions, each when the stream reaches
+	// its moment, as a client sends player.control: the recorder's own
+	// Control, as the scenario tests send them. Nil sends them to the
+	// player alone.
+	Control func(proto.PlayerCmd) error
+	// Logf receives a line for each action sent.
+	Logf func(format string, args ...any)
 }
 
 func (f Fake) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
@@ -39,6 +46,24 @@ func (f Fake) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
 		return nil, nil, err
 	}
 	b := fake.NewBackend(p)
+	send := f.Control
+	if send == nil {
+		send = b.Control
+	}
+	for _, a := range f.Timeline.Actions {
+		at, cmd := a.AtMs, proto.PlayerCmd(a.Cmd)
+		p.At(at, func() {
+			err := send(cmd)
+			if f.Logf == nil {
+				return
+			}
+			if err != nil {
+				f.Logf("timeline: player.control %s at %d ms: %v", cmd, at, err)
+				return
+			}
+			f.Logf("timeline: player.control %s at %d ms", cmd, at)
+		})
+	}
 	return b, b, nil
 }
 

@@ -70,12 +70,14 @@ func run() int {
 
 	var backends core.Backends
 	var findProcess func(target.Target) (target.Process, bool)
+	var tl *fake.Timeline
 	if *fakePath != "" {
 		// The fake player lives inside the daemon.
 		findProcess = func(target.Target) (target.Process, bool) {
 			return target.Process{PID: os.Getpid(), Name: "fakeplayer"}, true
 		}
-		tl, err := fake.Load(*fakePath)
+		var err error
+		tl, err = fake.Load(*fakePath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "spytifyd:", err)
 			return 2
@@ -88,7 +90,6 @@ func run() int {
 				overrides[k] = v
 			}
 		}
-		backends = platform.Fake{Timeline: tl, Realtime: *fakeRealtime}
 	}
 	if err := env.Validate(); err != nil {
 		fmt.Fprintln(os.Stderr, "spytifyd:", err)
@@ -124,11 +125,18 @@ func run() int {
 		}
 		return 2
 	}
-	if backends == nil {
+	var c *core.Core
+	if tl != nil {
+		// The timeline's actions reach the recorder as a client's
+		// player.control, as in the scenario tests. A session runs only
+		// once c is set.
+		backends = platform.Fake{Timeline: tl, Realtime: *fakeRealtime, Logf: log.Infof,
+			Control: func(cmd proto.PlayerCmd) error { return c.Control(cmd) }}
+	} else {
 		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper, MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) }}
 	}
 
-	c := core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess})
+	c = core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess})
 	events, closeEvents, err := eventSink(*eventsPath)
 	if err != nil {
 		log.Errorf("--events: %v", err)
