@@ -105,10 +105,30 @@ func NewPlayer(tl *Timeline, realtime bool) (*Player, error) {
 			tl.Items[i].LengthMs = f.MsFromFrames(int64(len(data) / f.FrameBytes()))
 		}
 	}
+	if err := tl.checkStart(); err != nil {
+		return nil, err
+	}
+	if st := tl.Start; st != nil {
+		p.begin(*st)
+		return p, nil
+	}
 	p.push(0, meta.Event{Kind: meta.TrackChanged, PositionMs: -1})
 	p.push(0, meta.Event{Kind: meta.StatusChanged, Status: meta.Stopped, PositionMs: -1})
 	p.schedule(0, 0, true)
 	return p, nil
+}
+
+// begin starts the stream where st puts the player, as a real player is
+// read when a session begins: its item, as far in as it is, then its
+// status.
+func (p *Player) begin(st Start) {
+	f := p.formats[st.Item]
+	p.scheduleItems(st.Item, 0, false, false, f.FramesFromMs(st.AtMs), true)
+	status := meta.Playing
+	if st.Paused {
+		status, p.paused = meta.Paused, true
+	}
+	p.push(0, meta.Event{Kind: meta.StatusChanged, Status: status, PositionMs: st.AtMs})
 }
 
 // Info returns the metadata the player exposes for item i.
@@ -158,6 +178,13 @@ func (p *Player) schedule(from int, base int64, first bool) {
 // scheduleFrom is schedule; restart marks the first item's TrackChanged as
 // the same item started over.
 func (p *Player) scheduleFrom(from int, base int64, first, restart bool) {
+	p.scheduleItems(from, base, first, restart, 0, !first && p.status == meta.Playing)
+}
+
+// scheduleItems is scheduleFrom for a first item already into frames in,
+// told at once at that position; playing says the player is known to play,
+// so no Playing is told before the first item.
+func (p *Player) scheduleItems(from int, base int64, first, restart bool, into int64, playing bool) {
 	items := p.tl.Items
 	pos := base
 	if first && p.tl.LeadInMs > 0 {
@@ -173,25 +200,32 @@ func (p *Player) scheduleFrom(from int, base int64, first, restart bool) {
 		}
 		return x
 	}
-	playing := !first && p.status == meta.Playing
 	for i := from; i < len(items); i++ {
 		it := items[i]
 		f := p.formats[i]
 		total := int64(len(p.audio[i]) / f.FrameBytes())
+		// skip is how far into the item the stream begins.
+		skip := int64(0)
+		if i == from {
+			skip = into
+		}
 		offset := it.NotifyOffsetMs
 		if it.JitterMs > 0 {
 			offset += p.rng.Int63n(2*it.JitterMs+1) - it.JitterMs
 		}
 		notify := at(pos, f, offset)
+		if skip > 0 {
+			notify = pos
+		}
 		if !playing {
 			p.push(notify, meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: -1})
 			playing = true
 		}
-		p.push(notify, meta.Event{Kind: meta.TrackChanged, Track: p.Info(i), PositionMs: 0, Restart: restart && i == from})
+		p.push(notify, meta.Event{Kind: meta.TrackChanged, Track: p.Info(i), PositionMs: f.MsFromFrames(skip), Restart: restart && i == from})
 		pauseAt := f.FramesFromMs(it.PauseAtMs)
-		if it.PauseMs > 0 && pauseAt > 0 && pauseAt < total {
-			p.spans = append(p.spans, span{format: f, frames: pauseAt, owner: i, audio: true})
-			pos += pauseAt
+		if it.PauseMs > 0 && pauseAt > skip && pauseAt < total {
+			p.spans = append(p.spans, span{format: f, frames: pauseAt - skip, owner: i, audio: true, from: skip})
+			pos += pauseAt - skip
 			p.push(at(pos, f, it.PauseNotifyMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: it.PauseAtMs})
 			pf := f.FramesFromMs(it.PauseMs)
 			if p.tl.PauseSilence {
@@ -203,16 +237,16 @@ func (p *Player) scheduleFrom(from int, base int64, first, restart bool) {
 			p.push(at(pos, f, it.DesyncMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: it.PauseAtMs})
 			p.spans = append(p.spans, span{format: f, frames: total - pauseAt, owner: i, audio: true, from: pauseAt})
 			pos += total - pauseAt
-		} else if seekAt := f.FramesFromMs(it.SeekAtMs); seekAt > 0 && seekAt < total {
+		} else if seekAt := f.FramesFromMs(it.SeekAtMs); seekAt > skip && seekAt < total {
 			seekTo := min(f.FramesFromMs(it.SeekToMs), total)
-			p.spans = append(p.spans, span{format: f, frames: seekAt, owner: i, audio: true})
-			pos += seekAt
+			p.spans = append(p.spans, span{format: f, frames: seekAt - skip, owner: i, audio: true, from: skip})
+			pos += seekAt - skip
 			p.push(pos, meta.Event{Kind: meta.Seeked, Track: p.Info(i), PositionMs: it.SeekToMs})
 			p.spans = append(p.spans, span{format: f, frames: total - seekTo, owner: i, audio: true, from: seekTo})
 			pos += total - seekTo
 		} else {
-			p.spans = append(p.spans, span{format: f, frames: total, owner: i, audio: true})
-			pos += total
+			p.spans = append(p.spans, span{format: f, frames: total - skip, owner: i, audio: true, from: skip})
+			pos += total - skip
 		}
 		if it.GapMs > 0 {
 			// A player opens the next item's stream when this one ends, so

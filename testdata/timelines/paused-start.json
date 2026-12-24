@@ -1,0 +1,14 @@
+{
+  "name": "paused-start",
+  "seed": 15,
+  "tail_ms": 1500,
+  "start": {"item": 0, "at_ms": 980, "paused": true},
+  "items": [
+    {"artist": "Ada Okoro", "title": "Paused Just In", "album": "Midway", "length_ms": 8000, "gap_ms": 800},
+    {"artist": "Ada Okoro", "title": "Next in Line", "album": "Midway", "length_ms": 6000, "gap_ms": 1000, "notify_offset_ms": 300}
+  ],
+  "expect": [
+    {"item": 0, "saved": true},
+    {"item": 1, "saved": true}
+  ]
+}
