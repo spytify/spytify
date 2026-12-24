@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/spytify/spytify/internal/encode"
+	"github.com/spytify/spytify/internal/fake"
 	"github.com/spytify/spytify/internal/testkit"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -73,6 +76,84 @@ func TestATakeKeptAfterTheSessionHasItsCover(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(s.out, ".spytify", "cover-*")); len(left) > 0 {
 		t.Fatalf("covers left behind: %v", left)
 	}
+}
+
+// A take held as a session ended, kept during the next one, gets its own
+// cover: the next session copies the player's file covers under the names
+// the last one's copies had, once those are gone (#574).
+func TestATakeKeptDuringTheNextSessionHasItsOwnCover(t *testing.T) {
+	art := filepath.Join(t.TempDir(), "art.jpg")
+	var pictures [2][]byte
+	for i, name := range []string{"cover-01.jpg", "cover-02.jpg"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "covers", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pictures[i] = b
+	}
+	var tls []*fake.Timeline
+	for range 2 {
+		tl := loadTimeline(t, "basic")
+		for i := range tl.Items {
+			tl.Items[i].Art = art
+		}
+		tls = append(tls, tl)
+	}
+	s, ff := fakeSessions(t, tls, "gate", map[string]any{"tags.cover": true, "recorder.duplicates": "suffix"})
+	// Once the held take is known, it is kept as the next session's first
+	// track starts, before anything of that session is saved.
+	var held atomic.Value
+	var kept atomic.Bool
+	s.events.onEvent = func(ev proto.Event) {
+		id, _ := held.Load().(string)
+		var tr proto.TrackStartedEvent
+		if id == "" || ev.Method != proto.EventTrackStarted || ev.Decode(&tr) != nil || !kept.CompareAndSwap(false, true) {
+			return
+		}
+		if err := s.core.Keep(id); err != nil {
+			t.Errorf("keep during the next session: %v", err)
+		}
+	}
+	if err := os.WriteFile(art, pictures[0], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
+	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 1)
+	id := idOf(s, "Paper Lanterns")
+	// The first session's take is saved, and its copies of the covers go.
+	ff.open(t)
+	finished(t, s, idOf(s, "Midnight Ferry"))
+	waitFor(t, func() bool {
+		left, _ := filepath.Glob(filepath.Join(s.out, ".spytify", "cover-*"))
+		return len(left) == 0
+	}, "end to the first session's copies of its covers")
+	nextSecond()
+	if err := os.WriteFile(art, pictures[1], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	held.Store(id)
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 2)
+	s.core.Wait()
+	if f := finished(t, s, id); !f.Partial {
+		t.Fatalf("kept %+v", f)
+	}
+	want := fmt.Sprintf("cover=%08x", crc32.ChecksumIEEE(pictures[0]))
+	for _, r := range ff.runs() {
+		if strings.Contains(r, "title=Paper Lanterns (partial)") {
+			if !strings.HasSuffix(r, want) {
+				t.Fatalf("the kept take was encoded with %q, want its own %s\n%s", r[strings.LastIndex(r, " ")+1:], want, s.logs)
+			}
+			return
+		}
+	}
+	t.Fatalf("no run for the kept take in %q", ff.runs())
 }
 
 // Only the last take cut short can be kept, and only until the next track
