@@ -187,6 +187,47 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
+		// The player fades out as it pauses at A's very end, B is named
+		// while paused, and B fades in as play resumes. The dip is where A
+		// ends and B begins, found while B's cut is still searched: it is
+		// not measured, and A, whole, is not marked (pause fade) (#678).
+		"fades-around-a-pause-at-the-end-of-a-track": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 2850)
+			r.status(meta.Paused)
+			r.fade(1, 150, true)
+			r.quiet(500)
+			r.track(b, 0)
+			r.quiet(500)
+			r.status(meta.Playing)
+			r.fade(2, 60, false)
+			r.sound(2, 2940)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// B starts quietly, gapless after a loud A, and the player pauses
+		// 200 ms into it, with no fade. The sound after the pause comes in
+		// one chunk too big for the ring, which finds B's cut while A's end
+		// is still there: a pause under 300 ms into B is not measured
+		// against A's sound, and B is not marked (pause fade) (#678).
+		"pause-in-a-quiet-intro-then-a-big-chunk": func(r *rig) {
+			r.status(meta.Playing)
+			r.track(a, 0)
+			r.quiet(500)
+			r.play("square at -12 dBFS", square(r.f, r.f.FramesFromMs(3000), 0.25))
+			r.track(info("/x/b", "B", 3800), 0)
+			r.play("square at -40 dBFS", square(r.f, r.f.FramesFromMs(200), 0.01))
+			r.status(meta.Paused)
+			r.quiet(500)
+			r.status(meta.Playing)
+			r.chunk = r.f.FramesFromMs(3600)
+			r.play("square at -40 dBFS, then at -12 dBFS", append(square(r.f, r.f.FramesFromMs(100), 0.01), square(r.f, r.f.FramesFromMs(3500), 0.25)...))
+			r.chunk = r.f.FramesFromMs(10)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
 		// The session starts on a paused track.
 		"session-starts-paused-mid-track": func(r *rig) {
 			r.track(a, 1000)

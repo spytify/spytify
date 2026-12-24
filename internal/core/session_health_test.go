@@ -198,7 +198,8 @@ func TestASilenceBeforeAnyTrackStartedHasNoTrackAge(t *testing.T) {
 // first sound, on every system: a player muted in its own volume or in the
 // system's mixer gives silence, as macOS does when System Audio Recording
 // was refused. Not while the player is paused, nor while the session mutes
-// an ad. The clock is moved by setting when the last sound came.
+// an ad. The clock is moved by setting when the last sound came, and when
+// the track started.
 func TestPinnedSilentCapture(t *testing.T) {
 	silent := capture.Chunk{Data: make([]byte, f44.FramesFromMs(10)*int64(f44.FrameBytes())), Format: f44}
 	loud := capture.Chunk{Data: slices.Repeat([]byte{0x00, 0x40}, len(silent.Data)/2), Format: f44}
@@ -219,25 +220,30 @@ func TestPinnedSilentCapture(t *testing.T) {
 	s.onMeta(ctx, statusEvent(meta.Playing))
 	s.onChunk(silent)
 	s.onTick()
-	s.lastSound = long
-	s.onTick()
-	s.onChunk(silent)
-	s.onTick()
-	s.onChunk(loud)
+	// Paused, then over an ad, before the track was ever heard: silence
+	// for long enough would be reported if the player played it (#691).
 	s.onMeta(ctx, statusEvent(meta.Paused))
+	s.onChunk(silent)
 	s.lastSound = long
 	s.onTick()
 	s.onMeta(ctx, statusEvent(meta.Playing))
 	s.setState(proto.StateAd)
+	s.onChunk(silent)
 	s.lastSound = long
 	s.onTick()
+	// The clock starts again after the ad.
 	s.setState(proto.StateRecording)
+	s.onChunk(silent)
+	s.lastSound, s.trackStarted = long, long
 	s.onTick()
+	s.onChunk(silent)
+	s.onTick()
+	s.onChunk(loud)
 	s.onChunk(loud)
 	// The player heard check is told of the silence, and of the
 	// first sound; a later sound tells it nothing new.
-	want := append(append([]string{"state waiting"}, reported...), "state paused", "state waiting",
-		"state ad", "log info: mute ads: on, volume set in N ms", "state recording", "log info: mute ads: off, volume set in N ms")
+	want := append([]string{"state waiting", "state paused", "state waiting",
+		"state ad", "log info: mute ads: on, volume set in N ms", "state recording", "log info: mute ads: off, volume set in N ms"}, reported...)
 	wantTold := []bool{true, false}
 	if got := r.lines(); !slices.Equal(got, want) {
 		t.Fatalf("trace:\n%q\nwant:\n%q", got, want)
