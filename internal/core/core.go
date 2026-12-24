@@ -109,6 +109,10 @@ type Core struct {
 	running  bool
 	pid      int
 	shutdown func()
+
+	// endingWait is how long a start waits for the last session, once it
+	// said idle, to close its capture and give its place up.
+	endingWait time.Duration
 }
 
 // New builds a core; ffmpeg is located now and reported by core.info.
@@ -125,6 +129,7 @@ func New(o Options) *Core {
 		c.find, c.alive = target.FindProcess, target.Running
 	}
 	c.keep = &keeper{emit: c.emit}
+	c.endingWait = 5 * time.Second
 	c.ffmpeg, c.ffErr = encode.Find(o.Env.FFmpeg)
 	o.Log.SetEmitter(c.emit)
 	c.fin = c.newFinisher()
@@ -533,9 +538,21 @@ func (c *Core) applied(changed map[string]any) {
 // starting, ffmpeg is missing, or the player cannot be found or launched.
 // Opening the player takes a second or more: a start that came meanwhile,
 // as from Record clicked twice, would have run a second session on the
-// same tracks and files (#969, #970).
+// same tracks and files (#969, #970). The last session says idle before it
+// has closed its capture and given its place up: a start then, as from
+// Record clicked once the window says idle, waits for it.
 func (c *Core) StartSession(opts SessionOptions) (string, error) {
 	c.mu.Lock()
+	if s, done := c.sess, c.done; s != nil && s.ended.Load() {
+		c.mu.Unlock()
+		t := time.NewTimer(c.endingWait)
+		select {
+		case <-done:
+		case <-t.C:
+		}
+		t.Stop()
+		c.mu.Lock()
+	}
 	switch {
 	case c.sess != nil:
 		c.mu.Unlock()

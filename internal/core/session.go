@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spytify/spytify/internal/capture"
@@ -124,6 +125,9 @@ type Session struct {
 	id   string
 	deps sessionDeps
 	opts SessionOptions
+	// ended is set as Run says idle, which is before the core has closed
+	// the capture and taken the session off: a start meanwhile waits.
+	ended atomic.Bool
 
 	ring *Ring
 	// written holds what write takes from the ring, reused at each call.
@@ -414,6 +418,7 @@ func (s *Session) Run(ctx context.Context, frames <-chan capture.Chunk, events <
 			_ = os.Remove(p)
 		}
 	})
+	s.ended.Store(true)
 	s.setState(proto.StateIdle)
 }
 
