@@ -2,6 +2,8 @@ package fake
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"math/rand"
 	"net/url"
 	"path/filepath"
@@ -453,7 +455,7 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			if sp.audio {
 				a := p.audio[sp.owner]
 				from := (sp.from + p.off) * fb
-				data = a[from : from+n*fb]
+				data = p.level(a[from:from+n*fb], sp.format, sp.owner, sp.from+p.off)
 			} else {
 				data = make([]byte, n*fb)
 			}
@@ -475,6 +477,41 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 		}
 		p.pace(ctx, start, played)
 	}
+}
+
+// level is data, frames of item owner's audio from frame at, as the player
+// plays them: at its volume, which Spytify sets (recorder.mute_ads,
+// full_volume), and as zeros where the item is muted in the player's own
+// volume. data itself is the item's and is never changed.
+func (p *Player) level(data []byte, f pcm.Format, owner int, at int64) []byte {
+	it := p.tl.Items[owner]
+	n := int64(len(data) / f.FrameBytes())
+	muteFrom, muteTo := int64(0), int64(0)
+	if it.MuteMs > 0 {
+		muteFrom = max(f.FramesFromMs(it.MuteAtMs)-at, 0)
+		muteTo = min(f.FramesFromMs(it.MuteAtMs+it.MuteMs)-at, n)
+	}
+	if p.volume == 1 && muteFrom >= muteTo {
+		return data
+	}
+	out := make([]byte, len(data))
+	if p.volume != 0 {
+		for i := range len(data) / f.Sample.Bytes() {
+			switch f.Sample {
+			case pcm.F32LE:
+				v := math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
+				binary.LittleEndian.PutUint32(out[i*4:], math.Float32bits(v*float32(p.volume)))
+			default:
+				v := float64(int16(binary.LittleEndian.Uint16(data[i*2:])))
+				binary.LittleEndian.PutUint16(out[i*2:], uint16(int16(math.Round(v*p.volume))))
+			}
+		}
+	}
+	if muteFrom < muteTo {
+		fb := int64(f.FrameBytes())
+		clear(out[muteFrom*fb : muteTo*fb])
+	}
+	return out
 }
 
 func (p *Player) pace(ctx context.Context, start time.Time, played time.Duration) {
