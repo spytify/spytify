@@ -230,6 +230,12 @@ jobs:
         with:
           name: spytify-windows
           path: dist/windows/
+      # For windows-smoke alone; no download has it.
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/player/fakeplayer.exe ./cmd/fakeplayer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-player
+          path: dist/player/
 
   # The executables windows-build ships, run on a real Windows.
   windows-smoke:
@@ -352,10 +358,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: src
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            testdata/timelines
       - name: An audio output for the runner (the Scream virtual driver)
         shell: pwsh
         run: src/scripts/ci/windows-audio-device.ps1
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-player
+          path: player
+      - name: The capture helper sends a player to an output, and gives its own back when nobody reads it any more
+        shell: pwsh
+        run: src/scripts/ci/windows-route.ps1 -Folder . -Player player/fakeplayer.exe -Timelines src/testdata/timelines
       - name: The capture helper records a process playing a tone at its output's mix rate, pins its volume, and says what it hears and its volume while it runs
         run: |
           # A process playing, by its Windows PID (bash's $! is not one).
@@ -650,7 +665,9 @@ jobs:
           - name: timelines 2
             tests: "-run TestRecordFakePlayer -skip 'TestRecordFakePlayer/^(basic|jitter|control|quiet-start)$'"
           - name: app
-            tests: "-skip TestRecordFakePlayer"
+            tests: "-skip 'TestRecordFakePlayer|TestProtected'"
+          - name: virtual output
+            tests: "-run TestProtected"
     steps:
       - uses: actions/checkout@v7
       - name: Install PipeWire, WirePlumber, D-Bus and ffmpeg
@@ -695,4 +712,4 @@ jobs:
           . scripts/pipewire-session.sh
           pipewire-pulse >"$XDG_RUNTIME_DIR/pipewire-pulse.log" 2>&1 &
           for i in $(seq 50); do pactl info >/dev/null 2>&1 && break; sleep 0.1; done
-          go test -tags integration -v -count=1 -run TestTheCaptureAddsNoConversionToA44100HzSource ./internal/capture/
+          go test -tags integration -v -count=1 -run 'TestTheCaptureAddsNoConversionToA44100HzSource|TestTheCable' ./internal/capture/

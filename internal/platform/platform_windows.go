@@ -5,6 +5,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
@@ -19,7 +20,15 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 		//lint:ignore ST1005 the app's error dialog shows it to the user as written
 		return nil, nil, fmt.Errorf("Windows build %d has no process loopback capture; Windows 10 version 2004 or later is needed", build)
 	}
-	c, err := capture.NewWindows(b.TapHelper, target.FindProcess, b.logf)
+	var route capture.Route
+	var cable func(pid int) (to, own string)
+	if b.ProtectOutput != nil && b.ProtectOutput() {
+		if r, ok := b.route(); ok {
+			route = r
+			cable = func(pid int) (string, string) { return router.Engage(route, pid) }
+		}
+	}
+	c, err := capture.NewWindows(b.TapHelper, target.FindProcess, cable, b.logf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -30,7 +39,45 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 	if helper, err := capture.FindTapHelper(b.TapHelper); err == nil {
 		m.Mixer = mixer{helper: helper, t: t, capture: c}
 	}
+	if cable != nil {
+		return routed{Helper: c, back: func() { router.Restore(route, pidOf(t)) }}, m, nil
+	}
 	return c, m, nil
+}
+
+// router is the one route there is: a session's, or what a crash left.
+var router = capture.NewRouter()
+
+// routed is a capture that gives the player its own output back when it
+// closes.
+type routed struct {
+	*capture.Helper
+	back func()
+}
+
+func (r routed) Close() error {
+	err := r.Helper.Close()
+	r.back()
+	return err
+}
+
+func (b Backends) route() (capture.Route, bool) {
+	helper, err := capture.FindTapHelper(b.TapHelper)
+	return capture.Route{Helper: helper, State: filepath.Join(b.StateDir, "route.json"), Logf: b.logf}, err == nil && b.StateDir != ""
+}
+
+// pidOf is the player's, 0 when it does not run.
+func pidOf(t target.Target) int {
+	p, _ := target.FindProcess(t)
+	return p.PID
+}
+
+// Recover gives the player its own output back when a crash left it on the
+// virtual cable.
+func (b Backends) Recover(t target.Target) {
+	if r, ok := b.route(); ok {
+		router.Recover(r, pidOf(t))
+	}
 }
 
 // mixer reaches the player's audio sessions through spytify-tap.exe: the

@@ -77,6 +77,8 @@ var (
 	RecorderTargetLufs = Key{"recorder.target_lufs"}
 	// RecorderPauseOnDiskFull is recorder.pause_on_disk_full, "Pause player when disk is full" in Settings.
 	RecorderPauseOnDiskFull = Key{"recorder.pause_on_disk_full"}
+	// PlayerProtectOutput is player.protect_output, "Record through a virtual output (Windows, Linux)" in Settings.
+	PlayerProtectOutput = Key{"player.protect_output"}
 	// PlayerMuteOutput is player.mute_output, "Mute the player on this computer while recording (macOS, Linux)" in Settings.
 	PlayerMuteOutput = Key{"player.mute_output"}
 

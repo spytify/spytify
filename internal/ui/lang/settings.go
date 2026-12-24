@@ -46,6 +46,7 @@ var SettingTexts = map[string]Setting{
 	"recorder.session_timer":           {Label: "Stop the session after (0s = never)"},
 	"recorder.target_lufs":             {Label: "Target loudness (LUFS)"},
 	"recorder.pause_on_disk_full":      {Label: "Pause player when disk is full"},
+	"player.protect_output":            {Label: "Record through a virtual output (Windows, Linux)", Note: "Keeps recording well when your headset or speakers change. Uses VB-CABLE on Windows."},
 	"player.mute_output":               {Label: "Mute the player on this computer while recording (macOS, Linux)", Note: "The files are recorded as usual; only the speakers stay silent."},
 	"recorder.mute_ads":                {Label: "Mute ads"},
 	"recorder.skip_short_untitled":     {Label: "Treat items shorter than N seconds with no album as ads (0 = off)", Note: "Podcast episodes are always recorded; 0 records short clips too."},

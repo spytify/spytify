@@ -17,6 +17,11 @@ type Backends struct {
 	TapHelper string
 	// MuteOutput reads player.mute_output when a session starts.
 	MuteOutput func() bool
+	// ProtectOutput reads player.protect_output when a session starts, on
+	// Windows and Linux; on Windows, StateDir keeps the player's own output
+	// meanwhile.
+	ProtectOutput func() bool
+	StateDir      string
 }
 
 func (b Backends) mute() bool { return b.MuteOutput != nil && b.MuteOutput() }

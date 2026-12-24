@@ -48,6 +48,7 @@ var cases = map[string][]string{
 	"recorder.session_timer":           {"internal/core:TestTheSessionTimerEndsTheSession"},
 	"recorder.target_lufs":             {"internal/core:TestLoudnessSettings"},
 	"recorder.pause_on_disk_full":      {"internal/core:TestAFullDiskStopsTheRecording"},
+	"player.protect_output":            {"internal/capture:TestRouterGoesToTheCableAndBack"},
 	"player.mute_output":               {"internal/core:TestScenarios"},
 	"recorder.mute_ads":                {"internal/core:TestMuteAdsSilencesThePlayerDuringTheAd"},
 	"recorder.skip_short_untitled":     {"internal/core:TestShortItemsWithNoAlbum"},

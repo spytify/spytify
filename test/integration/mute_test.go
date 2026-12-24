@@ -82,7 +82,8 @@ func dump(t *testing.T) []dumpObject {
 		t.Fatal(err)
 	}
 	var objs []dumpObject
-	if err := json.Unmarshal(out, &objs); err != nil {
+	// pw-dump 1.0 may print what changed while it ran as a second list.
+	if err := json.NewDecoder(bytes.NewReader(out)).Decode(&objs); err != nil {
 		t.Fatal(err)
 	}
 	return objs
