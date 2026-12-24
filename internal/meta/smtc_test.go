@@ -428,6 +428,75 @@ func TestSMTCControlSaysTheAnswer(t *testing.T) {
 	}
 }
 
+// A restart Spytify asks of the player through the media session API is a
+// restart at the first read back at the start, however short the jump back:
+// here from 2 s to 0.8 s, under the 3 s a restart otherwise falls from and
+// inside the 2 s slack of a seek (#814). The reads have no report date, and
+// the player is gone at the read after, so no other rule sees a restart:
+// asked for nothing, the same reads are none.
+func TestSMTCSeesTheRestartItAskedForHoweverShort(t *testing.T) {
+	read := func(status string, pos time.Duration) fakeRead {
+		return fakeRead{s: &smtcSession{Status: status, Position: pos, Length: 3 * time.Minute, Title: "Song", Artist: "Artist", Album: "Album"}}
+	}
+	for _, asked := range []bool{true, false} {
+		t.Run(map[bool]string{true: "asked", false: "not asked"}[asked], func(t *testing.T) {
+			api := &fakeSMTC{reads: []fakeRead{read("playing", 2*time.Second)}, replies: []error{nil}}
+			useSMTC(t, api)
+			m := NewSMTC()
+			m.Interval = time.Millisecond
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			events, err := m.Watch(ctx, target.Target{ProcessNames: []string{"Player.exe"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []Event
+			timeout := time.After(10 * time.Second)
+			// until reads the events up to the one done says.
+			until := func(done func(Event) bool) {
+				t.Helper()
+				for {
+					select {
+					case e := <-events:
+						got = append(got, e)
+						if done(e) {
+							return
+						}
+					case <-timeout:
+						t.Fatalf("events so far: %+v", got)
+					}
+				}
+			}
+			until(func(e Event) bool { return e.Kind == StatusChanged && e.Status == Playing })
+			// Where the player should be is known from the second read on:
+			// the third has begun once the second is judged.
+			for reads := 0; reads < 3; {
+				select {
+				case <-timeout:
+					t.Fatalf("%d reads", reads)
+				case <-time.After(time.Millisecond):
+				}
+				api.mu.Lock()
+				reads = len(api.names)
+				api.mu.Unlock()
+			}
+			if asked {
+				if err := m.Control(proto.CmdRestart); err != nil {
+					t.Fatal(err)
+				}
+			}
+			api.mu.Lock()
+			api.reads = []fakeRead{read("playing", 800*time.Millisecond), {}}
+			api.mu.Unlock()
+			until(func(e Event) bool { return e.Kind == PlayerGone })
+			restart := slices.ContainsFunc(got, func(e Event) bool { return e.Kind == TrackChanged && e.Restart })
+			if restart != asked {
+				t.Fatalf("asked %v: events %+v, restart %v", asked, got, restart)
+			}
+		})
+	}
+}
+
 // mixerFeed is the capture helper's side of the mixer: Volumes gives what
 // the running helper reports, and each direct read is counted, as each one
 // starts the helper once more.

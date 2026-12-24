@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sync"
 	"syscall"
@@ -94,6 +95,34 @@ func TestSMTCSessionWithNoPlaybackInfo(t *testing.T) {
 	}
 }
 
+// A session that answers its timeline with nothing is still read for what
+// it says of itself, its app id and its state: the report of a session with
+// no timeline gives them (#945).
+func TestASessionWithNoTimelineIsReadWithItsAppAndState(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	info := &fakeCOM{vtbl: unsafe.Pointer(&fakePlayingInfoVtbl)}
+	session := &fakeCOM{vtbl: unsafe.Pointer(&fakeNoTimelineSessionVtbl), next: info}
+	w := sharedSMTC(t)
+	var got *smtcSession
+	err := w.do(func() error {
+		growStack(64)
+		return w.readSession((*control.GlobalSystemMediaTransportControlsSession)(unsafe.Pointer(session)), &got)
+	})
+	runtime.KeepAlive(session)
+	if !errors.Is(err, errNoTimeline) || got == nil || got.App != "Fake.Player" || got.Status != "playing" {
+		t.Fatalf("read %+v, %v; want app Fake.Player, playing, and errNoTimeline", got, err)
+	}
+}
+
+// The media sessions check lists the sessions there are through the media
+// session API itself, and finds none of a player that does not run (#960).
+func TestSMTCSessionOfOnWindows(t *testing.T) {
+	found, _, err := SMTCSessionOf(target.Target{ProcessNames: []string{"spytify-no-such-player"}})
+	if err != nil || found {
+		t.Fatalf("SMTCSessionOf = %v, %v; want no session and no error", found, err)
+	}
+}
+
 // emptySession is a media session made in Go: its getters answer S_OK and
 // nothing. Its methods are callbacks, and the bindings give each one the
 // address of its answer on the caller's stack. Should that stack move as
@@ -129,6 +158,35 @@ var (
 		GetPlaybackInfo:       emptyAnswer,
 	}
 	emptySession = &control.GlobalSystemMediaTransportControlsSession{IUnknown: ole.IUnknown{RawVTable: (*any)(unsafe.Pointer(&emptySessionVtbl))}}
+
+	// fakeNoTimelineSessionVtbl is a fakeCOM session that names itself
+	// Fake.Player, gives its next as its playback info, and answers its
+	// timeline with nothing.
+	fakeNoTimelineSessionVtbl = struct {
+		ole.IInspectableVtbl
+		GetSourceAppUserModelId    uintptr
+		TryGetMediaPropertiesAsync uintptr
+		GetTimelineProperties      uintptr
+		GetPlaybackInfo            uintptr
+	}{
+		IInspectableVtbl:        fakeInspectable(fakeRef),
+		GetSourceAppUserModelId: fakeSessionVtbl.GetSourceAppUserModelId,
+		GetTimelineProperties:   emptyAnswer,
+		GetPlaybackInfo:         fakeNext,
+	}
+
+	// fakePlayingInfoVtbl is a fakeCOM playback info that says playing.
+	fakePlayingInfoVtbl = struct {
+		ole.IInspectableVtbl
+		GetControls       uintptr
+		GetPlaybackStatus uintptr
+	}{
+		IInspectableVtbl: fakeInspectable(fakeRef),
+		GetPlaybackStatus: syscall.NewCallback(func(this *fakeCOM, out *control.GlobalSystemMediaTransportControlsSessionPlaybackStatus) uintptr {
+			*out = control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying
+			return 0
+		}),
+	}
 )
 
 // growStack uses n KB of stack. The goroutine's stack stays at least that

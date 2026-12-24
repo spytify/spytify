@@ -2,10 +2,13 @@ package platform
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -59,6 +62,39 @@ func TestMediaSessionsCheckLooksForThePlayersSession(t *testing.T) {
 	asked = false
 	if c := mediaSessionsCheck(nil, false, true, none); !c.OK || asked {
 		t.Errorf("player not running: %+v, sessions read: %v", c, asked)
+	}
+}
+
+// The media session watch knows whether the player runs, so it can say a
+// running player with no media session of its own (#960): here the test
+// binary stands for a player that runs. New starts nothing, and the capture
+// helper is only looked for, so a plain file stands for it.
+func TestTheMediaSessionWatchKnowsWhetherThePlayerRuns(t *testing.T) {
+	helper := filepath.Join(t.TempDir(), "capture-helper")
+	if err := os.WriteFile(helper, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		running bool
+	}{
+		{filepath.Base(os.Args[0]), true},
+		{"spytify-no-such-player", false},
+	} {
+		_, np, err := Backends{TapHelper: helper}.New(target.Target{ProcessNames: []string{c.name}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, ok := np.(*meta.SMTC)
+		if !ok {
+			t.Fatalf("now playing is a %T", np)
+		}
+		if m.Running == nil {
+			t.Fatalf("%s: the watch cannot tell whether the player runs", c.name)
+		}
+		if got := m.Running(); got != c.running {
+			t.Errorf("%s: running %v, want %v", c.name, got, c.running)
+		}
 	}
 }
 
