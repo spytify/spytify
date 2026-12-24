@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -95,32 +96,52 @@ var procCreateStreamOnFile = windows.NewLazySystemDLL("shcore.dll").NewProc("Cre
 
 // mediaSession is the player's media session. Its calls run on a thread of
 // its own, in the multithreaded apartment, as the recorder's reader does;
-// the buttons arrive on Windows' threads and go to the player in order.
+// the buttons arrive on Windows' threads and go to the player in order. A
+// goroutine of its own drives the reporter, which tells when the session
+// hears of each change.
 type mediaSession struct {
 	calls   chan func()
 	cmds    chan string
 	stopped chan struct{}
+	// in carries what the reporter is to take, to the goroutine that
+	// drives it; driven is closed once that goroutine is done.
+	in       chan func(time.Time)
+	driven   chan struct{}
+	mu       sync.RWMutex // read by the senders, written by close
+	inClosed bool
+
+	b   behavior
+	rep *reporter
 
 	player, smtc, smtc2, display, timeline *ole.IUnknown
 	buttons, seeks                         *foundation.TypedEventHandler
 	buttonsToken, seeksToken               foundation.EventRegistrationToken
-	state                                  mediaState
 }
 
 // openSession publishes the media session, stopped with nothing to play,
-// and hands the buttons pressed to control.
-func openSession(control func(string) error) (*mediaSession, error) {
-	s := &mediaSession{calls: make(chan func()), cmds: make(chan string, 64), stopped: make(chan struct{})}
+// at once or b.SessionLagMs later, and hands the buttons pressed to
+// control.
+func openSession(b behavior, control func(string) error) (*mediaSession, error) {
+	start := time.Now()
+	s := &mediaSession{
+		calls: make(chan func()), cmds: make(chan string, 64), stopped: make(chan struct{}),
+		in: make(chan func(time.Time), 256), driven: make(chan struct{}),
+		b: b, rep: newReporter(b, start),
+	}
 	started := make(chan error)
 	go s.run(started)
 	if err := <-started; err != nil {
 		return nil, err
 	}
-	if err := s.do(s.open); err != nil {
-		s.do(s.release)
-		close(s.calls)
-		return nil, err
+	late := b.SessionLagMs > 0
+	if !late {
+		if err := s.do(s.open); err != nil {
+			s.do(s.release)
+			close(s.calls)
+			return nil, err
+		}
 	}
+	go s.drive(!late, start.Add(ms(b.SessionLagMs)))
 	go func() {
 		for {
 			select {
@@ -230,7 +251,15 @@ func (s *mediaSession) open() error {
 			fmt.Printf("%s fakeplayer: a seek to %d ms, which it cannot do\n", time.Now().Format("15:04:05.000"), pos/10000)
 			return
 		}
-		s.command("restart")
+		switch s.b.Restart {
+		case restartEcho:
+			fmt.Printf("%s fakeplayer: a seek to 0, told and not made\n", time.Now().Format("15:04:05.000"))
+			s.send(func(now time.Time) { s.rep.echo(now) }, false)
+		case restartRefuse:
+			fmt.Printf("%s fakeplayer: a seek to 0, refused\n", time.Now().Format("15:04:05.000"))
+		default:
+			s.command("restart")
+		}
 	})
 	if err := call(s.smtc2, slotSMTC2AddSeeks, uintptr(unsafe.Pointer(s.seeks)), uintptr(unsafe.Pointer(&s.seeksToken))); err != nil {
 		return fmt.Errorf("the media controls' seeks: %w", err)
@@ -272,22 +301,111 @@ func (s *mediaSession) command(cmd string) {
 	}
 }
 
-// update publishes what the player made heard now.
+// update hands the reporter what the player made heard now.
 func (s *mediaSession) update(ev meta.Event) {
+	s.send(func(now time.Time) { s.rep.heard(ev, now) }, true)
+}
+
+// send hands f to the goroutine that drives the reporter, unless the
+// session is closed. From one of Windows' threads, it never waits.
+func (s *mediaSession) send(f func(time.Time), wait bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.inClosed {
+		return
+	}
+	if wait {
+		s.in <- f
+		return
+	}
+	select {
+	case s.in <- f:
+	default:
+		fmt.Println("fakeplayer: media session: a report dropped: too many at once")
+	}
+}
+
+// drive takes what the player makes heard and publishes the reports when
+// they are due. A session not open yet opens at openAt, with what plays
+// then; until then, the reporter follows the player and nothing is told.
+func (s *mediaSession) drive(open bool, openAt time.Time) {
+	defer close(s.driven)
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
+	for {
+		wake := s.rep.next()
+		if !open && !openAt.IsZero() && (wake.IsZero() || openAt.Before(wake)) {
+			wake = openAt
+		}
+		var tick <-chan time.Time
+		if !wake.IsZero() {
+			timer.Reset(time.Until(wake))
+			tick = timer.C
+		}
+		done := false
+		select {
+		case f, ok := <-s.in:
+			if ok {
+				f(time.Now())
+			} else {
+				done = true
+			}
+		case <-tick:
+		}
+		now := time.Now()
+		if !open && !openAt.IsZero() && !now.Before(openAt) {
+			openAt = time.Time{}
+			if err := s.do(s.open); err != nil {
+				fmt.Printf("fakeplayer: media session: %v\n", err)
+				s.do(s.release)
+			} else {
+				open = true
+				fmt.Printf("%s fakeplayer: the media session is published\n", now.Format("15:04:05.000"))
+				s.publishAll(s.rep.snapshot(now))
+			}
+		}
+		if reports := s.rep.take(now); open {
+			s.publishAll(reports)
+		}
+		if done {
+			return
+		}
+	}
+}
+
+// publishAll tells the session reports, and prints each.
+func (s *mediaSession) publishAll(reports []sessionReport) {
+	if len(reports) == 0 {
+		return
+	}
 	err := s.do(func() error {
-		for _, r := range s.state.next(ev, time.Now()) {
+		for _, r := range reports {
 			if err := s.publish(r); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	at := time.Now().Format("15:04:05.000")
+	for _, r := range reports {
+		switch r.kind {
+		case reportDisplay:
+			fmt.Printf("%s   session: %q\n", at, r.track.Title)
+		case reportTimeline:
+			fmt.Printf("%s   session: at %d of %d ms\n", at, r.positionMs, r.lengthMs)
+		case reportStatus:
+			fmt.Printf("%s   session: %s\n", at, r.status)
+		}
+	}
 	if err != nil {
 		fmt.Printf("fakeplayer: media session: %v\n", err)
 	}
 }
 
 func (s *mediaSession) publish(r sessionReport) error {
+	if s.smtc == nil {
+		return nil
+	}
 	switch r.kind {
 	case reportDisplay:
 		return s.setDisplay(r.track)
@@ -434,8 +552,14 @@ func filePath(u string) (string, error) {
 }
 
 // close takes the session away: a recorder then sees no media session.
+// What is due by then is told first; what would come later is not.
 func (s *mediaSession) close() {
 	close(s.stopped)
+	s.mu.Lock()
+	s.inClosed = true
+	close(s.in)
+	s.mu.Unlock()
+	<-s.driven
 	s.do(func() error {
 		if s.smtc != nil {
 			_ = call(s.smtc, slotSMTCIsEnabled, 0)

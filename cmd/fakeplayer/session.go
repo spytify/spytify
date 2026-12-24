@@ -8,7 +8,8 @@ import (
 
 // What a player tells its media session (Windows), from the events the
 // fake player makes: what plays, the timeline, and whether it plays. Kept
-// apart from the Windows calls, so that it is tested on every OS.
+// apart from the Windows calls, so that it is tested on every OS; the
+// reporter (behave.go) decides when each is told.
 
 type reportKind int
 
@@ -55,28 +56,18 @@ func (s *mediaState) positionMs(now time.Time) int64 {
 	return max(p, 0)
 }
 
+// timeline is where the player is at now, as a report.
 func (s *mediaState) timeline(now time.Time) sessionReport {
 	return sessionReport{kind: reportTimeline, positionMs: s.positionMs(now), lengthMs: s.track.LengthMs}
 }
 
-// next turns ev, heard at now, into the session's updates, in the order
-// they are published. A player that tells it at once: what plays first,
-// then where it is. A new status comes with the position it starts from,
-// published first, so the session never plays on from a stale position.
-func (s *mediaState) next(ev meta.Event, now time.Time) []sessionReport {
+// apply takes ev, heard at now.
+func (s *mediaState) apply(ev meta.Event, now time.Time) {
 	switch ev.Kind {
 	case meta.TrackChanged:
-		s.posMs, s.since = 0, now
-		if ev.Restart && !ev.Track.Empty() {
-			// The same item from its start: only the position moves.
-			s.track = ev.Track
-			return []sessionReport{s.timeline(now)}
-		}
-		s.track = ev.Track
-		return []sessionReport{{kind: reportDisplay, track: ev.Track}, s.timeline(now)}
+		s.track, s.posMs, s.since = ev.Track, 0, now
 	case meta.Seeked:
 		s.posMs, s.since = max(ev.PositionMs, 0), now
-		return []sessionReport{s.timeline(now)}
 	case meta.StatusChanged:
 		if ev.PositionMs >= 0 {
 			s.posMs = ev.PositionMs
@@ -84,7 +75,5 @@ func (s *mediaState) next(ev meta.Event, now time.Time) []sessionReport {
 			s.posMs = s.positionMs(now)
 		}
 		s.since, s.status = now, ev.Status
-		return []sessionReport{s.timeline(now), {kind: reportStatus, status: ev.Status}}
 	}
-	return nil
 }

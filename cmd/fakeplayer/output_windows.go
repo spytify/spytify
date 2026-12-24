@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"runtime"
 	"time"
+	"unsafe"
 
 	"github.com/go-ole/go-ole"
+	"golang.org/x/sys/windows"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/fake"
@@ -28,22 +30,43 @@ func openOutput(o options, p *fake.Player) (output, error) {
 			return nil, fmt.Errorf("COM: %w", err)
 		}
 	}
+	b, err := loadBehavior(o.timeline)
+	if err != nil {
+		return nil, err
+	}
+	if b.AppID != nil {
+		// Before the session is made: its app id is the process's.
+		id, err := windows.UTF16PtrFromString(*b.AppID)
+		if err != nil {
+			return nil, err
+		}
+		if hr, _, _ := procSetAppID.Call(uintptr(unsafe.Pointer(id))); hr != 0 {
+			return nil, fmt.Errorf("app id %q: %w", *b.AppID, ole.NewError(hr))
+		}
+	}
 	w, err := openWASAPI(o.device)
 	if err != nil {
 		return nil, err
 	}
-	session, err := openSession(p.Control)
+	if b.NoSession {
+		// As a player whose media controls are off (#960, #976).
+		fmt.Printf("fakeplayer: playing to %s, with no media session\n", w.deviceName)
+		return &winSink{w: w, delayed: newDelayed(printEvent)}, nil
+	}
+	session, err := openSession(b, p.Control)
 	if err != nil {
 		w.close()
 		return nil, fmt.Errorf("media session: %w", err)
 	}
-	fmt.Printf("fakeplayer: playing to %s, with a media session\n", w.deviceName)
+	fmt.Printf("fakeplayer: playing to %s, with a media session: %s\n", w.deviceName, describe(b))
 	publish := func(e meta.Event) {
 		printEvent(e)
 		session.update(e)
 	}
 	return &winSink{w: w, session: session, delayed: newDelayed(publish)}, nil
 }
+
+var procSetAppID = windows.NewLazySystemDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
 
 type winSink struct {
 	*delayed
@@ -58,7 +81,9 @@ func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
 func (s *winSink) Close() {
 	s.w.close()
 	s.delayed.close()
-	s.session.close()
+	if s.session != nil {
+		s.session.close()
+	}
 }
 
 // printEvent says what the player plays now, as a media session would.

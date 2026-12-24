@@ -42,7 +42,7 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	// The player follows play and pause at once, as a player does: Windows
 	// hands no Pause to a session that says it is paused.
 	var published atomic.Pointer[mediaSession]
-	s, err := openSession(func(c string) error {
+	s, err := openSession(behavior{}, func(c string) error {
 		cmds <- c
 		if st := map[string]meta.Status{"play": meta.Playing, "pause": meta.Paused}[c]; st != "" {
 			published.Load().update(meta.Event{Kind: meta.StatusChanged, Status: st, PositionMs: -1})
@@ -96,7 +96,7 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	if !bytes.Equal(props.thumbnail, want) {
 		t.Errorf("the thumbnail is %d bytes, not the cover's %d", len(props.thumbnail), len(want))
 	}
-	pos, length, updated := timeline(t, sess)
+	pos, length, updated := readTimeline(t, sess)
 	if length != 61000*time.Millisecond || pos != 0 {
 		t.Errorf("timeline: at %v of %v, want 0 of 61s", pos, length)
 	}
@@ -108,13 +108,17 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	s.update(meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: -1})
 	waitForStatus(t, sess, control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused)
-	if pos, _, _ := timeline(t, sess); pos < 300*time.Millisecond || pos > time.Second {
+	if pos, _, _ := readTimeline(t, sess); pos < 300*time.Millisecond || pos > time.Second {
 		t.Errorf("paused at %v, want where it was, about 300 ms in", pos)
 	}
 
 	press(t, "play", sess.TryPlayAsync)
 	expect(t, cmds, "play")
 	waitForStatus(t, sess, control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying)
+	// Windows answers a play that the status says is done, and tells the
+	// player nothing: a player that tells its status late misses it.
+	press(t, "play again", sess.TryPlayAsync)
+	expect(t, cmds, "")
 	press(t, "pause", sess.TryPauseAsync)
 	expect(t, cmds, "pause")
 	waitForStatus(t, sess, control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused)
@@ -301,7 +305,7 @@ func playbackStatus(t *testing.T, sess *control.GlobalSystemMediaTransportContro
 	return st
 }
 
-func timeline(t *testing.T, sess *control.GlobalSystemMediaTransportControlsSession) (pos, length time.Duration, updated time.Time) {
+func readTimeline(t *testing.T, sess *control.GlobalSystemMediaTransportControlsSession) (pos, length time.Duration, updated time.Time) {
 	t.Helper()
 	tl, err := sess.GetTimelineProperties()
 	if err != nil || tl == nil {
