@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io/fs"
@@ -520,6 +521,9 @@ func TestTakesSavedAfterTheSessionAreInItsPlaylist(t *testing.T) {
 type playersInTurn struct {
 	mu      sync.Mutex
 	players []*fake.Player
+	// closing, when set, runs as a capture closes, before it does: a real
+	// one waits for its helper to end.
+	closing func()
 }
 
 func (p *playersInTurn) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
@@ -529,10 +533,64 @@ func (p *playersInTurn) New(target.Target) (capture.Capture, meta.NowPlaying, er
 	if len(p.players) > 1 {
 		p.players = p.players[1:]
 	}
+	if p.closing != nil {
+		return slowClose{b, p.closing}, b, nil
+	}
 	return b, b, nil
 }
 
 func (p *playersInTurn) Probe(target.Target) []proto.Check { return nil }
+
+// slowClose is a capture that runs closing before it closes.
+type slowClose struct {
+	*fake.Backend
+	closing func()
+}
+
+func (c slowClose) Close() error {
+	c.closing()
+	return c.Backend.Close()
+}
+
+// A session starts as soon as the last one has said idle, though its
+// capture takes a while longer to close: Record, clicked once the window
+// says idle, starts recording.
+func TestASessionStartsOnceTheLastOneSaidIdle(t *testing.T) {
+	s, ff := fakeScenario(t, "basic", "gate", nil)
+	s.core.backends.(*playersInTurn).closing = func() { time.Sleep(100 * time.Millisecond) }
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 1)
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatalf("a start once the last session said idle: %v", err)
+	}
+	// The player played its whole timeline: this session ends at once.
+	awaitEnded(t, s, 2)
+	ff.open(t)
+	s.core.Wait()
+}
+
+// A start waits for the last session's capture only so long: one that does
+// not close leaves the start refused, as while that session records.
+func TestAStartGivesUpOnACaptureThatDoesNotClose(t *testing.T) {
+	s, ff := fakeScenario(t, "basic", "gate", nil)
+	held := make(chan struct{})
+	s.core.backends.(*playersInTurn).closing = func() { <-held }
+	s.core.endingWait = 50 * time.Millisecond
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnded(t, s, 1)
+	_, err := s.core.StartSession(SessionOptions{EndOnStop: true})
+	var perr *proto.Error
+	if !errors.As(err, &perr) || perr.Code != proto.CodeSessionActive {
+		t.Fatalf("a start while the capture does not close: %v, want CodeSessionActive", err)
+	}
+	close(held)
+	ff.open(t)
+	s.core.Wait()
+}
 
 // Each session's copies of the player's covers are its own. On Windows the
 // watcher publishes each cover under a file name it uses again: a session
