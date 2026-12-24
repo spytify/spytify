@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -69,11 +70,15 @@ func main() {
 	fa := app.NewWithID("org.spytify.ui")
 	fa.SetIcon(ui.Logo)
 	m := model.New()
+	win := &ui.WindowVitals{}
 	// It says too how big the app and the computer's memory were a minute
-	// before at most, and how long the app's lists had grown.
+	// before at most, how long the app's lists had grown, and the window's
+	// size.
 	crash.Vitals(crashLog, func() map[string]string {
 		rows, logs, cleared := m.Sizes()
-		return map[string]string{"ui.rows": strconv.Itoa(rows), "ui.logs": strconv.Itoa(logs), "ui.cleared": strconv.Itoa(cleared)}
+		out := map[string]string{"ui.rows": strconv.Itoa(rows), "ui.logs": strconv.Itoa(logs), "ui.cleared": strconv.Itoa(cleared)}
+		maps.Copy(out, win.Vitals())
+		return out
 	})
 	l := link.New(env.SocketPath, m)
 	tel := telemetry.New(telemetry.Options{Prefs: fa.Preferences()})
@@ -91,7 +96,7 @@ func main() {
 	// it asks for one first.
 	auto := len(env.Target.ProcessNames) > 0
 	w := ui.New(fa, l, m, ui.Options{StateDir: env.StateDir, CoverCache: ui.DefaultCoverCache(), Socket: env.SocketPath, AutoStart: auto,
-		Telemetry: tel, Privacy: privacy, SoftwareOpenGL: software})
+		Telemetry: tel, Privacy: privacy, SoftwareOpenGL: software, WindowVitals: win})
 	if inst != nil {
 		defer inst.Close()
 		go inst.Serve(w.Reopen)

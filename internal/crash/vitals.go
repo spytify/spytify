@@ -26,27 +26,48 @@ const vitalsEvery = time.Minute
 // the goroutine that writes. Numbers only, no names, but for where the
 // program runs from (place.Program): the kind of drive, never a path, as
 // when Windows could not read a page of the program back from its drive.
+// They say too when the computer last woke from sleep (lastSleep): the
+// window crashed once while resized, perhaps as a display came back after
+// a sleep (#974).
 func Vitals(path string, extra func() map[string]string) {
 	started := time.Now()
-	go func() {
-		file := VitalsOf(path)
-		_ = writeVitals(file, started, time.Now(), extra)
-		// Read once the first vitals are written: a drive gone slow
-		// cannot keep them from it.
-		extra = withPlace(place.Program(), extra)
-		tick := time.NewTicker(vitalsEvery)
-		defer tick.Stop()
-		for {
-			_ = writeVitals(file, started, time.Now(), extra)
-			<-tick.C
-		}
-	}()
+	tick := time.NewTicker(vitalsEvery)
+	wait := func() bool {
+		<-tick.C
+		return true
+	}
+	go keepVitals(VitalsOf(path), started, extra, place.Program, wait, time.Now)
 }
 
-// withPlace adds where the program runs from to extra's counts.
-func withPlace(where map[string]string, extra func() map[string]string) func() map[string]string {
+// keepVitals writes file now, then again once where says where the program
+// runs from, then after each wait until wait returns false. now reads the
+// clock: time.Now, or a test's clock.
+func keepVitals(file string, started time.Time, extra, where func() map[string]string, wait func() bool, now func() time.Time) {
+	var slept lastSleep
+	write := func(extra func() map[string]string) (ended time.Time) {
+		_ = writeVitals(file, started, now(), withFacts(slept.vitals(), extra))
+		return now()
+	}
+	write(extra)
+	// Read once the first vitals are written: a drive gone slow cannot
+	// keep them from it.
+	extra = withFacts(where(), extra)
+	for {
+		// A wait is counted from the end of a write, so that a write that
+		// took long is not taken for a sleep.
+		ended := write(extra)
+		if !wait() {
+			return
+		}
+		slept.waited(ended, now())
+	}
+}
+
+// withFacts adds facts, such as where the program runs from, to extra's
+// counts, extra's winning.
+func withFacts(facts map[string]string, extra func() map[string]string) func() map[string]string {
 	return func() map[string]string {
-		out := maps.Clone(where)
+		out := maps.Clone(facts)
 		if out == nil {
 			out = map[string]string{}
 		}

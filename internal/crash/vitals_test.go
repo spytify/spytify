@@ -79,20 +79,20 @@ func TestVitalsSayWhereTheProgramIs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spytify-ui.crash.log")
 	where := map[string]string{"exe.drive": "removable", "exe.fs": "exFAT", "exe.cloud": "none", "exe.known": "elsewhere"}
 	extra := func() map[string]string { return map[string]string{"ui.rows": "3", "exe.known": "mine"} }
-	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withPlace(where, extra)); err != nil {
+	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withFacts(where, extra)); err != nil {
 		t.Fatal(err)
 	}
 	got := ReadVitals(path)
 	if got["exe.drive"] != "removable" || got["exe.fs"] != "exFAT" || got["ui.rows"] != "3" || got["exe.known"] != "mine" {
 		t.Errorf("vitals %v", got)
 	}
-	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withPlace(where, nil)); err != nil {
+	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withFacts(where, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if got := ReadVitals(path); got["exe.known"] != "elsewhere" || got["go.goroutines"] == "" {
 		t.Errorf("vitals without the program's counts %v", got)
 	}
-	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withPlace(nil, nil)); err != nil {
+	if err := writeVitals(VitalsOf(path), time.Now(), time.Now(), withFacts(nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if got := ReadVitals(path); got["exe.drive"] != "" || got["go.goroutines"] == "" {
