@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/pkg/proto"
@@ -95,6 +96,36 @@ func TestTheMediaSessionWatchKnowsWhetherThePlayerRuns(t *testing.T) {
 		if got := m.Running(); got != c.running {
 			t.Errorf("%s: running %v, want %v", c.name, got, c.running)
 		}
+	}
+}
+
+// The media session watch hears the player's volume from the capture: the
+// Volume Mixer slider, which the capture helper reads as it records, as the
+// media session API has none. So a player turned down is said (#755; since
+// #907 the volume comes from the running helper). Read or set directly,
+// the volume is the running player's, and with no player running nothing
+// is started.
+func TestTheMediaSessionWatchHearsTheCapturesVolume(t *testing.T) {
+	helper := filepath.Join(t.TempDir(), "capture-helper")
+	if err := os.WriteFile(helper, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, np, err := Backends{TapHelper: helper}.New(target.Target{ProcessNames: []string{"spytify-no-such-player"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := np.(*meta.SMTC)
+	if m.Mixer == nil {
+		t.Fatal("the watch has no volume to follow")
+	}
+	if got, want := m.Mixer.Volumes(), c.(*capture.Helper).Volumes(); got != want {
+		t.Fatalf("the watch follows %v, not the capture's volumes %v", got, want)
+	}
+	if _, err := m.Volume(); !errors.Is(err, meta.ErrNoPlayer) {
+		t.Errorf("volume with no player: %v, want ErrNoPlayer", err)
+	}
+	if err := m.SetVolume(1); !errors.Is(err, meta.ErrNoPlayer) {
+		t.Errorf("set volume with no player: %v, want ErrNoPlayer", err)
 	}
 }
 
