@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"maps"
 	"net/url"
 	"os"
@@ -596,3 +599,84 @@ func scale(ds []time.Duration, unit time.Duration) []time.Duration {
 	}
 	return out
 }
+
+// The media session backend starts no process: Spytify read what plays on
+// Windows, and sent the player its commands, through a hidden PowerShell,
+// which security software took for malware and quarantined with Spytify
+// (#816). The backend's files, for every OS, import neither os/exec nor
+// the proc package, call nothing that starts a program, and name no
+// PowerShell. The parser reads them whatever this test runs on.
+func TestTheMediaSessionBackendStartsNoProcess(t *testing.T) {
+	files, err := filepath.Glob("smtc*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	read := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read++
+		for _, imp := range f.Imports {
+			switch p, _ := strconv.Unquote(imp.Path.Value); p {
+			case "os/exec", "github.com/spytify/spytify/internal/proc":
+				t.Errorf("%s: imports %s", fset.Position(imp.Pos()), p)
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				switch n.Sel.Name {
+				case "StartProcess", "ForkExec", "CreateProcess", "CreateProcessAsUser", "ShellExecute", "ShellExecuteEx", "WinExec":
+					t.Errorf("%s: calls %s", fset.Position(n.Pos()), n.Sel.Name)
+				}
+			case *ast.BasicLit:
+				if n.Kind == token.STRING && strings.Contains(strings.ToLower(n.Value), "powershell") {
+					t.Errorf("%s: names PowerShell: %s", fset.Position(n.Pos()), n.Value)
+				}
+			}
+			return true
+		})
+	}
+	// smtc.go, smtc_windows.go and smtc_other.go.
+	if read < 3 {
+		t.Fatalf("read %d of the backend's files in %q", read, files)
+	}
+}
+
+// The player's volume, read or set, is its Volume Mixer slider (#755): the
+// media session API has none. Without a mixer there is none to read or
+// set.
+func TestThePlayersVolumeIsItsMixerSlider(t *testing.T) {
+	m := NewSMTC()
+	if _, err := m.Volume(); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("volume with no mixer: %v, want ErrUnsupported", err)
+	}
+	if err := m.SetVolume(1); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("set volume with no mixer: %v, want ErrUnsupported", err)
+	}
+	mixer := &mixerSlider{at: 0.25}
+	m.Mixer = mixer
+	if v, err := m.Volume(); v != 0.25 || err != nil {
+		t.Errorf("volume %v, %v, want the slider's 0.25", v, err)
+	}
+	if err := m.SetVolume(1); err != nil || !slices.Equal(mixer.set, []float64{1}) {
+		t.Errorf("set volume 1: %v, the slider was set to %v", err, mixer.set)
+	}
+}
+
+// mixerSlider is a Volume Mixer slider at a volume, which lists what it
+// is set to.
+type mixerSlider struct {
+	at  float64
+	set []float64
+}
+
+func (m *mixerSlider) Volume() (float64, error)  { return m.at, nil }
+func (m *mixerSlider) SetVolume(v float64) error { m.set = append(m.set, v); return nil }
+func (m *mixerSlider) Volumes() <-chan float64   { return nil }
