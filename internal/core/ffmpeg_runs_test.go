@@ -2,9 +2,6 @@ package core
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,33 +9,26 @@ import (
 	"github.com/spytify/spytify/pkg/proto"
 )
 
-// countFFmpeg puts an ffmpeg first on PATH that notes each run's arguments
-// then runs the real one, and returns the runs noted so far. A run whose
-// arguments hold refuse, when given, fails instead.
-func countFFmpeg(t *testing.T, refuse string) func() []string {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the counting ffmpeg is a shell script")
+// calls are the arguments of every run of the fake ffmpeg but those that
+// find it and list its encoders, which it does not note.
+func (f *fakeEncoder) calls() []string {
+	b, _ := os.ReadFile(f.log)
+	if s := strings.TrimSpace(string(b)); s != "" {
+		return strings.Split(s, "\n")
 	}
-	real, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("no ffmpeg")
+	return nil
+}
+
+// finishedOf are the track.finished events of a scenario.
+func finishedOf(s *scenario) []proto.TrackFinishedEvent {
+	var out []proto.TrackFinishedEvent
+	for _, ev := range s.events.all() {
+		var f proto.TrackFinishedEvent
+		if ev.Method == proto.EventTrackFinished && ev.Decode(&f) == nil {
+			out = append(out, f)
+		}
 	}
-	dir := t.TempDir()
-	log := filepath.Join(dir, "runs")
-	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n"
-	if refuse != "" {
-		script += "case \"$*\" in *'" + refuse + "'*) echo refused >&2; exit 1;; esac\n"
-	}
-	script += "exec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return func() []string {
-		b, _ := os.ReadFile(log)
-		return strings.Split(strings.TrimSpace(string(b)), "\n")
-	}
+	return out
 }
 
 // Each saved track runs ffmpeg once, its tags and cover written with its
@@ -49,28 +39,17 @@ func TestASavedTrackRunsFFmpegOnceForItsAudioAndTags(t *testing.T) {
 		normalize bool
 		perTrack  int
 	}{{false, 1}, {true, 2}} {
-		runs := countFFmpeg(t, "")
-		s := runSettings(t, map[string]any{"encode.format": "mp3", "tags.cover": true, "recorder.normalize": c.normalize})
-		var tracks int
-		for _, ev := range s.events.all() {
-			var f proto.TrackFinishedEvent
-			if ev.Method != proto.EventTrackFinished || ev.Decode(&f) != nil {
-				continue
-			}
-			tracks++
+		s, ff := fakeScenario(t, "settings", "gate", map[string]any{"tags.cover": true, "recorder.normalize": c.normalize})
+		ff.open(t)
+		runWith(t, s, SessionOptions{EndOnStop: true})
+		tracks := finishedOf(s)
+		for _, f := range tracks {
 			if !f.Tagged {
 				t.Errorf("normalize %v: %s saved untagged", c.normalize, f.Path)
 			}
 		}
-		var encodes []string
-		for _, r := range runs() {
-			// Finding ffmpeg and its encoders is once per session.
-			if !strings.HasSuffix(r, " -version") && !strings.HasSuffix(r, " -encoders") {
-				encodes = append(encodes, r)
-			}
-		}
-		if tracks == 0 || len(encodes) != c.perTrack*tracks {
-			t.Errorf("normalize %v: %d ffmpeg runs for %d tracks, want %d each:\n%s", c.normalize, len(encodes), tracks, c.perTrack, strings.Join(encodes, "\n"))
+		if runs := ff.calls(); len(tracks) == 0 || len(runs) != c.perTrack*len(tracks) {
+			t.Errorf("normalize %v: %d ffmpeg runs for %d tracks, want %d each:\n%s", c.normalize, len(runs), len(tracks), c.perTrack, strings.Join(runs, "\n"))
 		}
 	}
 }
@@ -78,21 +57,25 @@ func TestASavedTrackRunsFFmpegOnceForItsAudioAndTags(t *testing.T) {
 // A track whose tags ffmpeg cannot write with its audio is encoded again
 // without them and saved all the same, as when tagging was a run of its own.
 func TestATrackWhoseTagsFailIsSavedUntagged(t *testing.T) {
-	countFFmpeg(t, "-id3v2_version 3")
-	s := runSettings(t, map[string]any{"encode.format": "mp3", "tags.cover": true})
-	saved := 0
-	for _, ev := range s.events.all() {
-		var f proto.TrackFinishedEvent
-		if ev.Method != proto.EventTrackFinished || ev.Decode(&f) != nil {
-			continue
-		}
-		saved++
+	t.Setenv("SPYTIFY_FAKE_FFMPEG_REFUSE", "-id3v2_version 3")
+	s, ff := fakeScenario(t, "settings", "refuse", map[string]any{"tags.cover": true})
+	ff.open(t)
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	saved := finishedOf(s)
+	for _, f := range saved {
 		if f.Tagged {
 			t.Errorf("%s: tagged, though its tags were refused", f.Path)
 		}
 	}
-	if saved == 0 || !strings.Contains(s.logs.String(), "tags not written") {
-		t.Fatalf("%d saved; log:\n%s", saved, s.logs)
+	if len(saved) == 0 || !strings.Contains(s.logs.String(), "tags not written") {
+		t.Fatalf("%d saved; log:\n%s", len(saved), s.logs)
+	}
+	// One run refused with its tags, then one without, per track.
+	if runs := ff.calls(); len(runs) != 2*len(saved) {
+		t.Errorf("%d ffmpeg runs for %d tracks, want 2 each:\n%s", len(runs), len(saved), strings.Join(runs, "\n"))
+	}
+	if errs := errorsOf(s); len(errs) != 0 {
+		t.Errorf("errors %+v", errs)
 	}
 }
 
@@ -100,36 +83,18 @@ func TestATrackWhoseTagsFailIsSavedUntagged(t *testing.T) {
 // deadline was shared with ffmpeg and killed a long track's encode, which
 // Windows reports as a bare "exit status 1" (#956).
 func TestAnEncodeLongerThanTheCoverDeadlineIsSaved(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the slow ffmpeg is a shell script")
-	}
-	real, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("no ffmpeg")
-	}
-	dir := t.TempDir()
-	script := "#!/bin/sh\ncase \"$*\" in *-progress*) sleep 2;; esac\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Each run takes 2 s, twice the deadline.
+	t.Setenv("SPYTIFY_FAKE_FFMPEG_US", "2500000")
 	old := tagTimeout
 	tagTimeout = time.Second
 	t.Cleanup(func() { tagTimeout = old })
 
-	s := runSettings(t, map[string]any{"encode.format": "mp3"})
-	var tracks int
-	for _, ev := range s.events.all() {
-		switch ev.Method {
-		case proto.EventTrackFinished:
-			tracks++
-		case proto.EventError:
-			var e proto.ErrorEvent
-			_ = ev.Decode(&e)
-			t.Errorf("%s: %s", e.Code, e.Msg)
-		}
+	s, _ := fakeScenario(t, "basic", "quick", nil)
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	if saved, skipped := outcome(t, s); len(saved) != 3 || len(skipped) != 0 {
+		t.Errorf("saved %v skipped %v, want the 3 tracks saved\n%s", saved, skipped, s.logs)
 	}
-	if tracks == 0 {
-		t.Fatal("no track saved")
+	for _, e := range errorsOf(s) {
+		t.Errorf("%s: %s", e.Code, e.Msg)
 	}
 }

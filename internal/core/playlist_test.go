@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -311,6 +312,10 @@ func TestThePlaylistsNewFileHasNoDotInFront(t *testing.T) {
 func TestAPlaylistRenameHeldUpHoldsUpNobody(t *testing.T) {
 	l := newListening(t)
 	entered, release := make(chan struct{}), make(chan struct{})
+	let := sync.OnceFunc(func() { close(release) })
+	// A failure lets the rename go: the cleanup's flush waits for it, and
+	// the test would end only at go test's timeout.
+	t.Cleanup(let)
 	var renames int
 	l.p.rename = func(old, new string) error {
 		renames++
@@ -320,19 +325,24 @@ func TestAPlaylistRenameHeldUpHoldsUpNobody(t *testing.T) {
 		}
 		return os.Rename(old, new)
 	}
+	// within fails the test unless done comes within 5 s.
+	within := func(done <-chan struct{}, format string, args ...any) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf(format, args...)
+		}
+	}
 	quick := func(what string, f func()) {
 		t.Helper()
 		done := make(chan struct{})
 		go func() { f(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s waited for the rename held up", what)
-		}
+		within(done, "%s waited for the rename held up", what)
 	}
 	l.started("s-001", "M83", "Intro", 134000)
 	quick("the first track saved", func() { l.saved("s-001", "M83 - Intro.flac", 134000) })
-	<-entered
+	within(entered, "the playlist was not renamed")
 	l.started("s-002", "M83", "Wait", 174000)
 	quick("a track saved meanwhile", func() { l.saved("s-002", "M83 - Wait.flac", 174000) })
 	l.started("s-003", "M83", "Reunion", 236000)
@@ -346,8 +356,8 @@ func TestAPlaylistRenameHeldUpHoldsUpNobody(t *testing.T) {
 		t.Fatal("flush did not wait for the rename held up")
 	case <-time.After(50 * time.Millisecond):
 	}
-	close(release)
-	<-flushed
+	let()
+	within(flushed, "flush still waits once the rename is let go")
 	if renames != 2 {
 		t.Errorf("renamed %d times, want 2: the one held up, then the latest text", renames)
 	}
