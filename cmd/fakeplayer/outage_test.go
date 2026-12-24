@@ -27,6 +27,7 @@ func TestTheTimelinesAudioOutputBlockSaysHowTheOutputGoesAway(t *testing.T) {
 	for block, want := range map[string]outage{
 		`{"lost_at_ms": 3000}`:                    {LostAtMs: 3000, Then: thenStop},
 		`{"lost_at_ms": 3000, "then": "silence"}`: {LostAtMs: 3000, Then: thenSilence},
+
 		`{"lost_at_ms": 3000, "then": "move", "gap_ms": 1500, "to": "CABLE Input"}`:        {LostAtMs: 3000, Then: thenMove, GapMs: 1500, To: "CABLE Input"},
 		`{"lost_at_ms": 3000, "then": "silence", "gap_ms": 200, "session_says": "paused"}`: {LostAtMs: 3000, Then: thenSilence, GapMs: 200, SessionSays: "paused"},
 		`{"lost_at_ms": 3000, "then": "stop", "session_says": "playing"}`:                  {LostAtMs: 3000, Then: thenStop, SessionSays: "playing"},
