@@ -247,24 +247,33 @@ func (w *winSMTC) session(names []string) (*smtcSession, error) {
 			return err
 		}
 		defer s.Release()
-		r := &smtcSession{Status: "stopped"}
-		r.App, _ = s.GetSourceAppUserModelId()
-		if err := readPlaybackStatus(s, r); err != nil {
-			return err
-		}
-		if err := readTimeline(s, r); err != nil {
-			if errors.Is(err, errNoTimeline) {
-				// What it said of itself goes in the report.
-				out = r
-			}
-			return err
-		}
-		// The session is the player's from here, whatever its
-		// properties say.
-		out = r
-		return w.readProperties(s, r)
+		return w.readSession(s, &out)
 	})
 	return out, err
+}
+
+// readSession reads s, the session that session found, on the API's thread.
+// It sets *out once the read goes out whatever follows: a read with no
+// timeline, whose report says what the session said of itself, and one
+// whose properties fail, even by a panic of the bindings, which do
+// recovers.
+func (w *winSMTC) readSession(s *control.GlobalSystemMediaTransportControlsSession, out **smtcSession) error {
+	r := &smtcSession{Status: "stopped"}
+	r.App, _ = s.GetSourceAppUserModelId()
+	if err := readPlaybackStatus(s, r); err != nil {
+		return err
+	}
+	if err := readTimeline(s, r); err != nil {
+		if errors.Is(err, errNoTimeline) {
+			// What it said of itself goes in the report.
+			*out = r
+		}
+		return err
+	}
+	// The session is the player's from here, whatever its
+	// properties say.
+	*out = r
+	return w.readProperties(s, r)
 }
 
 func readPlaybackStatus(s *control.GlobalSystemMediaTransportControlsSession, r *smtcSession) error {
