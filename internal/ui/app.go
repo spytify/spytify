@@ -57,6 +57,9 @@ type Options struct {
 	// SoftwareOpenGL says the window is drawn with Mesa's OpenGL, no
 	// graphics driver offering any (package opengl).
 	SoftwareOpenGL bool
+	// WindowVitals, when not nil, keeps the window's size for the crash
+	// vitals.
+	WindowVitals *WindowVitals
 }
 
 type screen interface {
@@ -259,7 +262,11 @@ func New(fa fyne.App, l *link.Link, m *model.Model, opts Options) *App {
 	body := inReadingOrder(top, nil, nil, nil, a.center)
 	a.win.SetPadded(false)
 	a.hints = a.newHints()
-	a.win.SetContent(fynetooltip.AddWindowToolTipLayer(container.NewStack(body, a.hints), a.win.Canvas()))
+	content := fynetooltip.AddWindowToolTipLayer(container.NewStack(body, a.hints), a.win.Canvas())
+	if opts.WindowVitals != nil {
+		content = container.New(watchedSize{opts.WindowVitals, a.win.Canvas()}, content)
+	}
+	a.win.SetContent(content)
 	// With nothing focused, Escape comes to the window.
 	a.win.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
 		if e.Name == fyne.KeyEscape {

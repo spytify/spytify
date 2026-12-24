@@ -26,27 +26,36 @@ const vitalsEvery = time.Minute
 // the goroutine that writes. Numbers only, no names, but for where the
 // program runs from (place.Program): the kind of drive, never a path, as
 // when Windows could not read a page of the program back from its drive.
+// They say too when the computer last woke from sleep (lastSleep), as when
+// the window crashed while a display came back (#974).
 func Vitals(path string, extra func() map[string]string) {
 	started := time.Now()
 	go func() {
 		file := VitalsOf(path)
-		_ = writeVitals(file, started, time.Now(), extra)
+		var slept lastSleep
+		write := func(extra func() map[string]string) {
+			now := time.Now()
+			slept.tick(now.Round(0), now.Sub(started))
+			_ = writeVitals(file, started, now, withFacts(slept.vitals(), extra))
+		}
+		write(extra)
 		// Read once the first vitals are written: a drive gone slow
 		// cannot keep them from it.
-		extra = withPlace(place.Program(), extra)
+		extra = withFacts(place.Program(), extra)
 		tick := time.NewTicker(vitalsEvery)
 		defer tick.Stop()
 		for {
-			_ = writeVitals(file, started, time.Now(), extra)
+			write(extra)
 			<-tick.C
 		}
 	}()
 }
 
-// withPlace adds where the program runs from to extra's counts.
-func withPlace(where map[string]string, extra func() map[string]string) func() map[string]string {
+// withFacts adds facts, such as where the program runs from, to extra's
+// counts, extra's winning.
+func withFacts(facts map[string]string, extra func() map[string]string) func() map[string]string {
 	return func() map[string]string {
-		out := maps.Clone(where)
+		out := maps.Clone(facts)
 		if out == nil {
 			out = map[string]string{}
 		}
