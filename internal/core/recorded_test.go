@@ -544,15 +544,16 @@ func TestOverwriteModeReplacesTheFileOfItsName(t *testing.T) {
 // track a duplicate.
 func TestAKeptTakeTakesASuffixInEveryMode(t *testing.T) {
 	ff := testkit.Need(t, "ffmpeg", encode.Find)
-	partial := ferry
-	partial.Title += " (partial)"
 	for _, mode := range []string{"skip", "suffix", "overwrite"} {
 		t.Run(mode, func(t *testing.T) {
 			b := newBench(t, map[string]any{"recorder.duplicates": mode})
 			b.file("Neon Harbor - Midnight Ferry (partial).wav", "before")
 			fin := b.open(ff)
-			j := b.wholeTake("s-1", partial)
-			j.keep, j.partial = true, true
+			// As track.keep hands it over: the track's own title, with
+			// " (partial)" apart (#656), so that a kept take counted as
+			// the whole track is seen below (#547).
+			j := b.wholeTake("s-1", ferry)
+			j.keep, j.partial, j.suffix = true, true, " (partial)"
 			fin.enqueue(j)
 			fin.wait()
 			if saved, why := b.outcome("s-1"); saved != "Neon Harbor - Midnight Ferry (partial) 2.wav" {

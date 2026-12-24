@@ -149,6 +149,27 @@ func TestSessionErrors(t *testing.T) {
 	}
 }
 
+// track.keep, as the window and spytify-cli keep send it, saves the take
+// held for it as "<title> (partial)", and refuses a take that is not held
+// (#547).
+func TestTrackKeepSavesTheHeldTake(t *testing.T) {
+	tl := loadTimeline(t, "basic")
+	s := newScenario(t, tl, nil)
+	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
+	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	if err := call(t, s.core, proto.MethodTrackKeep, proto.TrackKeepParams{ID: "another"}, nil); code(err) != proto.CodeNotAvailable {
+		t.Fatalf("track.keep of a take not held: %v, want code %d", err, proto.CodeNotAvailable)
+	}
+	id := idOf(s, "Paper Lanterns")
+	if err := call(t, s.core, proto.MethodTrackKeep, proto.TrackKeepParams{ID: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := finished(t, s, id); !f.Partial || !strings.HasSuffix(f.Path, "Paper Lanterns (partial).wav") {
+		t.Fatalf("kept %+v", f)
+	}
+}
+
 func TestSecondStartIsRefused(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
