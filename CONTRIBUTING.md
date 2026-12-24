@@ -114,12 +114,12 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
   go test -tags integration -v ./test/integration/
   ```
 
-  On Windows, `cmd/fakeplayer` plays a timeline through WASAPI to an output. The capture helper records it by process loopback, and the Volume Mixer shows its slider. Its media session, under the app id `fakeplayer.exe`, says what it plays (title, artists, album, track number, cover, length and a dated position) and obeys play, pause, next, previous and a restart, as the recorder and `spytify-cli control` send them. It tells each change at once, where the player tells some late: it does not do that yet. Give it an output nobody listens to, such as VB-Cable's: by default it plays to the default output. The recorder is a plain one, started without `--fake`, with the four variables of [Run from source](#run-from-source) and the capture helper, built here with MSYS2's GCC ([Build](#build)):
+  On Windows, `cmd/fakeplayer` plays a timeline through WASAPI to an output. The capture helper records it by process loopback, and the Volume Mixer shows its slider. Its media session, under the app id `fakeplayer.exe`, says what it plays (title, artists, album, track number, cover, length and a dated position) and obeys play, pause, next, previous and a restart, as the recorder and `spytify-cli control` send them. It tells each change at once, where the player tells some late: it does not do that yet. Give it an output nobody listens to, such as VB-Cable's: by default it plays to the default output. The recorder is a plain one, started without `--fake`, with the variables of [Run from source](#run-from-source) and the capture helper, built here with MSYS2's GCC ([Build](#build)):
 
   ```powershell
   go build -o bin/ ./cmd/fakeplayer ./cmd/spytifyd ./cmd/spytify-cli
   C:\msys64\mingw64\bin\g++.exe -O2 -std=c++17 -static -municode -s -o bin\spytify-tap.exe windows\spytify-tap\main.cpp -lole32 -luuid
-  $env:SPYTIFY_TARGET_PROCESS = 'fakeplayer'; $env:SPYTIFY_TAP = "$PWD\bin\spytify-tap.exe"   # with the four variables, in both windows
+  $env:SPYTIFY_TARGET_PROCESS = 'fakeplayer'; $env:SPYTIFY_TAP = "$PWD\bin\spytify-tap.exe"   # with the variables of Run from source, in both windows
   .\bin\spytifyd.exe --set "output.dir=$env:TEMP\spytify-dev\out"
   .\bin\fakeplayer.exe --device "CABLE Input" testdata\timelines\basic.json   # in a second window, then spytify-cli start
   ```
