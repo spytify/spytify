@@ -4,6 +4,7 @@ package capture
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"slices"
 	"strings"
@@ -208,5 +209,70 @@ func TestTheCaptureReadsTheRateAfterANodeChanges(t *testing.T) {
 	clock.set(39, 44100)
 	io.WriteString(w, strings.ReplaceAll(monRunning, `"running"`, `"suspended"`))
 	io.WriteString(w, monRunning)
+	waitFormat(t, p, pcm.Format{Rate: 44100, Channels: 2, Sample: pcm.F32LE})
+}
+
+// The stream watcher and the rate reading wake on different signals of the
+// monitor. After a driver restart, the watcher could still hold the
+// suspended stream's driver, 0, when the rate was read for the node change
+// that ran it again: the reading asked for driver 0, and the next came only
+// after monitorRatePoll. The test above ran into that order on CI; this one
+// applies the arrays and sends the signals in it. The reading takes the
+// driver from the graph, so it asks for 39 and the capture starts again at
+// the new rate.
+func TestTheRateReadAfterANodeChangeSeesThatChange(t *testing.T) {
+	tools := monitoredTools{fakeTools: &fakeTools{}, mon: newMonitor()}
+	clock := &fakeClock{}
+	clock.set(39, 48000)
+	r, w := io.Pipe()
+	go func() { tools.mon.end(tools.mon.read(r)) }()
+	p := &PipeWire{logf: t.Logf, backend: tools, clock: clock, frames: make(chan Chunk, 256), done: make(chan struct{})}
+	if _, err := p.Open(context.Background(), target.Target{ProcessNames: []string{"player"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	io.WriteString(w, monGraph)
+	io.WriteString(w, monPlayer)
+	io.WriteString(w, monRunning)
+	waitFormat(t, p, pcm.Format{Rate: 48000, Channels: 2, Sample: pcm.F32LE})
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("no %s within 3 s", what)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	apply := func(update string) {
+		t.Helper()
+		var entries []pwEntry
+		if err := json.Unmarshal([]byte(update), &entries); err != nil {
+			t.Fatal(err)
+		}
+		tools.mon.apply(entries)
+	}
+	// Once the recording at 48000 Hz has read the rate for the node changes
+	// left from the start, no node change is pending.
+	until("first rate reading", func() bool { return clock.readCount() >= 2 })
+
+	clock.set(39, 44100)
+	// The stream is suspended, and the watcher alone hears of it.
+	apply(strings.ReplaceAll(monRunning, `"running"`, `"suspended"`))
+	signal(tools.mon.changed)
+	until("suspended stream seen", func() bool { return p.Health()["capture.node_state"] == "suspended" })
+	// The watcher stores its driver right after the state Health shows.
+	time.Sleep(100 * time.Millisecond)
+	// The stream runs again. Its node change is the one signal the rate
+	// reading takes, before the watcher wakes.
+	apply(monRunning)
+	n := clock.readCount()
+	signal(tools.mon.nodeChanged)
+	until("rate reading after the node change", func() bool { return clock.readCount() > n })
+	if got := clock.drivers()[n]; got != 39 {
+		t.Errorf("the reading after the node change asked for driver %d, want 39", got)
+	}
+	signal(tools.mon.changed)
 	waitFormat(t, p, pcm.Format{Rate: 44100, Channels: 2, Sample: pcm.F32LE})
 }
