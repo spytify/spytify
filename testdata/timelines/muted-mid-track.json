@@ -1,0 +1,10 @@
+{
+  "name": "muted-mid-track",
+  "seed": 16,
+  "lead_in_ms": 500,
+  "tail_ms": 1500,
+  "items": [
+    {"artist": "Ada Okoro", "title": "Hush Halfway", "album": "Midway", "length_ms": 32000, "gap_ms": 800, "mute_at_ms": 12000, "mute_ms": 8000},
+    {"artist": "Ada Okoro", "title": "Loud Again", "album": "Midway", "length_ms": 8000, "gap_ms": 1000, "notify_offset_ms": 300}
+  ]
+}

@@ -79,6 +79,12 @@ type Item struct {
 	// LeadMs is silence at the start of the item's own audio, inside its
 	// length, as in a master that begins quietly.
 	LeadMs int64 `json:"lead_ms"`
+	// MuteAtMs and MuteMs mute the player in its own volume for MuteMs,
+	// from MuteAtMs into the item's audio: its samples are zeros, and it
+	// says nothing of it, as on Windows, where the media session has no
+	// volume and the Volume Mixer slider does not move (#927).
+	MuteAtMs int64 `json:"mute_at_ms"`
+	MuteMs   int64 `json:"mute_ms"`
 	// Art is the item's cover, relative to the timeline, or "none". Left
 	// empty, a track gets one of the covers in ../covers, picked from the
 	// timeline's seed; an ad gets none.
@@ -161,6 +167,9 @@ func (tl *Timeline) validate() error {
 		}
 		if it.LeadMs < 0 || (it.WAV == "" && it.LeadMs >= it.LengthMs) {
 			return fmt.Errorf("item %d: lead_ms must be under length_ms", i)
+		}
+		if it.MuteAtMs < 0 || it.MuteMs < 0 {
+			return fmt.Errorf("item %d: mute_at_ms and mute_ms cannot be negative", i)
 		}
 		if it.ID == "" {
 			kind := "track"
