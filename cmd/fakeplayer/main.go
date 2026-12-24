@@ -8,8 +8,8 @@
 //     and now-playing through a media session that obeys its buttons, both
 //     under the name of its own binary. The session is told what plays as
 //     the player tells it, or as the timeline's "media_session" block says
-//     (behave.go). Its output goes away while it plays as the
-//     timeline's "audio_output" block says (outage.go).
+//     (behave.go). It plays with no output for a while as the timeline's
+//     "audio_output" block says (outage.go).
 //
 // macOS has its own, macos/fakeplayer.
 package main

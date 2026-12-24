@@ -391,3 +391,52 @@ func readStream(stream *ole.IUnknown) ([]byte, error) {
 		}
 	}
 }
+
+// A session published late, after its item began, tells where the player
+// is once it is open: Windows dates the timeline when it is told, and
+// opening the session takes time (84 and 207 ms on a desktop). The test
+// keeps the session's thread busy across the moment the session is due, as
+// a slow open does.
+func TestALateSessionTellsWhereThePlayerIsWhenItOpens(t *testing.T) {
+	if os.Getenv("SPYTIFY_FAKE_SESSION") == "" {
+		t.Skip("publishes a media session, which the keyboard's media keys may reach while it lasts: set SPYTIFY_FAKE_SESSION=1")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := ole.RoInitialize(1); err != nil {
+		var oe *ole.OleError
+		if !errors.As(err, &oe) || oe.Code() != 1 {
+			t.Fatal(err)
+		}
+	}
+	const lag = 1500 * time.Millisecond
+	began := time.Now()
+	s, err := openSession(behavior{SessionLagMs: lag.Milliseconds()}, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	s.update(meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: -1})
+	s.update(meta.Event{Kind: meta.TrackChanged, Track: meta.TrackInfo{Title: "Late Song", Artists: []string{"Fake Artist"}, LengthMs: 61000}, PositionMs: 0})
+	playing := time.Now()
+	time.Sleep(time.Until(began.Add(lag - 200*time.Millisecond)))
+	busy := make(chan error, 1)
+	go func() { busy <- s.do(func() error { time.Sleep(600 * time.Millisecond); return nil }) }()
+
+	m := sessionManager(t)
+	defer m.Release()
+	sess := waitForSession(t, m, true)
+	defer sess.Release()
+	var pos, length time.Duration
+	var updated time.Time
+	for deadline := time.Now().Add(3 * time.Second); length != 61*time.Second; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the timeline is %v long, not the item's 61s", length)
+		}
+		pos, length, updated = readTimeline(t, sess)
+	}
+	<-busy
+	if was := updated.Sub(playing); pos < was-150*time.Millisecond || pos > was+150*time.Millisecond {
+		t.Errorf("the session says %v, dated %s, where the player was at %v", pos, updated.Format("15:04:05.000"), was)
+	}
+}

@@ -30,6 +30,8 @@ func TestTheTimelinesAudioOutputBlockSaysHowTheOutputGoesAway(t *testing.T) {
 		`{"lost_at_ms": 3000, "then": "move", "gap_ms": 1500, "to": "CABLE Input"}`:        {LostAtMs: 3000, Then: thenMove, GapMs: 1500, To: "CABLE Input"},
 		`{"lost_at_ms": 3000, "then": "silence", "gap_ms": 200, "session_says": "paused"}`: {LostAtMs: 3000, Then: thenSilence, GapMs: 200, SessionSays: "paused"},
 		`{"lost_at_ms": 3000, "then": "stop", "session_says": "playing"}`:                  {LostAtMs: 3000, Then: thenStop, SessionSays: "playing"},
+		`{"no_stream_until_ms": 12000}`:                                                    {NoStreamUntilMs: 12000},
+		`{"no_stream_until_ms": 2000, "lost_at_ms": 5000, "then": "move", "gap_ms": 1000}`: {NoStreamUntilMs: 2000, LostAtMs: 5000, Then: thenMove, GapMs: 1000},
 	} {
 		o, err := load(`, "audio_output": ` + block)
 		if err != nil || o == nil || *o != want {
@@ -37,14 +39,20 @@ func TestTheTimelinesAudioOutputBlockSaysHowTheOutputGoesAway(t *testing.T) {
 		}
 	}
 	for block, want := range map[string]string{
-		`{"lost_at": 3000}`:                                      "unknown field",
-		`{"then": "stop"}`:                                       "lost_at_ms must be above 0",
-		`{"lost_at_ms": 3000, "then": "later"}`:                  "none of stop, silence, move",
-		`{"lost_at_ms": 3000, "then": "stop", "gap_ms": 500}`:    "gap_ms is for silence and move",
-		`{"lost_at_ms": 3000, "then": "move"}`:                   "a move needs gap_ms above 0",
-		`{"lost_at_ms": 3000, "then": "silence", "gap_ms": -1}`:  "gap_ms is negative",
-		`{"lost_at_ms": 3000, "then": "silence", "to": "CABLE"}`: "to is for move",
-		`{"lost_at_ms": 3000, "session_says": "stopped"}`:        "neither playing nor paused",
+		`{"lost_at": 3000}`:          "unknown field",
+		`{"then": "stop"}`:           "it needs no_stream_until_ms or lost_at_ms above 0",
+		`{}`:                         "it needs no_stream_until_ms or lost_at_ms above 0",
+		`{"no_stream_until_ms": -1}`: "no_stream_until_ms is negative",
+		`{"lost_at_ms": -5}`:         "lost_at_ms is negative",
+		`{"no_stream_until_ms": 2000, "then": "move", "gap_ms": 500}`: "are for lost_at_ms",
+		`{"no_stream_until_ms": 2000, "session_says": "paused"}`:      "are for lost_at_ms",
+		`{"no_stream_until_ms": 5000, "lost_at_ms": 5000}`:            "lost_at_ms must come after no_stream_until_ms",
+		`{"lost_at_ms": 3000, "then": "later"}`:                       "none of stop, silence, move",
+		`{"lost_at_ms": 3000, "then": "stop", "gap_ms": 500}`:         "gap_ms is for silence and move",
+		`{"lost_at_ms": 3000, "then": "move"}`:                        "a move needs gap_ms above 0",
+		`{"lost_at_ms": 3000, "then": "silence", "gap_ms": -1}`:       "gap_ms is negative",
+		`{"lost_at_ms": 3000, "then": "silence", "to": "CABLE"}`:      "to is for move",
+		`{"lost_at_ms": 3000, "session_says": "stopped"}`:             "neither playing nor paused",
 	} {
 		_, err := load(`, "audio_output": ` + block)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "audio_output") {
@@ -71,6 +79,10 @@ func TestTheOutputGoesAwayAtTheFrameItIsLostAt(t *testing.T) {
 			[]part{{144480, modePlays}, {72000, modeLost}, {71520, modeZeros}}},
 		"move": {&outage{LostAtMs: 3010, Then: thenMove, GapMs: 1500},
 			[]part{{144480, modePlays}, {72000, modeLost}, {71520, modePlays}}},
+		"no stream until": {&outage{NoStreamUntilMs: 2010},
+			[]part{{96480, modeLost}, {191520, modePlays}}},
+		"no stream until, then a move": {&outage{NoStreamUntilMs: 1000, LostAtMs: 3010, Then: thenMove, GapMs: 1500},
+			[]part{{48000, modeLost}, {96480, modePlays}, {72000, modeLost}, {71520, modePlays}}},
 	} {
 		var got []part
 		var played time.Duration
@@ -110,6 +122,8 @@ func TestTheFakePlayerSaysHowItsOutputGoesAway(t *testing.T) {
 		{LostAtMs: 3000, Then: thenStop}:                                    "its output lost at 3000 ms of audio, for good",
 		{LostAtMs: 3000, Then: thenSilence}:                                 "its output lost at 3000 ms of audio, then a stream of zeros 0 ms after",
 		{LostAtMs: 3000, Then: thenMove, GapMs: 800, SessionSays: "paused"}: "its output lost at 3000 ms of audio, then back 800 ms after, its media session saying paused while lost",
+		{NoStreamUntilMs: 12000}:                                            "no stream until 12000 ms of audio",
+		{NoStreamUntilMs: 1000, LostAtMs: 3000, Then: thenStop}:             "no stream until 1000 ms of audio; its output lost at 3000 ms of audio, for good",
 	} {
 		if got := o.String(); got != want {
 			t.Errorf("%q; want %q", got, want)

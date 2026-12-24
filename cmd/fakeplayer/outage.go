@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spytify/spytify/internal/pcm"
@@ -18,11 +19,16 @@ const (
 	thenMove    = "move"
 )
 
-// outage is a timeline's "audio_output" block: the output the player plays
-// to goes away while it plays, as a headset that is unplugged (#802). The
+// outage is a timeline's "audio_output" block: the player plays with no
+// output for a while, as with a headset that is unplugged (#802). The
 // player goes on: its timeline runs, and its media session says it plays,
-// unless session_says is "paused". At lost_at_ms of the timeline's audio,
-// the stream goes, with what it held unplayed. Then:
+// unless session_says is "paused". Times are of the timeline's audio,
+// lead-in included.
+//
+// Before no_stream_until_ms, the player opens no stream: it has no audio
+// session at all, as the player had none at Record in #802, and its audio
+// goes nowhere. At lost_at_ms, the stream goes, with what it held
+// unplayed. Then:
 //   - stop: no stream again, the audio goes nowhere;
 //   - silence: after gap_ms, a stream that plays zeros;
 //   - move: after gap_ms, a stream that plays the audio again, on the
@@ -34,11 +40,12 @@ const (
 // and no endpoint comes back with a new id. Its audio session also stays
 // listed, inactive, where a device that goes away takes it.
 type outage struct {
-	LostAtMs    int64  `json:"lost_at_ms"`
-	Then        string `json:"then"`
-	GapMs       int64  `json:"gap_ms"`
-	To          string `json:"to"`
-	SessionSays string `json:"session_says"`
+	NoStreamUntilMs int64  `json:"no_stream_until_ms"`
+	LostAtMs        int64  `json:"lost_at_ms"`
+	Then            string `json:"then"`
+	GapMs           int64  `json:"gap_ms"`
+	To              string `json:"to"`
+	SessionSays     string `json:"session_says"`
 }
 
 // loadOutage reads the "audio_output" block of the timeline at path; nil
@@ -70,12 +77,25 @@ func loadOutage(path string) (*outage, error) {
 }
 
 func (o *outage) check() error {
+	switch {
+	case o.NoStreamUntilMs < 0:
+		return fmt.Errorf("no_stream_until_ms is negative")
+	case o.LostAtMs < 0:
+		return fmt.Errorf("lost_at_ms is negative")
+	case o.NoStreamUntilMs == 0 && o.LostAtMs == 0:
+		return fmt.Errorf("it needs no_stream_until_ms or lost_at_ms above 0")
+	case o.LostAtMs == 0:
+		if o.Then != "" || o.GapMs != 0 || o.To != "" || o.SessionSays != "" {
+			return fmt.Errorf("then, gap_ms, to and session_says are for lost_at_ms")
+		}
+		return nil
+	case o.LostAtMs <= o.NoStreamUntilMs:
+		return fmt.Errorf("lost_at_ms must come after no_stream_until_ms")
+	}
 	if o.Then == "" {
 		o.Then = thenStop
 	}
 	switch {
-	case o.LostAtMs <= 0:
-		return fmt.Errorf("lost_at_ms must be above 0")
 	case !slices.Contains([]string{thenStop, thenSilence, thenMove}, o.Then):
 		return fmt.Errorf("then %q is none of stop, silence, move", o.Then)
 	case o.GapMs < 0:
@@ -95,6 +115,18 @@ func (o *outage) check() error {
 
 // String says what the output does, for the fake's first line.
 func (o *outage) String() string {
+	var says []string
+	if o.NoStreamUntilMs > 0 {
+		says = append(says, fmt.Sprintf("no stream until %d ms of audio", o.NoStreamUntilMs))
+	}
+	if o.LostAtMs > 0 {
+		says = append(says, o.lost())
+	}
+	return strings.Join(says, "; ")
+}
+
+// lost says what lost_at_ms and its fields do.
+func (o *outage) lost() string {
 	s := fmt.Sprintf("its output lost at %d ms of audio", o.LostAtMs)
 	switch o.Then {
 	case thenStop:
@@ -123,7 +155,11 @@ const (
 // played; a nil outage plays it all.
 func (o *outage) mode(played time.Duration) outputMode {
 	switch {
-	case o == nil || played < ms(o.LostAtMs):
+	case o == nil:
+		return modePlays
+	case played < ms(o.NoStreamUntilMs):
+		return modeLost
+	case o.LostAtMs == 0 || played < ms(o.LostAtMs):
 		return modePlays
 	case o.Then == thenStop || played < ms(o.LostAtMs+o.GapMs):
 		return modeLost
@@ -149,7 +185,7 @@ func (o *outage) split(played time.Duration, f pcm.Format, frames int64) []part 
 		start := played + framesDuration(f, at)
 		end := frames
 		if o != nil {
-			for _, edge := range []time.Duration{ms(o.LostAtMs), ms(o.LostAtMs + o.GapMs)} {
+			for _, edge := range []time.Duration{ms(o.NoStreamUntilMs), ms(o.LostAtMs), ms(o.LostAtMs + o.GapMs)} {
 				if edge > start {
 					if n := framesUntil(f, edge-played); n > at && n < end {
 						end = n

@@ -68,7 +68,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 	if b.NoSession {
 		// As a player whose media controls are off (#960, #976).
 		fmt.Printf("fakeplayer: playing to %s, with no media session\n", w.deviceName)
-		return &winSink{w: w, out: out, delayed: newDelayed(printEvent)}, nil
+		return &winSink{w: w, out: out, mode: out.mode(0), delayed: newDelayed(printEvent)}, nil
 	}
 	session, err := openSession(b, p.Control)
 	if err != nil {
@@ -80,7 +80,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 		printEvent(e)
 		session.update(e)
 	}
-	return &winSink{w: w, session: session, out: out, delayed: newDelayed(publish)}, nil
+	return &winSink{w: w, session: session, out: out, mode: out.mode(0), delayed: newDelayed(publish)}, nil
 }
 
 var procSetAppID = windows.NewLazySystemDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
@@ -92,11 +92,15 @@ type winSink struct {
 
 	// out is the timeline's audio_output block, nil without one; played
 	// is how much of the timeline's audio has played, and mode what the
-	// output does now.
-	out    *outage
-	played time.Duration
-	mode   outputMode
-	lostAt time.Duration // played when the output was lost
+	// output does now. streamed says a stream was opened already.
+	out      *outage
+	played   time.Duration
+	mode     outputMode
+	streamed bool
+	// paused says the session was told paused when the output was lost,
+	// once lostAt had played.
+	paused bool
+	lostAt time.Duration
 }
 
 // Chunk plays c, or what the output does with it once lost: nothing, or
@@ -130,6 +134,7 @@ func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
 		if err := s.w.write(ctx, piece); err != nil {
 			return err
 		}
+		s.streamed = true
 	}
 	return nil
 }
@@ -151,6 +156,10 @@ func (s *winSink) turn(m outputMode) bool {
 	case modeZeros:
 		fmt.Printf("%s fakeplayer: a stream of zeros opens on %s\n", at, s.w.deviceName)
 	case modePlays:
+		if !s.streamed {
+			fmt.Printf("%s fakeplayer: its first stream opens on %s, at %d ms of audio\n", at, s.w.deviceName, s.played.Milliseconds())
+			break
+		}
 		fmt.Printf("%s fakeplayer: the output is back: a stream opens on %s\n", at, s.w.deviceName)
 	}
 	if s.session == nil || s.out.SessionSays != "paused" {
@@ -159,11 +168,12 @@ func (s *winSink) turn(m outputMode) bool {
 	// The status told while lost; the position is where the player is.
 	switch {
 	case m == modeLost:
-		s.lostAt = s.played
+		s.paused, s.lostAt = true, s.played
 		s.session.update(meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: -1})
 		fmt.Printf("%s   session told: Paused\n", at)
-	case from == modeLost:
+	case from == modeLost && s.paused:
 		// The player played on while lost.
+		s.paused = false
 		s.session.playAgain(s.played - s.lostAt)
 		fmt.Printf("%s   session told: Playing\n", at)
 	}

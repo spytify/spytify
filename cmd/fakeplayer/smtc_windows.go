@@ -370,6 +370,9 @@ func (s *mediaSession) drive(open bool, openAt time.Time) {
 				s.do(s.release)
 			} else {
 				open = true
+				// Opening takes time, and Windows dates the timeline when
+				// it is told: it is told where the player is now.
+				now = time.Now()
 				fmt.Printf("%s fakeplayer: the media session is published\n", now.Format("15:04:05.000"))
 				s.publishAll(s.rep.snapshot(now))
 			}
