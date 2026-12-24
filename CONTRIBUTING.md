@@ -128,6 +128,8 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
 
   `SPYTIFY_FAKE_DEVICE="CABLE Input" go test ./cmd/fakeplayer` plays silence to that output and checks the player's audio session: none before its first stream, active while a stream plays, inactive once the output is lost. With `SPYTIFY_FAKE_SESSION=1`, it also publishes the media session for a few seconds, reads it back as the recorder does and presses its buttons: the keyboard's media keys may go to it meanwhile. CI's Windows runners list no media sessions.
 
+  `SPYTIFY_FAKE_E2E=1 SPYTIFY_FAKE_DEVICE="CABLE Input" SPYTIFY_TAP=$PWD/bin/spytify-tap.exe go test ./test/fakeplayer` records it from end to end, through the capture helper and `spytifyd --once`, and checks what the recorder makes of each case today: no stream at Record, an output lost for a while or for good, actions through the recorder and in the player, a short track. It plays about 4 minutes to that output. [Its tests](test/fakeplayer/recording_windows_test.go) list the variables that keep the runs, check kept runs again, or record with another recorder, such as a release's.
+
   `TestUIStaysIdleWhileRecording`'s 12 % limit is for CI's runner. In a virtual machine on a busy host, such as podman's on a Mac, the app is charged the time the host takes back: the same app read 11 to 12 % with the Mac at its usual load, 18 to 65 % with its cores busy. There, compare two builds with `SPYTIFY_UI_BINARY`, in turn, rather than reading the limit.
 
 - **macOS capture**, against what `afplay` plays. It needs the System Audio Recording permission, so not in CI: `go test -tags macos_capture -v ./test/macos/`.
