@@ -36,7 +36,8 @@ func listen(a *App) *noticeSink {
 // hiddenSession hides the window in the tray, or hides it and brings it
 // back, with app.notifications at mode, then runs a session the recorder
 // ends on a full disk: one track saved, one skipped as a duplicate, the
-// capture in low quality for a while.
+// capture in low quality for a while, then only silence, then the player
+// with no media session for a while.
 func hiddenSession(t *testing.T, mode string, back bool) []string {
 	t.Helper()
 	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
@@ -63,6 +64,8 @@ func hiddenSession(t *testing.T, mode string, back bool) []string {
 		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality}),
 		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureSilent, Msg: "the recorder's own words"}),
 		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureSilent}),
+		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoMediaSession, Msg: "the player runs but publishes no Windows media session, so nothing tells what it plays", DefaultPlayer: true}),
+		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoMediaSession}),
 		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorRingOverflow, Msg: "12 frames lost"}),
 		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorDiskFull, Msg: "only 80 MB free in the output folder"}),
 		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateStopping}),
@@ -74,20 +77,22 @@ func hiddenSession(t *testing.T, mode string, back bool) []string {
 }
 
 // Problems only, the default, tells of a session that stopped on its own and
-// of one recording in low quality or only silence, the silence in the
+// of one recording in low quality, only silence, or nothing for a player
+// with no media session (#960), the silence and the missing session in the
 // window's words; Every saved track adds each saved track; Off tells
 // nothing. Skips, the player closing and lost frames are routine.
 func TestNotificationsFollowTheSetting(t *testing.T) {
 	low := lang.RecordingLowQuality + ": The player's output device runs at 16 kHz mono"
 	silent := lang.NothingRecorded + ": " + fmt.Sprintf(lang.OnlySilenceHeard, "Player")
+	noSession := lang.NothingRecorded + ": " + model.NoMediaSessionText(true, false)
 	stopped := lang.RecordingStopped + ": Only 80 MB free in the output folder"
 	saved := lang.TrackSaved + ": Midnight City · M83"
 	for _, c := range []struct {
 		mode string
 		want []string
 	}{
-		{"problems", []string{low, silent, stopped}},
-		{"tracks", []string{saved, low, silent, stopped}},
+		{"problems", []string{low, silent, noSession, stopped}},
+		{"tracks", []string{saved, low, silent, noSession, stopped}},
 		{"off", nil},
 	} {
 		if got := hiddenSession(t, c.mode, false); !slices.Equal(got, c.want) {
