@@ -72,7 +72,12 @@ type waveFormatEx struct {
 	size           uint16
 }
 
-// call calls method slot of the COM object obj with args.
+// call calls method slot of the COM object obj with args. An argument may
+// be the address of a variable, which then stays in place until the call
+// returns: on the stack, which moves as it grows, Windows could write
+// where the variable no longer is.
+//
+//go:uintptrescapes
 func call(obj *ole.IUnknown, slot int, args ...uintptr) error {
 	vt := (*[32]uintptr)(unsafe.Pointer(obj.RawVTable))
 	hr, _, _ := syscall.SyscallN(vt[slot], append([]uintptr{uintptr(unsafe.Pointer(obj))}, args...)...)
@@ -82,10 +87,17 @@ func call(obj *ole.IUnknown, slot int, args ...uintptr) error {
 	return nil
 }
 
+// callObject is call for a method whose last argument receives an object.
 func callObject(obj *ole.IUnknown, slot int, args ...uintptr) (*ole.IUnknown, error) {
 	var out *ole.IUnknown
-	err := call(obj, slot, append(args, uintptr(unsafe.Pointer(&out)))...)
+	// The address is an argument of its own, so that out stays in place.
+	err := callTo(obj, slot, args, uintptr(unsafe.Pointer(&out)))
 	return out, err
+}
+
+//go:uintptrescapes
+func callTo(obj *ole.IUnknown, slot int, args []uintptr, out uintptr) error {
+	return call(obj, slot, append(args, out)...)
 }
 
 // wasapiOut plays chunks to an output device in shared mode, one stream per
