@@ -493,9 +493,11 @@ func TestTakesSavedAfterTheSessionAreInItsPlaylist(t *testing.T) {
 				if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := s.core.StopSession(true); err != nil {
-					t.Fatal(err)
-				}
+				// The player played its whole timeline in the first
+				// session: the next one's capture ends as it begins, and
+				// the session ends with it, sometimes before a StopSession
+				// here could reach it.
+				awaitEnded(t, s, 2)
 			}
 			ff.open(t)
 			s.core.Wait()
