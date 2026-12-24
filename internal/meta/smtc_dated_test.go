@@ -134,6 +134,80 @@ func TestARepeatIsARestartWhereverItsFirstReportFalls(t *testing.T) {
 	}
 }
 
+// An item played on from its start is no restart, however short: under 8 s
+// it is within 3 s of its end and 5 s of its start at once, which is not a
+// repeat until its position falls back. The player tells the item's
+// timeline 150 ms before its title, then its position every 4.5 s.
+func TestAnItemPlayedOnFromItsStartIsNoRestart(t *testing.T) {
+	ms := func(v int64) time.Duration { return time.Duration(v) * time.Millisecond }
+	t0 := captureDay.Add(12 * time.Hour)
+	read := func(at int64, title string, lengthMs, posMs, updatedMs int64) sessionRead {
+		return sessionRead{seen: t0.Add(ms(at)), s: smtcSession{
+			Status: "playing", Position: ms(posMs), Updated: t0.Add(ms(updatedMs)),
+			Length: ms(lengthMs), Title: title, Artist: "Artist", Album: "Album",
+		}}
+	}
+	for _, length := range []int64{4000, 6000, 7900, 8100, 30000, 180000} {
+		for _, first := range []int64{500, 1476, 1967, 2500, 3500, 4400} {
+			if first >= length {
+				continue
+			}
+			// Song A plays to its end, then Song B from its start.
+			rs := []sessionRead{
+				read(0, "Song A", 28000, 20000, 0),
+				read(4500, "Song A", 28000, 24500, 4500),
+				read(8000, "Song A", length, 0, 8000),
+				read(8150, "Song B", length, 0, 8000),
+			}
+			for at := first; at < length; at += 4500 {
+				rs = append(rs, read(8000+at, "Song B", length, at, 8000+at))
+			}
+			var failed []string
+			seeksAndRestarts(t, rs, func(where string, seeks, restarts int) {
+				if seeks != 0 || restarts != 0 {
+					failed = append(failed, fmt.Sprintf("%s: %d seeks and %d restarts", where, seeks, restarts))
+				}
+			})
+			if len(failed) > 0 {
+				t.Errorf("Song B of %d ms, first reported %d ms in: %d replays, such as %s; want none", length, first, len(failed), failed[0])
+			}
+		}
+	}
+}
+
+// A short item played again is a restart, as a long one: its position
+// falls back by about its length.
+func TestAShortItemPlayedAgainIsARestart(t *testing.T) {
+	ms := func(v int64) time.Duration { return time.Duration(v) * time.Millisecond }
+	t0 := captureDay.Add(12 * time.Hour)
+	for _, length := range []int64{2000, 4000, 6000, 7900} {
+		for _, first := range []int64{0, 400, 1476, 3500} {
+			if first >= length {
+				continue
+			}
+			var rs []sessionRead
+			add := func(at, posMs int64) {
+				rs = append(rs, sessionRead{seen: t0.Add(ms(at)), s: smtcSession{
+					Status: "playing", Position: ms(posMs), Updated: t0.Add(ms(at)),
+					Length: ms(length), Title: "Song A", Artist: "Artist", Album: "Album",
+				}})
+			}
+			for pos := int64(0); pos < length; pos += 4500 {
+				add(pos, pos)
+			}
+			// Played again: told first ms into its second play.
+			for pos := first; pos < length; pos += 4500 {
+				add(length+300+pos, pos)
+			}
+			seeksAndRestarts(t, rs, func(where string, seeks, restarts int) {
+				if seeks != 0 || restarts != 1 {
+					t.Errorf("%d ms, played again and told %d ms in, %s: %d seeks and %d restarts, want 1 restart", length, first, where, seeks, restarts)
+				}
+			})
+		}
+	}
+}
+
 // A track paused when the session starts, already a few hundred ms in, is
 // not recorded: the session waits for the next track. Played again from
 // its start in the player's window, it is a restart, however little it had

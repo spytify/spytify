@@ -448,11 +448,13 @@ func (k *pollTracker) next(p playerPoll) []Event {
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: evPos})
 	} else if !info.Empty() && k.status == Playing && k.ask.made(p.at, pos, k.expected(p)) {
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
-	} else if fresh && !info.Empty() && info.LengthMs > 0 && p.status() == Playing && p.reportPos < repeatToMs*time.Millisecond && k.lastPos >= info.LengthMs-endResetMs {
+	} else if fresh && !info.Empty() && info.LengthMs > 0 && p.status() == Playing && p.reportPos < repeatToMs*time.Millisecond && k.lastPos >= info.LengthMs-endResetMs && k.lastPos-pos > restartBackMs {
 		// A dated report back at the start of the item that was at its
 		// end, same title and length, is that item played again: a
 		// repeat, or the same song twice in a row. The next item comes
-		// with its own title or length.
+		// with its own title or length. Back is a fall: an item under
+		// endResetMs+repeatToMs is near its end and its start at once
+		// while it plays on.
 		out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: true})
 	} else if !info.Empty() && pos >= 0 && pos < restartToMs && info.LengthMs > 0 && k.lastPos >= info.LengthMs-endResetMs {
 		// The item ended; the next one's metadata follows.
