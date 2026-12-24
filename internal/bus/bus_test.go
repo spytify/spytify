@@ -317,10 +317,20 @@ func TestAClientThatStopsReadingIsDropped(t *testing.T) {
 	}
 	big := strings.Repeat("x", 16<<10)
 	for n := 0; conns() > 0; n++ {
-		begin := time.Now()
-		srv.Broadcast("log", map[string]string{"msg": big})
-		if took := time.Since(begin); took > time.Second {
-			t.Fatalf("broadcast %d waited %s for a client that does not read", n, took)
+		// Nothing bounds a wait for the client: a broadcast that waited for
+		// it would not return. Each one has 10 s, far from the CPU it needs
+		// on a loaded machine: its JSON and the collections its 16 KiB
+		// lines cause took up to 260 ms under 48 busy threads on 16 CPUs,
+		// 1.14 s once on a machine running every package's tests.
+		sent := make(chan struct{})
+		go func() {
+			srv.Broadcast("log", map[string]string{"msg": big})
+			close(sent)
+		}()
+		select {
+		case <-sent:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("broadcast %d waits for a client that does not read", n)
 		}
 		if time.Now().After(deadline.Add(20 * time.Second)) {
 			t.Fatalf("the slow client is still connected after %d events", n)
