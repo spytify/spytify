@@ -423,12 +423,25 @@ func TestSilenceWarningForAPlayerMutedMidTrack(t *testing.T) {
 			if s.cur.muted != c.warns {
 				t.Fatalf("take marked muted %v, want %v", s.cur.muted, c.warns)
 			}
-			if !c.warns {
-				return
+			if c.warns {
+				play(music(2).Render(f44, f44.FramesFromMs(200)))
+				if got := r.lines(); got[len(got)-1] != `error capture_silent ""` {
+					t.Fatalf("not withdrawn at the first sound:\n%q", got)
+				}
 			}
-			play(music(2).Render(f44, f44.FramesFromMs(200)))
-			if got := r.lines(); got[len(got)-1] != `error capture_silent ""` {
-				t.Fatalf("not withdrawn at the first sound:\n%q", got)
+			// The mark goes with the take to the finisher, which names its
+			// file and leaves its track unrecorded (#928).
+			s.finish()
+			var jobs []finishJob
+			for len(r.fin.queue) > 0 {
+				tk := <-r.fin.queue
+				if tk.job != nil {
+					jobs = append(jobs, *tk.job)
+				}
+				r.fin.done(tk)
+			}
+			if len(jobs) != 1 || jobs[0].muted != c.warns {
+				t.Fatalf("handed over %d takes, want one marked muted %v", len(jobs), c.warns)
 			}
 		})
 	}
@@ -839,25 +852,45 @@ func TestPinnedTempFileCannotBeMade(t *testing.T) {
 // window with what the session knew: the player's status, whether a take
 // was going on, and how long ago the computer woke (#933).
 func TestANoTimelineSaysWhatWasKnown(t *testing.T) {
-	r := bareRig(t, nil, endOnStop)
-	s := r.s
-	var reports []proto.ErrorEvent
-	emit := s.deps.emit
-	s.deps.emit = func(method string, payload any) {
-		if e, ok := payload.(proto.ErrorEvent); ok && e.Code == proto.ErrorNoTimeline {
-			reports = append(reports, e)
-		}
-		emit(method, payload)
-	}
-	s.deps.sinceWake = func() (time.Duration, bool) { return 90 * time.Second, true }
-	s.onMeta(context.Background(), statusEvent(meta.Playing))
-	from := map[string]string{"smtc.reads": "2", "smtc.back": "yes"}
-	s.onMeta(context.Background(), meta.Event{Kind: meta.NoTimeline, PositionMs: -1, Facts: from})
-	want := map[string]string{"smtc.reads": "2", "smtc.back": "yes", "smtc.player_status": "Playing", "smtc.in_take": "no", "smtc.since_wake_s": "90"}
-	if len(reports) != 1 || !maps.Equal(reports[0].Facts, want) || reports[0].Msg == "" {
-		t.Fatalf("reports %+v, want one with facts %v", reports, want)
-	}
-	if len(from) != 2 {
-		t.Errorf("the watch's facts were changed: %v", from)
+	for _, inTake := range []bool{false, true} {
+		t.Run(fmt.Sprintf("in a take %v", inTake), func(t *testing.T) {
+			r := bareRig(t, nil, endOnStop)
+			s := r.s
+			s.tmpDir = t.TempDir()
+			t.Cleanup(s.finish)
+			var reports []proto.ErrorEvent
+			emit := s.deps.emit
+			s.deps.emit = func(method string, payload any) {
+				if e, ok := payload.(proto.ErrorEvent); ok && e.Code == proto.ErrorNoTimeline {
+					reports = append(reports, e)
+				}
+				emit(method, payload)
+			}
+			s.deps.sinceWake = func() (time.Duration, bool) { return 90 * time.Second, true }
+			ctx := context.Background()
+			s.onMeta(ctx, statusEvent(meta.Playing))
+			if inTake {
+				// A track under way, its take started: the report says the
+				// recording was in it (#945).
+				s.onMeta(ctx, meta.Event{Kind: meta.TrackChanged, Track: info("/x/a", "A", 60000), PositionMs: 0})
+				data := music(1).Render(f44, f44.FramesFromMs(2000))
+				step := int(f44.FramesFromMs(100)) * f44.FrameBytes()
+				for i := 0; i < len(data); i += step {
+					s.onChunk(capture.Chunk{Data: data[i:min(i+step, len(data))], Format: f44})
+				}
+				if s.cur == nil || s.cur.ghost {
+					t.Fatalf("no take under way: %q", r.lines())
+				}
+			}
+			from := map[string]string{"smtc.reads": "2", "smtc.back": "yes"}
+			s.onMeta(ctx, meta.Event{Kind: meta.NoTimeline, PositionMs: -1, Facts: from})
+			want := map[string]string{"smtc.reads": "2", "smtc.back": "yes", "smtc.player_status": "Playing", "smtc.in_take": yesNo(inTake), "smtc.since_wake_s": "90"}
+			if len(reports) != 1 || !maps.Equal(reports[0].Facts, want) || reports[0].Msg == "" {
+				t.Fatalf("reports %+v, want one with facts %v", reports, want)
+			}
+			if len(from) != 2 {
+				t.Errorf("the watch's facts were changed: %v", from)
+			}
+		})
 	}
 }
