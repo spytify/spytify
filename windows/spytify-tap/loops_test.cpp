@@ -1,9 +1,9 @@
 // loops_test runs what spytify-tap.exe's two loops take from wake.h,
-// engine.h, follow.inc, hear.inc and tick.inc, each fragment included in a
-// loop of its own as main.cpp includes it, and prints "ok <case>" or
-// "FAIL <case>: <why>" for each case. What the loops say on stderr goes to
-// the file named by its argument, and is read back from there.
-// internal/capture/taploops_windows_test.go builds and runs it.
+// engine.h, follow.inc, packets.inc, hear.inc and tick.inc, each fragment
+// included in a loop of its own as main.cpp includes it, and prints "ok
+// <case>" or "FAIL <case>: <why>" for each case. What the loops say on
+// stderr goes to the file named by its argument, and is read back from
+// there. internal/capture/taploops_windows_test.go builds and runs it.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -29,6 +29,13 @@ static const GUID kIAudioSessionEvents = {0x24918ACC, 0x64B3, 0x37C1, {0x8C, 0xA
 
 #include "engine.h"
 #include "wake.h"
+#include "placement.h"
+
+// fail as main.cpp defines it, which packets.inc returns.
+static int fail(const char *what, HRESULT hr) {
+  fprintf(stderr, "spytify-tap: %s failed (0x%08lx)\n", what, (unsigned long)hr);
+  return 1;
+}
 
 template <typename... Args>
 static std::string format(const char *f, Args... args) {
@@ -288,15 +295,17 @@ static void followCases() {
               "spytify-tap: volume 1.000\n"));
 }
 
-// --- engine.h, hear.inc and tick.inc: the capture loop ---
+// --- engine.h, packets.inc, hear.inc and tick.inc: the capture loop ---
 
 // CaptureLoop holds what wmain's capture loop holds, under the names its
-// fragments use: hear.inc runs for a packet, tick.inc for a wake. The clock
-// tick.inc reads is the test's.
+// fragments use: packets.inc runs when it wakes with packets waiting,
+// hear.inc for a packet, tick.inc for each wake. The clock tick.inc reads
+// is the test's, and a packet's timestamp gives the end of the stream.
 struct CaptureLoop {
   struct Out {
-    uint64_t zeroFrames = 0;
+    uint64_t zeroFrames = 0, byteCount = 0;
     void zeros(uint64_t frames, UINT32) { zeroFrames += frames; }
+    void bytes(const BYTE *, uint64_t n) { byteCount += n; }
   };
 
   const DWORD rate, pid = 4242;
@@ -316,7 +325,42 @@ struct CaptureLoop {
   LARGE_INTEGER now = {};
   uint64_t testClock = 0;
   uint64_t hundredNs(LONGLONG) { return 0; }
-  uint64_t frameAt(uint64_t) { return testClock; }
+  static constexpr uint64_t kStreamEnd = ~0ull;
+  uint64_t frameAt(uint64_t t) { return t == kStreamEnd ? written : testClock; }
+
+  // Client is the capture client packets.inc reads: a packet of each of
+  // sizes frames, then none, or next's failure once they are read. A
+  // read fails with buffer.
+  struct Client {
+    std::vector<UINT32> sizes;
+    HRESULT next = S_OK, buffer = S_OK;
+    size_t read = 0;
+    UINT32 released = 0;
+    std::vector<float> samples;
+    HRESULT GetNextPacketSize(UINT32 *n) {
+      if (read == sizes.size() && FAILED(next)) return next;
+      *n = read < sizes.size() ? sizes[read] : 0;
+      return S_OK;
+    }
+    HRESULT GetBuffer(BYTE **data, UINT32 *frames, DWORD *flags, UINT64 *devicePos, UINT64 *qpcPos) {
+      if (FAILED(buffer)) return buffer;
+      samples.assign(sizes[read] * 2, 0.5f);
+      *data = reinterpret_cast<BYTE *>(samples.data());
+      *frames = sizes[read];
+      *flags = 0;
+      *devicePos = 0;
+      *qpcPos = kStreamEnd;
+      return S_OK;
+    }
+    HRESULT ReleaseBuffer(UINT32 frames) {
+      released += frames;
+      read++;
+      return S_OK;
+    }
+  };
+  Client client;
+  Client *const capture = &client;
+  HRESULT hr = S_OK;
 
   explicit CaptureLoop(DWORD r) : rate(r) {
     format.nChannels = 2;
@@ -329,6 +373,13 @@ struct CaptureLoop {
     const BYTE *data = reinterpret_cast<const BYTE *>(samples.data());
     UINT32 frames = rate / 100;
 #include "hear.inc"
+  }
+
+  // drain runs packets.inc as the loop does when it wakes, and gives what
+  // wmain returns then, or -1 when the loop goes on.
+  int drain() {
+#include "packets.inc"
+    return -1;
   }
 
   // tick wakes the loop with the clock at frame at.
@@ -434,6 +485,39 @@ static void captureCases() {
     report("a stream ahead of the silence gets none", c.out.zeroFrames == 0 && c.written == 48000
                                                            ? ""
                                                            : format("%llu frames of silence written", (unsigned long long)c.out.zeroFrames));
+  }
+
+  {
+    CaptureLoop c(48000);
+    c.client.sizes = {480, 480, 480};
+    int code = 0;
+    std::string err = said([&] { code = c.drain(); });
+    std::string why = want("stderr", err, "");
+    if (why.empty() && (code != -1 || c.client.released != 1440 || c.written != 1440 || c.out.byteCount != 1440 * 8 || c.packets != 3))
+      why = format("returned %d, %u frames released, %llu written in %llu bytes, %llu packets heard; want -1, 1440, 1440 in 11520, 3", code,
+                   c.client.released, (unsigned long long)c.written, (unsigned long long)c.out.byteCount, (unsigned long long)c.packets);
+    report("a wake reads every packet waiting, then the loop goes on", why);
+  }
+  {
+    CaptureLoop c(48000);
+    c.client.sizes = {480};
+    c.client.next = AUDCLNT_E_DEVICE_INVALIDATED;
+    int code = 0;
+    std::string err = said([&] { code = c.drain(); });
+    std::string why = want("stderr", err, "spytify-tap: IAudioCaptureClient::GetNextPacketSize failed (0x88890004)\n");
+    if (why.empty() && (code != 1 || c.client.released != 480))
+      why = format("returned %d after %u frames; want 1 after 480", code, c.client.released);
+    report("a packet size that cannot be read, as from an output gone, ends the helper with exit 1 and why", why);
+  }
+  {
+    CaptureLoop c(48000);
+    c.client.sizes = {480};
+    c.client.buffer = AUDCLNT_E_DEVICE_INVALIDATED;
+    int code = 0;
+    std::string err = said([&] { code = c.drain(); });
+    std::string why = want("stderr", err, "spytify-tap: IAudioCaptureClient::GetBuffer failed (0x88890004)\n");
+    if (why.empty() && code != 1) why = format("returned %d, want 1", code);
+    report("a packet that cannot be read ends the helper with exit 1 and why", why);
   }
 }
 

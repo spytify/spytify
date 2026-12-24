@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,10 +32,45 @@ func TestMain(m *testing.M) {
 //     silence and exits 1;
 //   - stream: its header, then 10 ms of silence every 10 ms;
 //   - volume: says two volumes, then streams;
-//   - burst: its header and 10 s of silence at once, then nothing.
+//   - burst: its header and 10 s of silence at once, then nothing;
+//   - says: its first run fails, its second sees the player end, its
+//     third says the rate it records at and streams;
+//   - last-lines: writes 300 lines on stderr as it exits 1.
+//
+// says and last-lines count their runs in the file SPYTIFY_FAKE_TAP_RUNS.
 func fakeTap(mode string) int {
 	const header = "SPYTIFY-TAP f32le 48000 2\n"
 	chunk := make([]byte, 3840) // 10 ms at 48 kHz, stereo float
+	run := func() int {
+		path := os.Getenv("SPYTIFY_FAKE_TAP_RUNS")
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return 0
+		}
+		f.WriteString("run\n")
+		f.Close()
+		b, _ := os.ReadFile(path)
+		return strings.Count(string(b), "run")
+	}
+	switch mode {
+	case "says":
+		switch run() {
+		case 1:
+			os.Stderr.WriteString("spytify-tap: first try\n")
+			return 1
+		case 2:
+			os.Stderr.WriteString("spytify-tap: process 1 ended\n")
+			return 3
+		}
+		os.Stderr.WriteString("spytify-tap: recording 1 at 48000 Hz, the mix rate of My Speakers\n")
+		mode = "stream"
+	case "last-lines":
+		n := run()
+		for i := 1; i <= 300; i++ {
+			fmt.Fprintf(os.Stderr, "spytify-tap: run %d line %d\n", n, i)
+		}
+		return 1
+	}
 	switch mode {
 	case "fail-until":
 		if _, err := os.Stat(os.Getenv("SPYTIFY_FAKE_TAP_WORKS")); err != nil {
@@ -285,6 +321,84 @@ func TestAStalledSessionLosesNoAudioForAWhile(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%d chunks of 1000", i)
+		}
+	}
+}
+
+// The helper's health counts its runs after the first, keeps its exit
+// statuses and its last stderr lines without the device's name, says it
+// got its header, and names the Windows capture (#763).
+func TestTheHelperSaysWhatItDid(t *testing.T) {
+	t.Setenv("SPYTIFY_FAKE_TAP", "says")
+	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(t.TempDir(), "runs"))
+	h := newHelper(os.Args[0], standInArgs, t.Logf)
+	h.retryFirst = 20 * time.Millisecond
+	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	want := map[string]string{
+		"capture.backend":            "wasapi",
+		"capture.restarts":           "2",
+		"capture.last_exits":         "1,3",
+		"capture.header":             "yes",
+		"capture.waiting_for_player": "no",
+		"capture.stderr":             "first try\nprocess 1 ended\nrecording 1 at 48000 Hz, the mix rate of a device",
+	}
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case <-h.Frames():
+			if maps.Equal(h.Health(), want) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("health %v, want %v", h.Health(), want)
+		}
+	}
+}
+
+// A helper waiting for the player says so, and that it never ran (#763).
+func TestAWaitingHelperSaysSo(t *testing.T) {
+	h := newHelper(os.Args[0], func(target.Target) ([]string, bool) { return nil, false }, t.Logf)
+	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	want := map[string]string{"capture.backend": "wasapi", "capture.restarts": "0", "capture.last_exits": "", "capture.header": "no", "capture.waiting_for_player": "yes"}
+	deadline := time.Now().Add(5 * time.Second)
+	for !maps.Equal(h.Health(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("health %v, want %v", h.Health(), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The lines a helper writes as it exits, such as spytify-tap's
+// "... failed (0x...)", are read before its exit is counted: Wait closes
+// the pipe they wait in (#805). Each line logged takes 2 ms, as on a busy
+// disk, so the last ones are still in the pipe when the helper exits.
+func TestTheHelpersLastLinesAreKept(t *testing.T) {
+	t.Setenv("SPYTIFY_FAKE_TAP", "last-lines")
+	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(t.TempDir(), "runs"))
+	h := newHelper(os.Args[0], standInArgs, func(string, ...any) { time.Sleep(2 * time.Millisecond) })
+	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	for run := 1; run <= 3; run++ {
+		exits := strings.TrimSuffix(strings.Repeat("1,", run), ",")
+		deadline := time.Now().Add(10 * time.Second)
+		for h.Health()["capture.last_exits"] != exits {
+			if time.Now().After(deadline) {
+				t.Fatalf("run %d: health %v", run, h.Health())
+			}
+			time.Sleep(time.Millisecond)
+		}
+		lines := strings.Split(h.Health()["capture.stderr"], "\n")
+		if last, want := lines[len(lines)-1], fmt.Sprintf("run %d line 300", run); last != want {
+			t.Fatalf("run %d ended: its last line kept is %q, want %q", run, last, want)
 		}
 	}
 }

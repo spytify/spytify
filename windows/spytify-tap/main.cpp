@@ -46,10 +46,11 @@
 #include <vector>
 #include "rate.h"
 
-// engine.h, wake.h, and follow.inc, hear.inc and tick.inc inside the loops,
-// hold lines of this file as they were, where they were, so
-// internal/capture/taploops_windows_test.go runs them: the helper builds
-// from the same code.
+// engine.h, output.h, source.h and wake.h, and stderr.inc, follow.inc,
+// packets.inc, hear.inc and tick.inc inside wmain and the loops, hold lines
+// of this file as they were, where they were, so the tests of
+// internal/capture (taploops_windows_test.go, tapoutput_windows_test.go)
+// run them: the helper builds from the same code.
 #include "engine.h"
 #include "placement.h"
 
@@ -249,79 +250,9 @@ static int sessionVolume(DWORD pid, bool set, float value) {
   return 0;
 }
 
-static std::string utf8(const wchar_t *s) {
-  int n = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-  if (n <= 1) return "";
-  std::string out(n - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, s, -1, &out[0], n, nullptr, nullptr);
-  return out;
-}
-
-// Output is an output device: its endpoint id, its name, its mix rate, 0
-// when it gives none, its kind (EndpointFormFactor) and its state.
-struct Output {
-  std::wstring id;
-  std::string name;
-  DWORD rate = 0;
-  UINT kind = 10;  // UnknownFormFactor
-  DWORD state = 0;
-};
-
-// kindText and stateText say what an output is and whether it works,
-// without its name, which the user chose.
-static const char *kindText(UINT kind) {
-  static const char *const kinds[] = {"a network device", "speakers",  "a line output",     "headphones",
-                                      "a microphone",     "a headset", "a handset",         "a digital output",
-                                      "an S/PDIF output", "a display (HDMI or DisplayPort)"};
-  return kind < sizeof kinds / sizeof *kinds ? kinds[kind] : "a device of unknown kind";
-}
-
-static const char *stateText(DWORD state) {
-  switch (state) {
-    case DEVICE_STATE_ACTIVE:
-      return "active";
-    case DEVICE_STATE_DISABLED:
-      return "disabled";
-    case DEVICE_STATE_NOTPRESENT:
-      return "not present";
-    case DEVICE_STATE_UNPLUGGED:
-      return "unplugged";
-  }
-  return "in no known state";
-}
-
-// describe fills o from device and returns the result of reading its mix
-// rate.
-static HRESULT describe(IMMDevice *device, Output &o) {
-  LPWSTR id = nullptr;
-  if (SUCCEEDED(device->GetId(&id))) {
-    o.id = id;
-    CoTaskMemFree(id);
-  }
-  IPropertyStore *props = nullptr;
-  if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &props))) {
-    PROPVARIANT name;
-    PropVariantInit(&name);
-    if (SUCCEEDED(props->GetValue(kFriendlyName, &name)) && name.vt == VT_LPWSTR) o.name = utf8(name.pwszVal);
-    PropVariantClear(&name);
-    PROPVARIANT kind;
-    PropVariantInit(&kind);
-    if (SUCCEEDED(props->GetValue(kFormFactor, &kind)) && kind.vt == VT_UI4) o.kind = kind.ulVal;
-    PropVariantClear(&kind);
-    props->Release();
-  }
-  device->GetState(&o.state);
-  IAudioClient *client = nullptr;
-  WAVEFORMATEX *mix = nullptr;
-  HRESULT hr = device->Activate(kIAudioClient, CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&client));
-  if (SUCCEEDED(hr)) hr = client->GetMixFormat(&mix);
-  if (SUCCEEDED(hr)) {
-    o.rate = mix->nSamplesPerSec;
-    CoTaskMemFree(mix);
-  }
-  if (client) client->Release();
-  return hr;
-}
+// An output device, its kind and state: Output, kindText, stateText,
+// describe and utf8.
+#include "output.h"
 
 static HRESULT deviceOutput(IMMDeviceEnumerator *devices, const std::wstring &id, Output &o) {
   o.id = id;
@@ -365,82 +296,8 @@ static void treeDevices(IMMDeviceEnumerator *devices, const std::set<DWORD> &tre
   });
 }
 
-// Source is the output device a recording's rate comes from. It is never
-// freed: the thread that follows it may outlive wmain's return.
-struct Source {
-  DWORD pid = 0;
-  Output device;
-  std::wstring defaultAtStart;
-  std::atomic<bool> changed{false};
-};
-
-// pickRate chooses the rate to record at and the device it comes from
-// (rate.h), and says which on stderr.
-static DWORD pickRate(Source &s, DWORD given) {
-  Output player, byDefault;
-  IMMDeviceEnumerator *devices = nullptr;
-  HRESULT hr = CoCreateInstance(kMMDeviceEnumerator, nullptr, CLSCTX_ALL, kIMMDeviceEnumerator, reinterpret_cast<void **>(&devices));
-  if (SUCCEEDED(hr)) {
-    hr = defaultOutput(devices, byDefault);
-    std::wstring playing;
-    std::vector<std::wstring> sessions;
-    treeDevices(devices, processTree(s.pid), playing, sessions);
-    std::wstring id = playerDevice(playing, sessions, byDefault.id);
-    if (!id.empty()) deviceOutput(devices, id, player);
-    devices->Release();
-  }
-  Rate rate = chooseRate(given, player.rate, byDefault.rate);
-  s.device = player.id.empty() ? byDefault : player;
-  s.defaultAtStart = byDefault.id;
-  unsigned long pid = s.pid;
-  switch (rate.from) {
-    case RateFrom::Given:
-      fprintf(stderr, "spytify-tap: recording %lu at %lu Hz, as --rate asks\n", pid, rate.hz);
-      break;
-    case RateFrom::Player:
-      fprintf(stderr, "spytify-tap: recording %lu at %lu Hz, the mix rate of %s\n", pid, rate.hz, player.name.c_str());
-      break;
-    case RateFrom::Default:
-      fprintf(stderr, "spytify-tap: recording %lu at %lu Hz, the mix rate of %s, the default output\n", pid, rate.hz,
-              byDefault.name.c_str());
-      break;
-    case RateFrom::Fallback:
-      fprintf(stderr, "spytify-tap: recording %lu at %lu Hz: no output device gives its mix rate (0x%08lx)\n", pid, rate.hz,
-              (unsigned long)hr);
-      break;
-  }
-  if (!s.device.id.empty()) fprintf(stderr, "spytify-tap: the output is %s, %s\n", kindText(s.device.kind), stateText(s.device.state));
-  return rate.hz;
-}
-
-// sourceChanged says whether the recording must start again at another
-// rate: the player left the device the rate comes from, or that device is
-// gone or mixes at another rate now. active says whether the player has an
-// active audio session, volume its volume (treeDevices). tree is the
-// player's process tree.
-static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const std::set<DWORD> &tree, bool &active,
-                          float &volume) {
-  std::wstring playing;
-  std::vector<std::wstring> sessions;
-  Output byDefault, now;
-  treeDevices(devices, tree, playing, sessions, &volume);
-  active = !playing.empty();
-  defaultOutput(devices, byDefault);
-  if (moved(playing, s.device.id, byDefault.id, s.defaultAtStart)) {
-    fprintf(stderr, "spytify-tap: the output device of process %lu changed\n", (unsigned long)s.pid);
-    return true;
-  }
-  if (!s.device.id.empty()) deviceOutput(devices, s.device.id, now);
-  if (now.state != s.device.state) {
-    fprintf(stderr, "spytify-tap: the output is %s now\n", stateText(now.state));
-    return true;
-  }
-  if (now.rate != s.device.rate) {
-    fprintf(stderr, "spytify-tap: %s now mixes at %lu Hz\n", s.device.name.c_str(), (unsigned long)now.rate);
-    return true;
-  }
-  return false;
-}
+// The output the rate comes from: Source, pickRate and sourceChanged.
+#include "source.h"
 
 // What wakes the follower: Wake, Watched and recheck.
 #include "wake.h"
@@ -488,9 +345,8 @@ int wmain(int argc, wchar_t **argv) {
   // one dropped beside the helper would load in place of Windows' own.
   // System32 alone, for every DLL loaded from here on, the system's too.
   SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-  // MSVCRT buffers stderr when it is a pipe: spytifyd would read nothing
-  // until the helper exits, and nothing at all when it is killed.
-  setvbuf(stderr, nullptr, _IONBF, 0);
+  // stderr unbuffered, so spytifyd reads each line as it comes.
+  #include "stderr.inc"
   DWORD pid = 0;
   DWORD given = 0;
   bool badRate = false, getVolume = false, setVolume = false;
@@ -611,32 +467,8 @@ int wmain(int argc, wchar_t **argv) {
       fprintf(stderr, "spytify-tap: process %lu ended\n", (unsigned long)pid);
       return 3;
     }
-    UINT32 next = 0;
-    // A failure, such as the device gone (AUDCLNT_E_DEVICE_INVALIDATED),
-    // ends the helper: taken for no packet, it would write silence for
-    // good, and spytifyd starts it again on the device there is now.
-    for (;;) {
-      hr = capture->GetNextPacketSize(&next);
-      if (FAILED(hr)) return fail("IAudioCaptureClient::GetNextPacketSize", hr);
-      if (next == 0) break;
-      BYTE *data = nullptr;
-      UINT32 frames = 0;
-      DWORD flags = 0;
-      UINT64 devicePos = 0, qpcPos = 0;
-      hr = capture->GetBuffer(&data, &frames, &flags, &devicePos, &qpcPos);
-      if (FAILED(hr)) return fail("IAudioCaptureClient::GetBuffer", hr);
-      // What the packet brings to the 2 s window.
-      #include "hear.inc"
-      Placement p = place(written, frameAt(qpcPos), frames, (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) != 0, rate);
-      out.zeros(p.zeros, frameBytes);
-      if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
-        out.zeros(frames - p.skip, frameBytes);
-      } else {
-        out.bytes(data + p.skip * frameBytes, (uint64_t)(frames - p.skip) * frameBytes);
-      }
-      written += p.zeros + frames - p.skip;
-      capture->ReleaseBuffer(frames);
-    }
+    // Every packet waiting, read and placed; a failed read ends the helper.
+    #include "packets.inc"
     // Silence lag behind the clock, then what each 2 s of packets brought.
     #include "tick.inc"
     if (!out.flush()) return 0;
