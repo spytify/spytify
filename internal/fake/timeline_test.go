@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -73,5 +74,39 @@ func TestRelativeArtBecomesAReachableURL(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.FromSlash(path)); err != nil {
 		t.Fatalf("art %s: %v", p.Info(0).ArtURL, err)
+	}
+}
+
+// A timeline can carry blocks that other fake players read: "smtc" for the
+// Windows fake player, "media_session" for the media-session quirks. Load
+// ignores them, and the timeline plays as it would without them.
+func TestBlocksForOtherPlayersAreIgnored(t *testing.T) {
+	const plain = `{"name": "blocks", "seed": 3, "tail_ms": 500, "items": [
+		{"artist": "A", "title": "One", "album": "B", "length_ms": 3000, "gap_ms": 500},
+		{"artist": "A", "title": "Two", "album": "B", "length_ms": 2000}]`
+	const blocks = `, "smtc": {"app": "fakeplayer", "playback_type": "music"},
+		"media_session": {"report_every_ms": 4500, "title_lag_ms": 800, "timeline_lag_ms": 3500,
+			"status_lag_ms": 3000, "no_timeline": [{"at_ms": 1000, "for_ms": 500}],
+			"no_playback_info": [{"at_ms": 2000, "for_ms": 250}]}`
+	dir := t.TempDir()
+	loadText := func(name, text string) *Timeline {
+		t.Helper()
+		path := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tl, err := Load(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return tl
+	}
+	want := loadText("plain", plain+"}")
+	got := loadText("with-blocks", plain+blocks+"}")
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with the blocks the timeline reads\n%+v\nwithout them\n%+v", got, want)
+	}
+	if _, err := NewPlayer(got, false); err != nil {
+		t.Fatal(err)
 	}
 }
