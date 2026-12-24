@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/spytify/spytify/internal/core/naming"
+	"github.com/spytify/spytify/internal/encode"
 	"github.com/spytify/spytify/internal/fake"
 	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/openfiles"
@@ -362,23 +363,26 @@ func TestEncodingSettingsReachTheFiles(t *testing.T) {
 // Normalizing brings a track to the target loudness; off, the track keeps
 // the loudness it played at.
 func TestLoudnessSettings(t *testing.T) {
+	// The source is measured before runSettings, whose scenario skips the
+	// test without ffmpeg: skip here first.
+	ff := testkit.Need(t, "ffmpeg", encode.Find)
 	tl := loadTimeline(t, "settings")
 	f, audio, err := tl.ItemAudio(1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := testkit.WriteWAV(t, filepath.Join(t.TempDir(), "source.wav"), f, audio)
-	source := testkit.Loudness(t, "ffmpeg", src)
+	source := testkit.Loudness(t, ff.Path, src)
 
 	off := runSettings(t, map[string]any{"encode.format": "flac"})
 	saved, _ := off.results()
-	if got := testkit.Loudness(t, "ffmpeg", saved[slash]); math.Abs(got-source) > 0.5 {
+	if got := testkit.Loudness(t, ff.Path, saved[slash]); math.Abs(got-source) > 0.5 {
 		t.Errorf("normalize off: %.1f LUFS, the source is %.1f", got, source)
 	}
 	for _, target := range []float64{-20, -10} {
 		on := runSettings(t, map[string]any{"encode.format": "flac", "recorder.normalize": true, "recorder.target_lufs": target})
 		saved, _ := on.results()
-		if got := testkit.Loudness(t, "ffmpeg", saved[slash]); math.Abs(got-target) > 1 {
+		if got := testkit.Loudness(t, ff.Path, saved[slash]); math.Abs(got-target) > 1 {
 			t.Errorf("normalize to %.0f: %.1f LUFS (source %.1f)", target, got, source)
 		}
 	}
