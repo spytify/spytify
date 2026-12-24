@@ -564,15 +564,34 @@ jobs:
   # dependencies, and the app opens its window drawn by Mesa on the
   # processor, as on a computer without a graphics card. The interim Ubuntu
   # releases are left out: their archive goes away nine months after.
+  #
+  # The containers' images, here and in the PipeWire jobs, come from
+  # mirror.gcr.io, Google's copy of Docker Hub's official images, pinned by
+  # digest. Docker Hub at times refuses the runners' anonymous pulls (a
+  # Cloudflare page, then "denied"), and the digest has the mirror serve
+  # these exact images or fail. To move an image on, read its digest on the
+  # mirror and on Docker Hub, which must be the same, and write it here:
+  #   docker buildx imagetools inspect mirror.gcr.io/library/debian:13 | grep -m1 Digest
+  #   docker buildx imagetools inspect docker.io/library/debian:13 | grep -m1 Digest
   linux-install:
     name: linux-install (${{ matrix.image }})
     needs: linux-build
     runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
+    container: mirror.gcr.io/library/${{ matrix.image }}@${{ matrix.digest }}
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:12", "debian:13"]
+        include:
+          - image: "ubuntu:22.04"
+            digest: sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+          - image: "ubuntu:24.04"
+            digest: sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          - image: "ubuntu:26.04"
+            digest: sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+          - image: "debian:12"
+            digest: sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - image: "debian:13"
+            digest: sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -620,7 +639,8 @@ jobs:
   pipewire-gate:
     name: pipewire-gate (${{ matrix.shard.name }})
     runs-on: ubuntu-24.04
-    container: golang:1.26-trixie
+    # golang:1.26-trixie from mirror.gcr.io: see linux-install for the digest.
+    container: mirror.gcr.io/library/golang:1.26-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045
     strategy:
       fail-fast: false
       matrix:
@@ -656,7 +676,8 @@ jobs:
   pipewire-bitexact:
     name: pipewire-bitexact (${{ matrix.rates }})
     runs-on: ubuntu-24.04
-    container: golang:1.26-trixie
+    # golang:1.26-trixie from mirror.gcr.io: see linux-install for the digest.
+    container: mirror.gcr.io/library/golang:1.26-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045
     strategy:
       fail-fast: false
       matrix:
