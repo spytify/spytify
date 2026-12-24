@@ -164,6 +164,11 @@ func TestANewSessionDeletesTheLastSessionsCovers(t *testing.T) {
 	if got := r.copied(); len(got) != 2 {
 		t.Fatalf("copies %v, want the ended session's two while its list shows", got)
 	}
+	// That draw reads track 2's copy, which no draw had read. The window's
+	// reads are over before the next session starts, as they are in the
+	// seconds between two sessions: Windows does not delete a file being
+	// read, and the new session's deletion would keep that copy.
+	r.settle()
 	r.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	r.a.render()
 	eventually(t, "the last session's covers were kept", func() bool { return len(r.copied()) == 0 })
