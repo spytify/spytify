@@ -4,7 +4,7 @@ Spytify records the sound one application plays and saves each track as a tagged
 
 - `cmd/spytifyd`: the recorder. It captures, cuts, encodes and tags, and answers clients on a local socket (newline-delimited JSON-RPC, [`pkg/proto`](pkg/proto)).
 - `cmd/spytify-cli` and `cmd/spytify-ui` (the window app, `Spytify.exe` once shipped, built with [Fyne](https://fyne.io)) are clients of that socket.
-- `spytifyd --fake <timeline>` plays a scripted player inside the recorder: [`testdata/timelines`](testdata/timelines), [`internal/fake`](internal/fake). `cmd/fakeplayer` plays one through PipeWire and MPRIS, on Linux only.
+- `spytifyd --fake <timeline>` plays a scripted player inside the recorder: [`testdata/timelines`](testdata/timelines), [`internal/fake`](internal/fake). `cmd/fakeplayer` plays one as a process of its own: through PipeWire and MPRIS on Linux, through WASAPI on Windows, where it publishes no media session yet.
 - Settings are rows of [`internal/settings/table.go`](internal/settings/table.go). [CONTRIBUTING.md](CONTRIBUTING.md) has the architecture, the platforms' builds and the releases.
 
 ## Rules
@@ -29,7 +29,7 @@ Spytify records the sound one application plays and saves each track as a tagged
 - `--set key=value` holds for that run only. `spytify-cli set encode.format=flac` saves to `SPYTIFY_CONFIG`.
 - Without `--fake-realtime`, a session takes well under a second. `spytifyd --once --fake <timeline> --set "output.dir=..."` records one session with no socket and exits.
 - `spytify-cli: cannot reach spytifyd at …: connect: A socket operation encountered a dead network.` is how Windows says no recorder listens on that path. Either the recorder is not running yet, or the two windows have different `SPYTIFY_SOCKET` values.
-- `cmd/fakeplayer` stops at once on Windows: `fakeplayer: session bus: exec: "dbus-launch": executable file not found in %PATH%`. Use `spytifyd --fake`.
+- `cmd/fakeplayer` on Windows plays to the default output unless `--device` names another: give it `--device "CABLE Input"` (VB-Cable) so that nobody hears it. With no media session, a recorder hears it but records no track ([Tests](CONTRIBUTING.md#tests)). It is never built into the download: `checkexe -folder` fails `scripts/build-windows.sh` on any program but the shipped ones.
 - MSYS2's GCC takes about 470 MiB once installed. The first build of the app takes about 4 minutes. Its window shows "fakeplayer is running" and follows, track by track, the session that `spytify-cli start` begins.
 - Delve is not needed. If it is installed, `dlv debug ./cmd/spytifyd -- --fake testdata\timelines\basic.json --fake-realtime` should work as for any Go program (not tried).
 - Recording a real player on Windows needs the capture helper `spytify-tap.exe` (`SPYTIFY_TAP`), which `scripts/build-windows.sh` builds. Not covered here.

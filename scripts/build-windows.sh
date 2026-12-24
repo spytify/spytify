@@ -135,4 +135,8 @@ OpenGL, and draws its window with them, in software (llvmpipe).
 NOTE
 fi
 
+# The folder becomes the download: no program but the ones above, so a test
+# tool such as cmd/fakeplayer never ships.
+"$tmp/checkexe" -folder "$out"
+
 echo "built v$version into $out/: Spytify.exe spytifyd.exe spytify-cli.exe spytify-tap.exe$( [ -f "$out/ffmpeg.exe" ] && echo " ffmpeg.exe")$( [ -d "$out/opengl" ] && echo " opengl\\")"

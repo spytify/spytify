@@ -10,10 +10,14 @@
 // all but the icon and opengl32.dll, and that one importing LoadLibraryA
 // or LoadLibraryW, which look for a DLL in the program's folder first,
 // imports SetDefaultDllDirectories too.
-// scripts/build-windows.sh runs it on every binary it builds:
+// scripts/build-windows.sh runs it on every binary it builds, then, with
+// -folder, on the folder that becomes the download: that one fails if the
+// folder holds a program other than the shipped ones, so a test tool such
+// as cmd/fakeplayer never ships:
 //
 //	go run ./internal/tools/checkexe bin/windows/Spytify.exe
 //	go run ./internal/tools/checkexe -helper bin/windows/spytify-tap.exe
+//	go run ./internal/tools/checkexe -folder bin/windows
 package main
 
 import (
@@ -22,8 +26,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -37,8 +43,22 @@ const (
 
 func main() {
 	helper := flag.Bool("helper", false, "a helper, with no icon and nothing to draw: skip the icon and opengl32.dll")
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "usage: checkexe [-helper] file.exe...") }
+	folder := flag.String("folder", "", "the download's folder: fail if it holds a program other than the shipped ones")
+	flag.Usage = func() { fmt.Fprintln(os.Stderr, "usage: checkexe [-helper] file.exe... | checkexe -folder dir") }
 	flag.Parse()
+	if *folder != "" && flag.NArg() == 0 {
+		extra, err := extraPrograms(*folder)
+		switch {
+		case err != nil:
+			fmt.Fprintf(os.Stderr, "checkexe: %s: %v\n", *folder, err)
+			os.Exit(1)
+		case len(extra) > 0:
+			fmt.Fprintf(os.Stderr, "checkexe: %s holds %s, which the download does not ship: only %s go in it\n", *folder, strings.Join(extra, ", "), strings.Join(shipped, ", "))
+			os.Exit(1)
+		}
+		fmt.Printf("%s: no program but %s\n", filepath.Base(*folder), strings.Join(shipped, ", "))
+		return
+	}
 	if flag.NArg() == 0 {
 		flag.Usage()
 		os.Exit(2)
@@ -56,6 +76,38 @@ func main() {
 	if failed {
 		os.Exit(1)
 	}
+}
+
+// shipped are the programs of the Windows download, at the top of its
+// folder.
+var shipped = []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe"}
+
+// programExts are the extensions of files Windows runs when they are
+// opened.
+var programExts = []string{".exe", ".com", ".scr", ".bat", ".cmd", ".ps1", ".msi"}
+
+// extraPrograms lists the programs in dir or below it, other than the
+// shipped ones at its top, relative to dir.
+func extraPrograms(dir string) ([]string, error) {
+	var extra []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if !slices.Contains(programExts, strings.ToLower(filepath.Ext(path))) {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if rel == d.Name() && slices.ContainsFunc(shipped, func(s string) bool { return strings.EqualFold(s, rel) }) {
+			return nil
+		}
+		extra = append(extra, filepath.ToSlash(rel))
+		return nil
+	})
+	return extra, err
 }
 
 // check runs the checks on the file at path and says what they found.
