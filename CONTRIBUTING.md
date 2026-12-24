@@ -68,11 +68,11 @@ $env:CGO_ENABLED = '0'
 go build -o bin/ ./cmd/spytifyd ./cmd/spytify-cli
 $dev = "$env:TEMP\spytify-dev"
 $env:SPYTIFY_CONFIG = "$dev\config.toml"; $env:SPYTIFY_SOCKET = "$dev\spytify.sock"
-$env:LOCALAPPDATA = "$dev\local"; $env:APPDATA = "$dev\roaming"
+$env:LOCALAPPDATA = "$dev\local"; $env:APPDATA = "$dev\roaming"; $env:USERPROFILE = "$dev\home"
 .\bin\spytifyd.exe --fake testdata\timelines\basic.json --fake-realtime --set "output.dir=$dev\out"
 ```
 
-The four variables keep the run apart from an installed Spytify. `SPYTIFY_CONFIG` and `SPYTIFY_SOCKET` move the settings and the socket. `LOCALAPPDATA` moves the log, the crash reports and the session marker, which an installed app would take for its own. `APPDATA` moves the `.env`. They last as long as the window. Build before setting them, as `go build` keeps its cache under `LOCALAPPDATA` too. The log, debug lines included, goes to the console and to `%TEMP%\spytify-dev\local\Spytify\spytifyd.log`. In a second window:
+The five variables keep the run apart from an installed Spytify. `SPYTIFY_CONFIG` and `SPYTIFY_SOCKET` move the settings and the socket. `LOCALAPPDATA` moves the log, the crash reports and the session marker, which an installed app would take for its own. `APPDATA` moves the `.env`. `USERPROFILE` moves the window app's preferences, which Fyne keeps in `%USERPROFILE%\AppData\Roaming\fyne`, not under `APPDATA`: without it, the app reads an installed Spytify's and writes them back when it quits. They last as long as the window. Build before setting them, as `go` keeps its build cache under `LOCALAPPDATA` and, unless `GOPATH` is set, its modules under `USERPROFILE`. The log, debug lines included, goes to the console and to `%TEMP%\spytify-dev\local\Spytify\spytifyd.log`. In a second window:
 
 ```powershell
 $env:SPYTIFY_SOCKET = "$env:TEMP\spytify-dev\spytify.sock"
@@ -81,7 +81,7 @@ $env:SPYTIFY_SOCKET = "$env:TEMP\spytify-dev\spytify.sock"
 .\bin\spytify-cli.exe shutdown
 ```
 
-The app, built as above, joins that recorder from a third window. Set the same four variables, then:
+The app, built as above, joins that recorder from a third window. Set the same five variables, then:
 
 ```powershell
 $env:SPYTIFY_TARGET_PROCESS = 'fakeplayer'
