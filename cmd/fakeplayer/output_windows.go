@@ -14,8 +14,9 @@ import (
 	"github.com/spytify/spytify/internal/meta"
 )
 
-// openOutput opens the output device; the player then plays to it through
-// WASAPI. What plays is only printed: there is no media session yet.
+// openOutput opens the output device, which the player then plays to
+// through WASAPI, and publishes the player's media session, which says what
+// it plays and hands it the buttons pressed. What plays is printed too.
 func openOutput(o options, p *fake.Player) (output, error) {
 	// The player runs on this goroutine: its audio calls stay on this
 	// thread, in the multithreaded apartment.
@@ -31,13 +32,23 @@ func openOutput(o options, p *fake.Player) (output, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Printf("fakeplayer: playing to %s\n", w.deviceName)
-	return &winSink{w: w, delayed: newDelayed(printEvent)}, nil
+	session, err := openSession(p.Control)
+	if err != nil {
+		w.close()
+		return nil, fmt.Errorf("media session: %w", err)
+	}
+	fmt.Printf("fakeplayer: playing to %s, with a media session\n", w.deviceName)
+	publish := func(e meta.Event) {
+		printEvent(e)
+		session.update(e)
+	}
+	return &winSink{w: w, session: session, delayed: newDelayed(publish)}, nil
 }
 
 type winSink struct {
 	*delayed
-	w *wasapiOut
+	w       *wasapiOut
+	session *mediaSession
 }
 
 func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
@@ -47,6 +58,7 @@ func (s *winSink) Chunk(ctx context.Context, c capture.Chunk) error {
 func (s *winSink) Close() {
 	s.w.close()
 	s.delayed.close()
+	s.session.close()
 }
 
 // printEvent says what the player plays now, as a media session would.
