@@ -356,6 +356,33 @@ func TestAReplayedRowShowsItsCopyOnceFound(t *testing.T) {
 	}
 }
 
+// A replayed row with no copy shows the player's cover once its copy was
+// looked for in vain: drawn during the lookup, it had none, and the lookup
+// ending moved nothing the list redraws for. A track that ended between two
+// draws, never drawn playing, is looked for as a replayed one: the window
+// app's tests of a saved track failed under load that way ("the cover
+// never loaded").
+func TestAReplayedRowWithNoCopyShowsThePlayersCover(t *testing.T) {
+	_, free := countStats(t, true)
+	cover := filepath.Join(t.TempDir(), "cover.png")
+	writeCover(t, cover)
+	a := replayRows(t, 1, 0, fileURL(cover))
+	r := &coverRig{t: t, a: a}
+	a.render()
+	if rows, covers := drawnTracks(a); rows != 1 || covers != 0 {
+		t.Fatalf("while its copy is looked for: %d rows, %d with a cover, want 1 and none", rows, covers)
+	}
+	free()
+	r.settle()
+	for range 3 {
+		a.render()
+		r.settle()
+	}
+	if _, covers := drawnTracks(a); covers != 1 {
+		t.Error("the row has no cover once its copy was looked for in vain")
+	}
+}
+
 // Rows are drawn on the toolkit's goroutine at every event, and the output
 // folder can be on a slow drive: a draw never reads the disk, and each
 // replayed track is looked for once, a track with no copy too (#842).

@@ -143,8 +143,8 @@ func newRowCovers(loaded func()) *covers {
 }
 
 // loads is how many covers finished loading, failed ones included, and
-// copies made or found: a screen that changed nothing else redraws its rows
-// when it grows.
+// copies made, found or looked for in vain: a screen that changed nothing
+// else redraws its rows when it grows.
 func (c *covers) loads() int {
 	c.mu.Lock()
 	done := c.done

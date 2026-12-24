@@ -94,8 +94,16 @@ func recorded(t *testing.T) (a *App, m *model.Model, file, coverURL string) {
 		ID: "s-001", Artist: "M83", Title: "Midnight City", Album: "Hurry Up, We're Dreaming", LengthMs: 243000, CoverURL: coverURL}}))
 	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-001", Path: file, DurationMs: 243000, Bytes: 4}))
 	a.render()
-	// The cover loads on its own goroutine; draw again once it is in.
-	eventually(t, "the cover never loaded", func() bool { return a.covers.loads() > 0 })
+	// The track ended unseen, so its row first waits for a copy to be looked
+	// for; then the player's cover loads on its own goroutine. Draw until it
+	// is in, as the window draws at each of those steps.
+	eventually(t, "the cover never loaded", func() bool {
+		a.render()
+		a.covers.mu.Lock()
+		defer a.covers.mu.Unlock()
+		_, in := a.covers.cache[coverURL]
+		return in
+	})
 	a.render()
 	return a, m, file, coverURL
 }
