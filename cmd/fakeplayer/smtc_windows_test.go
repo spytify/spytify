@@ -115,6 +115,10 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	press(t, "play", sess.TryPlayAsync)
 	expect(t, cmds, "play")
 	waitForStatus(t, sess, control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying)
+	// Windows answers a play that the status says is done, and tells the
+	// player nothing: a player that tells its status late misses it.
+	press(t, "play again", sess.TryPlayAsync)
+	expect(t, cmds, "")
 	press(t, "pause", sess.TryPauseAsync)
 	expect(t, cmds, "pause")
 	waitForStatus(t, sess, control.GlobalSystemMediaTransportControlsSessionPlaybackStatusPaused)
