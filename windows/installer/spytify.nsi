@@ -12,7 +12,9 @@
 ;
 ; From a command line, /S installs or uninstalls with no window of its own:
 ; /CABLE=0 leaves VB-CABLE as it is, and /SETTINGS=1 also deletes the
-; settings when uninstalling. Windows still asks for the driver.
+; settings when uninstalling. Windows still asks for the driver. /S /UPDATE=1
+; is the app updating itself (internal/update): it waits for the app to close,
+; leaves VB-CABLE as it is, and opens the new version.
 
 Unicode true
 ManifestDPIAware true
@@ -68,6 +70,8 @@ VIAddVersionKey LegalCopyright "MIT License, https://spytify.github.io/spytify/"
 
 ; Waits until Spytify is closed: a running program's file cannot be written.
 ; It ends no process itself.
+Var update ; 1 with /UPDATE=1
+Var waited ; seconds
 !macro waitClosed un
 Function ${un}waitClosed
   again:
@@ -75,6 +79,13 @@ Function ${un}waitClosed
   !insertmacro inUse Spytify.exe
   !insertmacro inUse spytifyd.exe
   !insertmacro inUse spytify-tap.exe
+  ${If} $1 != ""
+  ${AndIf} $update == "1"
+  ${AndIf} $waited < 60
+    Sleep 1000
+    IntOp $waited $waited + 1
+    Goto again
+  ${EndIf}
   ${If} $1 != ""
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Spytify is running ($1). Stop the recording, quit Spytify, then press Retry." /SD IDCANCEL IDRETRY again
     SetErrorLevel 1
@@ -273,6 +284,14 @@ Section "VB-CABLE virtual audio cable" secCable
 SectionEnd
 !endif
 
+; Explorer opens the app as the user, where this setup would as an
+; administrator.
+Function .onInstSuccess
+  ${If} $update == "1"
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\Spytify.exe"'
+  ${EndIf}
+FunctionEnd
+
 LangString descApp ${LANG_ENGLISH} "The app, the recorder and the command line."
 ; The page shows two lines of these, about 90 letters.
 LangString descFFmpeg ${LANG_ENGLISH} "Writes the audio files. This computer has none, and Spytify cannot record without it."
@@ -298,6 +317,9 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   SetShellVarContext all
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE=" $update
   ; Again where it was installed before, unless /D names a folder.
   ReadRegStr $0 HKLM "${UNINST}" InstallLocation
   ${If} $0 != ""
@@ -329,6 +351,7 @@ Function .onInit
   ClearErrors
   ${GetOptions} $0 "/CABLE=" $1
   ${If} $1 == "0"
+  ${OrIf} $update == "1"
     !insertmacro UnselectSection ${secCable}
   ${EndIf}
   Call hasCable

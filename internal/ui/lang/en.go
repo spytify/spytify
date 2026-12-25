@@ -194,6 +194,20 @@ const (
 	NoTrayIcons     = "This desktop shows no tray icons: closing quits. On GNOME, the AppIndicator and KStatusNotifierItem Support extension adds them."
 )
 
+// A newer release, by its version, asked about while nothing records. The
+// app updates itself where it can, and otherwise opens the download page.
+const (
+	UpdateTitle    = "Spytify %s is available"
+	UpdateSelf     = "You have %s. Spytify downloads the new version, closes, and opens again. Your settings and recordings stay."
+	UpdateByHand   = "You have %s. The download page has the new version and what changed."
+	UpdateNow      = "Update"
+	UpdateDownload = "Open the page"
+	UpdateLater    = "Later"
+	Updating       = "Updating…"
+	UpdateBusy     = "a recording began: the update waits until it is over"
+	UpdateRecorder = "the recorder did not close: nothing was changed"
+)
+
 // VB-CABLE, which one setting needs on Windows, before Spytify installs it.
 const (
 	CableTitle   = "Install VB-CABLE?"

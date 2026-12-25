@@ -25,6 +25,8 @@ env:
   SPYTIFY_DEFAULT_PROCESS: ${{ vars.SPYTIFY_DEFAULT_PROCESS }}
   # The developers' Sentry project, for crash reports and anonymous stats.
   SPYTIFY_SENTRY_DSN: ${{ vars.SPYTIFY_SENTRY_DSN }}
+  # The public half of UPDATE_SIGNING_KEY (scripts/sign-sums.sh).
+  SPYTIFY_UPDATE_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
 
 jobs:
   # The version every job builds, from the tag or the run's input.
@@ -287,7 +289,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: src
-          sparse-checkout: scripts/release-notes.sh
+          sparse-checkout: |
+            scripts/release-notes.sh
+            scripts/sign-sums.sh
           sparse-checkout-cone-mode: false
       - name: Release with every file
         env:
@@ -296,12 +300,14 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           NOTARIZED: ${{ needs.macos.outputs.notarized }}
           SIGNED: ${{ needs.windows.outputs.signed }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
           draft="--draft"
           [ "$PUBLISH" = true ] && draft=""
           (cd files && sha256sum * > SHA256SUMS)
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then src/scripts/sign-sums.sh files/SHA256SUMS; fi
           # --target makes the tag on this commit when a manual run asks for a
           # version that has none yet.
           gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $draft $pre \

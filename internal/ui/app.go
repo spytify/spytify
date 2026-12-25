@@ -161,6 +161,11 @@ type App struct {
 	// one still going must not touch the next test's window.
 	reports sync.WaitGroup
 	calls   sync.WaitGroup
+	// offer is the newer release found, if any; offerAsked is set once its
+	// question was shown, now or before, and updating while it is fetched.
+	offer      release
+	offerAsked bool
+	updating   bool
 	// crashMu makes the looks for crashes left behind one at a time.
 	crashMu sync.Mutex
 	// heard is the link goroutine's: the first sound.
@@ -530,6 +535,7 @@ func (a *App) render() {
 		}
 	}
 	a.renderPrivacy(s)
+	a.offerUpdate()
 	a.keepCovers(s)
 	// Texts changed width: lay the bar out again, only then.
 	if key := fmt.Sprint(a.dot.Importance, a.status.Text, a.output.String(), a.action.Text, a.update.Visible()); key != a.barKey {
@@ -629,10 +635,10 @@ func (a *App) checkUpdate() {
 		return
 	}
 	fyne.Do(func() {
-		a.update.SetText(fmt.Sprintf(lang.UpdateTo, tag))
-		a.update.OnTapped = func() { a.openURL(page) }
-		a.update.Show()
-		a.bar.Refresh()
+		a.offer = release{tag: tag, page: page}
+		a.offerAsked = a.fa.Preferences().String(updateLaterKey) == tag
+		a.showUpdate(fmt.Sprintf(lang.UpdateTo, tag))
+		a.offerUpdate()
 	})
 }
 
