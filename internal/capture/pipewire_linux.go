@@ -59,6 +59,11 @@ type PipeWire struct {
 	// is recorded (player.mute_output): the capture reads the stream itself,
 	// so muting the stream would silence the recording too.
 	MuteOutput bool
+	// ProtectOutput plays the player through a virtual output of Spytify's
+	// own while it is recorded (player.protect_output). MuteOutput wins.
+	ProtectOutput bool
+	cable         *pwCable
+	cableTold     bool
 
 	logf    func(format string, args ...any)
 	backend procBackend
@@ -227,12 +232,20 @@ func (p *PipeWire) Close() error {
 			p.backend.dropSink()
 			p.logf("capture: the player plays on the default output again")
 		}
+		if p.cable != nil {
+			p.cable.close()
+			p.logf("capture: the virtual output is gone; the player has its own output back")
+		}
 	})
 	return nil
 }
 
 // silence sends a newly found stream to the muted sink.
 func (p *PipeWire) silence(n streamNode) {
+	if p.ProtectOutput && !p.MuteOutput {
+		p.protect(n)
+		return
+	}
 	if !p.MuteOutput || (p.silenced != nil && p.silenced.key == n.key) {
 		return
 	}
@@ -244,6 +257,31 @@ func (p *PipeWire) silence(n streamNode) {
 		p.logf("capture: the player plays into %q while it is recorded", mutedDescription)
 	}
 	p.silenced = &n
+}
+
+// protect sends a newly found stream to the virtual output, made on first
+// use and again if it ended. The player is recorded without it all the same.
+func (p *PipeWire) protect(n streamNode) {
+	if p.cable != nil && p.cable.alive() && p.cable.stream == n.id {
+		return
+	}
+	err := errors.New("it needs PipeWire")
+	if p.backend.name() == (pipewireTools{}).name() {
+		err = nil
+		if p.cable == nil || !p.cable.alive() {
+			p.cable, err = openCable()
+		}
+		if err == nil {
+			err = p.cable.take(n.id)
+		}
+	}
+	switch {
+	case err != nil:
+		p.logf("capture: the player stays on its own output: %v", err)
+	case !p.cableTold:
+		p.logf("capture: the player plays through a virtual output while it is recorded")
+		p.cableTold = true
+	}
 }
 
 // find looks for the target's stream in what the graph monitor read, or

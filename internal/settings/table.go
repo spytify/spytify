@@ -87,6 +87,7 @@ var Table = []Def{
 	{Key: "recorder.session_timer", Tab: "Recorder", Group: "recording", Kind: KindDuration, Default: "0s", Advanced: true},
 	{Key: "recorder.target_lufs", Tab: "Advanced", Group: "recording", Kind: KindFloat, Default: -14.0, Min: -30, Max: -5, Ranged: true, Advanced: true},
 	{Key: "recorder.pause_on_disk_full", Tab: "Advanced", Group: "recording", Kind: KindBool, Default: true, Advanced: true},
+	{Key: "player.protect_output", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false, Advanced: true},
 	{Key: "player.mute_output", Tab: "Advanced", Group: "recording", Kind: KindBool, Default: false, Advanced: true},
 
 	{Key: "recorder.mute_ads", Tab: "Ads", Group: "ads", Kind: KindBool, Default: false},

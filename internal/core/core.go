@@ -276,6 +276,10 @@ func (c *Core) WatchTarget(ctx context.Context) {
 	}
 }
 
+// recoverer is a backend that changes something of the player the system
+// remembers, as its output on Windows, and can put it back after a crash.
+type recoverer interface{ Recover(target.Target) }
+
 func (c *Core) pollTarget() {
 	// Once the player's process is known, asking about it alone is enough:
 	// listing every process every 2 s forked ps on macOS and read every
@@ -290,8 +294,13 @@ func (c *Core) pollTarget() {
 	c.mu.Lock()
 	changed := ok != c.running || p.PID != c.pid
 	c.running, c.pid = ok, p.PID
+	idle := c.sess == nil && !c.starting
 	c.mu.Unlock()
 	if changed {
+		// What a crash changed of the player waits until it runs.
+		if r, can := c.backends.(recoverer); can && ok && idle {
+			go r.Recover(c.env.Target)
+		}
 		c.emit(proto.EventTargetState, proto.TargetStateEvent{Running: ok, PID: p.PID})
 	}
 }

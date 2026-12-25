@@ -129,7 +129,8 @@ func run() int {
 	var keepAwake func() (func(), error)
 	if backends == nil {
 		keepAwake = awake.Hold
-		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper, MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) }}
+		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper, MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) },
+			ProtectOutput: func() bool { return store.Values().Bool(settings.PlayerProtectOutput) }, StateDir: env.StateDir}
 	}
 
 	c := core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess, KeepAwake: keepAwake})

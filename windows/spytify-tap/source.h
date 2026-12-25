@@ -23,6 +23,9 @@
 struct Source {
   DWORD pid = 0;
   Output device;
+  // routed is the device the player was sent to (route.h), empty for none:
+  // where it will play, while it plays to none.
+  std::wstring routed;
   std::wstring defaultAtStart;
   std::atomic<bool> changed{false};
 };
@@ -38,6 +41,7 @@ static DWORD pickRate(Source &s, DWORD given) {
     std::wstring playing;
     std::vector<std::wstring> sessions;
     treeDevices(devices, processTree(s.pid), playing, sessions);
+    if (playing.empty()) playing = s.routed;
     std::wstring id = playerDevice(playing, sessions, byDefault.id);
     if (!id.empty()) deviceOutput(devices, id, player);
     devices->Release();
@@ -78,6 +82,7 @@ static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const s
   Output byDefault, now;
   treeDevices(devices, tree, playing, sessions, &volume);
   active = !playing.empty();
+  if (!active) playing = s.routed;
   defaultOutput(devices, byDefault);
   if (moved(playing, s.device.id, byDefault.id, s.defaultAtStart)) {
     fprintf(stderr, "spytify-tap: the output device of process %lu changed\n", (unsigned long)s.pid);
