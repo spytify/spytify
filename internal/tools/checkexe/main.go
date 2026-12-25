@@ -104,6 +104,10 @@ func extraPrograms(dir string) ([]string, error) {
 		if rel == d.Name() && slices.ContainsFunc(shipped, func(s string) bool { return strings.EqualFold(s, rel) }) {
 			return nil
 		}
+		// VB-CABLE's own setup, for each processor (scripts/build-windows.sh).
+		if ok, _ := filepath.Match("vbcable/VBCABLE_*.exe", filepath.ToSlash(rel)); ok {
+			return nil
+		}
 		extra = append(extra, filepath.ToSlash(rel))
 		return nil
 	})

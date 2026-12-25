@@ -170,7 +170,7 @@ jobs:
       - name: Spytify.exe and the command-line tools
         run: |
           v="${{ needs.version.outputs.version }}"
-          SPYTIFY_VERSION="$v" scripts/build-windows.sh "dist/spytify-$v-windows-amd64"
+          SPYTIFY_VBCABLE="${{ vars.VBCABLE }}" SPYTIFY_VERSION="$v" scripts/build-windows.sh "dist/spytify-$v-windows-amd64"
           cp README.md LICENSE "dist/spytify-$v-windows-amd64/"
       - name: Sign with Authenticode
         id: sign
@@ -187,10 +187,25 @@ jobs:
         run: |
           v="${{ needs.version.outputs.version }}"
           (cd dist && zip -q -r "spytify-$v-windows-amd64.zip" "spytify-$v-windows-amd64")
+      # Only once the files are signed: antivirus engines take an unsigned
+      # program that installs a driver for malware.
+      - name: Setup file
+        if: steps.sign.outputs.done == 'true'
+        env:
+          SPYTIFY_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          scripts/ci/apt-install.sh nsis
+          trap 'rm -f "$RUNNER_TEMP/cert.pfx"' EXIT
+          echo "$WINDOWS_CERT_PFX" | base64 --decode > "$RUNNER_TEMP/cert.pfx"
+          SPYTIFY_VERSION="$v" SPYTIFY_WINDOWS_PFX="$RUNNER_TEMP/cert.pfx" \
+            scripts/build-windows-setup.sh "dist/spytify-$v-windows-amd64" "dist/spytify-$v-windows-setup.exe"
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
 
   # Spytify's programs, for each system, go to VirusTotal before the
   # release is published, so a false detection is known, and reported to its
@@ -229,7 +244,8 @@ jobs:
             tar -xzf "files/spytify-$TAG-linux-$arch.tar.gz" -C files
             mv "files/spytify-$TAG-linux-$arch" "scan/linux-$arch"
           done
-          scripts/ci/virustotal.sh \
+          shopt -s nullglob
+          scripts/ci/virustotal.sh files/*-windows-setup.exe \
             scan/windows/{Spytify,spytifyd,spytify-cli,spytify-tap}.exe \
             scan/macos/{spytify-ui,spytifyd,spytify-cli,spytify-tap} \
             scan/linux-{amd64,arm64}/{spytify-ui,spytifyd,spytify-cli}

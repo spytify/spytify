@@ -89,6 +89,25 @@ cp windows/go-gl-procaddr.go.in "$tmp/go-gl/v2.1/gl/procaddr.go"
 cp go.mod go.sum "$tmp/"
 echo "replace github.com/go-gl/gl => $tmp/go-gl" >> "$tmp/go.mod"
 
+# VB-CABLE, VB-Audio's own package as it comes, which Spytify installs when
+# its user asks (player.protect_output). VB-Audio lets it be embedded as it
+# is, with its origin and its donationware named
+# (https://vb-audio.com/Services/licensing.htm); not VB-CABLE A+B or C+D.
+vbcable_url="https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+vbcable_sha256="bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90"
+if [ "${SPYTIFY_VBCABLE:-}" = 1 ]; then
+  sevenzip="$(command -v 7z || command -v 7zz)" || { echo "VB-CABLE's package needs 7-Zip: 7z or 7zz" >&2; exit 1; }
+  archive="$(fetch "$vbcable_url" "$vbcable_sha256")"
+  mkdir -p "$out/vbcable"
+  "$sevenzip" x -y -bso0 -bsp0 -o"$out/vbcable" "$archive"
+  cat > "$out/vbcable/ABOUT.txt" <<NOTE
+VB-CABLE, by VB-Audio: https://www.vb-cable.com
+It is donationware: all contributions are welcome.
+These are the files of its package, unchanged:
+  $vbcable_url
+NOTE
+fi
+
 export GOOS=windows GOARCH=amd64
 for cmd in spytifyd spytify-cli; do
   CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$out/$cmd.exe" "./cmd/$cmd"
