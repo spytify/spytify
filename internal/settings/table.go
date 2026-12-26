@@ -78,6 +78,7 @@ var Table = []Def{
 	{Key: "recorder.auto_save_partial", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.single_track", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.stop_with_player", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
+	{Key: "recorder.keep_awake", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.normalize", Tab: "Advanced", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.trim_silence", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: true, Advanced: true},
 	{Key: "recorder.silence_db", Tab: "Recorder", Group: "recording", Kind: KindFloat, Default: -50.0, Min: -90, Max: -20, Ranged: true, Advanced: true},

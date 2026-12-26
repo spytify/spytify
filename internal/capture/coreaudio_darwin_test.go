@@ -21,10 +21,18 @@ func TestTapSupported(t *testing.T) {
 	}
 }
 
+// The helper is asked to mute the player and to keep the computer awake
+// only when the settings say so.
 func TestTapArgs(t *testing.T) {
-	got := TapArgs(target.Target{ProcessNames: []string{"Player", "Player Helper"}, BundleID: "org.example.player"}, true)
-	want := []string{"--bundle-id", "org.example.player", "--name", "Player", "--name", "Player Helper", "--mute"}
+	player := target.Target{ProcessNames: []string{"Player", "Player Helper"}, BundleID: "org.example.player"}
+	got := TapArgs(player, true, true)
+	want := []string{"--bundle-id", "org.example.player", "--name", "Player", "--name", "Player Helper", "--mute", "--keep-awake"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v", got)
+	}
+	got = TapArgs(player, false, false)
+	want = []string{"--bundle-id", "org.example.player", "--name", "Player", "--name", "Player Helper"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with both off, got %v", got)
 	}
 }

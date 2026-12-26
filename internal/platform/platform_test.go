@@ -42,12 +42,19 @@ func TestBackendsWithoutHooks(t *testing.T) {
 	if b.mute() {
 		t.Error("muted with no setting")
 	}
+	if b.keepAwake() {
+		t.Error("the helper keeps the computer awake with no setting")
+	}
 	b.logf("no Logf: %d", 1)
 	b.MuteOutput = func() bool { return true }
 	var got string
 	b.Logf = func(f string, a ...any) { got = f }
 	if !b.mute() {
 		t.Error("not muted")
+	}
+	b.KeepAwake = func() bool { return true }
+	if !b.keepAwake() {
+		t.Error("the helper is not asked to keep the computer awake")
 	}
 	if b.logf("hello"); got != "hello" {
 		t.Errorf("logf passed %q", got)

@@ -39,6 +39,7 @@ var cases = map[string][]string{
 	"recorder.auto_save_partial":       {"internal/core:TestAutoSavePartialSavesATrackCutShort", "internal/core:TestAutoSavePartialSavesASeekedTake", "internal/core:TestAutoSavePartialSavesATakeStoppedNow", "internal/core:TestAutoSavePartialAppliesMidSession", "internal/core:TestAutoSavePartialLeavesALowQualityTakeToKeepAnyway"},
 	"recorder.single_track":            {"test/e2e:TestAutostartRecordsOnLaunch"},
 	"recorder.stop_with_player":        {"internal/core:TestTheSessionEndsWhenThePlayerStops", "internal/core:TestPinnedPlayerStopsAndQuits"},
+	"recorder.keep_awake":              {"internal/core:TestASessionKeepsTheComputerAwake", "internal/core:TestTheComputerMaySleepByDefault"},
 	"recorder.normalize":               {"internal/core:TestLoudnessSettings"},
 	"recorder.trim_silence":            {"internal/core:TestSilenceSettings"},
 	"recorder.silence_db":              {"internal/core:TestSilenceSettings"},

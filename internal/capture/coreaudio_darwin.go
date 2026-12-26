@@ -37,8 +37,9 @@ func TapSupported(version string) bool {
 // that uses a Core Audio process tap (macOS 14.2 and later) and exits when
 // the player's processes or the output format change. mute makes the
 // player inaudible on the speakers while it is recorded
-// (player.mute_output).
-func NewDarwin(helperPath string, mute bool, logf func(format string, args ...any)) (*Helper, error) {
+// (player.mute_output); keepAwake has the helper keep the computer awake
+// while it runs (recorder.keep_awake).
+func NewDarwin(helperPath string, mute, keepAwake bool, logf func(format string, args ...any)) (*Helper, error) {
 	if v := MacOSVersion(); v != "" && !TapSupported(v) {
 		return nil, fmt.Errorf("macOS %s has no process taps; macOS 14.2 or later is needed", v)
 	}
@@ -47,14 +48,15 @@ func NewDarwin(helperPath string, mute bool, logf func(format string, args ...an
 		return nil, err
 	}
 	// The helper finds the player's processes itself and waits for them.
-	args := func(t target.Target) ([]string, bool) { return TapArgs(t, mute), true }
+	args := func(t target.Target) ([]string, bool) { return TapArgs(t, mute, keepAwake), true }
 	h := newHelper(helper, args, logf)
 	h.running = func(t target.Target) bool { _, ok := target.FindProcess(t); return ok }
 	return h, nil
 }
 
-// TapArgs are the spytify-tap arguments that select the target.
-func TapArgs(t target.Target, mute bool) []string {
+// TapArgs are the spytify-tap arguments that select the target, mute it
+// and keep the computer awake.
+func TapArgs(t target.Target, mute, keepAwake bool) []string {
 	var args []string
 	if t.BundleID != "" {
 		args = append(args, "--bundle-id", t.BundleID)
@@ -64,6 +66,9 @@ func TapArgs(t target.Target, mute bool) []string {
 	}
 	if mute {
 		args = append(args, "--mute")
+	}
+	if keepAwake {
+		args = append(args, "--keep-awake")
 	}
 	return args
 }

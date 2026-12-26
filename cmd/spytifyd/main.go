@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spytify/spytify/internal/awake"
 	"github.com/spytify/spytify/internal/bus"
 	"github.com/spytify/spytify/internal/core"
 	"github.com/spytify/spytify/internal/crash"
@@ -126,6 +127,8 @@ func run() int {
 		return 2
 	}
 	var c *core.Core
+	// The fake player needs no computer awake.
+	var keepAwake func() (func(), error)
 	if tl != nil {
 		// The timeline's actions reach the recorder as a client's
 		// player.control, as in the scenario tests. A session runs only
@@ -133,10 +136,13 @@ func run() int {
 		backends = platform.Fake{Timeline: tl, Realtime: *fakeRealtime, Logf: log.Infof,
 			Control: func(cmd proto.PlayerCmd) error { return c.Control(cmd) }}
 	} else {
-		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper, MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) }}
+		keepAwake = awake.Hold
+		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper,
+			MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) },
+			KeepAwake:  func() bool { return store.Values().Bool(settings.RecorderKeepAwake) }}
 	}
 
-	c = core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess})
+	c = core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess, KeepAwake: keepAwake})
 	events, closeEvents, err := eventSink(*eventsPath)
 	if err != nil {
 		log.Errorf("--events: %v", err)

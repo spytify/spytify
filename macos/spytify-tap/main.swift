@@ -10,7 +10,10 @@
 // and spytifyd starts it again.
 //
 // Usage: spytify-tap [--bundle-id ID]... [--name NAME]... [--pid PID]...
-//                    [--mute] [--list] [--plan]
+//                    [--mute] [--keep-awake] [--list] [--plan]
+//
+// --keep-awake keeps the computer from going to sleep by itself while it
+// runs (recorder.keep_awake).
 //
 // --list prints every process Core Audio knows. --plan taps nothing: it
 // prints what a recording of the target would use, one tab-separated line
@@ -33,6 +36,7 @@ struct Options {
     var names: [String] = []
     var pids: [pid_t] = []
     var mute = false
+    var keepAwake = false
     var list = false
     var plan = false
 }
@@ -46,6 +50,7 @@ func parseOptions() -> Options {
         case "--name": if let v = args.next() { o.names.append(v) }
         case "--pid": if let v = args.next(), let p = pid_t(v) { o.pids.append(p) }
         case "--mute": o.mute = true
+        case "--keep-awake": o.keepAwake = true
         case "--list": o.list = true
         case "--plan": o.plan = true
         default:
@@ -319,6 +324,11 @@ if options.plan {
     print("clock\t" + describe(clockDevice(objects)))
     exit(0)
 }
+
+// With --keep-awake, the computer must not go to sleep by itself while the
+// helper runs, which is as long as the session's capture; the screen may turn
+// off. macOS ends the activity with the process.
+let awake: NSObjectProtocol? = options.keepAwake ? ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Spytify is recording") : nil
 
 var recorder: Recorder?
 func shutdown(_ code: Int32) -> Never {
