@@ -25,7 +25,27 @@ Do you enjoy Spytify?
     </section>
     <section>
         <h3>Generous Donors</h3>
-        {% assign sortedDonors = site.data.donors | sort: 'donation' | reverse %}
+        {%- comment -%}
+            Jekyll reads every CSV value as text, so sort: 'donation' compared the amounts
+            character by character and put "9.93" above "87.31". Sort by amount instead:
+            each donor gets a key "<99999999999 minus the amount in cents>:<100000 plus its row>".
+            The keys all have the same width, so sorting them as text puts the largest
+            donation first and keeps the CSV's order among equal amounts.
+        {%- endcomment -%}
+        {%- assign donorKeys = "" | split: "" -%}
+        {%- for donor in site.data.donors -%}
+            {%- assign cents = donor.donation | times: 100 | round -%}
+            {%- assign amountKey = 99999999999 | minus: cents -%}
+            {%- assign rowKey = forloop.index0 | plus: 100000 -%}
+            {%- capture donorKey %}{{ amountKey }}:{{ rowKey }}{% endcapture -%}
+            {%- assign donorKeys = donorKeys | push: donorKey -%}
+        {%- endfor -%}
+        {%- assign donorKeys = donorKeys | sort -%}
+        {%- assign sortedDonors = "" | split: "" -%}
+        {%- for donorKey in donorKeys -%}
+            {%- assign row = donorKey | split: ":" | last | minus: 100000 -%}
+            {%- assign sortedDonors = sortedDonors | push: site.data.donors[row] -%}
+        {%- endfor %}
         <ol>
             {% for donor in sortedDonors %}
                 {% if forloop.index <= 1 %}
