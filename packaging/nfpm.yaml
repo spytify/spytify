@@ -33,6 +33,9 @@ contents:
     dst: /usr/share/icons/hicolor/256x256/apps/spytify.png
   - src: packaging/linux/spytifyd.service
     dst: /usr/lib/systemd/user/spytifyd.service
+  # How to remove the package and the folders it leaves in your home.
+  - src: ${DIST}/UNINSTALL.md
+    dst: /usr/share/doc/spytify/UNINSTALL.md
 # spytify-ui links libGL, libwayland-client and glibc; GLFW loads the X11
 # or Wayland libraries when it opens the window. Mesa's drivers draw it
 # with the graphics card, or with the processor (llvmpipe) without one.

@@ -8,7 +8,9 @@
 #
 # Reads the release with gh, from GITHUB_REPOSITORY (spytify/spytify by
 # default). NOTARIZED=true and SIGNED=true say the macOS app is notarised
-# and the Windows files signed.
+# and the Windows files signed; SIGNPATH=true, that SignPath signed them.
+# The notes always end their own part with the code signing policy, which
+# SignPath Foundation asks every download page for.
 set -euo pipefail
 
 tag="$1"
@@ -88,6 +90,13 @@ echo
 echo "| System | File | Size |"
 echo "|---|---|---|"
 printf '%s' "$rows"
+echo
+# SignPath Foundation asks every download page for the policy, under its
+# own heading, signed or not.
+echo "## Code signing policy"
+echo
+echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](https://github.com/$repo/blob/main/POLICY.md) says what is signed, who approves it, and what Spytify sends."
+[ "${SIGNPATH:-}" = true ] || { echo; echo "This release's Windows files are not signed by SignPath."; }
 echo
 # GitHub's list leaves two blank lines above its last line and ends without
 # a newline: the notes keep one blank line and end as the list does.

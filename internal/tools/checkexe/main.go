@@ -20,6 +20,11 @@
 //	go run ./internal/tools/checkexe bin/windows/Spytify.exe
 //	go run ./internal/tools/checkexe -helper bin/windows/spytify-tap.exe
 //	go run ./internal/tools/checkexe -folder bin/windows
+//
+// An Authenticode signature ends a signed program, past its last section,
+// and is not counted there. The release workflow checks the signed
+// programs again with -signed, which also fails a program that carries no
+// signature.
 package main
 
 import (
@@ -47,7 +52,10 @@ const (
 func main() {
 	helper := flag.Bool("helper", false, "a helper, with no icon and nothing to draw: skip the icon and opengl32.dll")
 	folder := flag.String("folder", "", "the download's folder: fail if it holds a program other than the shipped ones")
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "usage: checkexe [-helper] file.exe... | checkexe -folder dir") }
+	signed := flag.Bool("signed", false, "fail a program that carries no Authenticode signature")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: checkexe [-helper] [-signed] file.exe... | checkexe -folder dir")
+	}
 	flag.Parse()
 	if *folder != "" && flag.NArg() == 0 {
 		extra, err := extraPrograms(*folder)
@@ -68,7 +76,7 @@ func main() {
 	}
 	failed := false
 	for _, path := range flag.Args() {
-		found, err := check(path, *helper)
+		found, err := check(path, *helper, *signed)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "checkexe: %s: %v\n", path, err)
 			failed = true
@@ -82,8 +90,9 @@ func main() {
 }
 
 // shipped are the programs of the Windows download, at the top of its
-// folder.
-var shipped = []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe"}
+// folder, and its uninstaller, packaging/uninstall.cmd, which the release
+// workflow puts there.
+var shipped = []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe", "uninstall.cmd"}
 
 // programExts are the extensions of files Windows runs when they are
 // opened.
@@ -114,14 +123,27 @@ func extraPrograms(dir string) ([]string, error) {
 }
 
 // check runs the checks on the file at path and says what they found.
-func check(path string, helper bool) (string, error) {
-	n, err := trailing(path)
+// With signed, the file must carry an Authenticode signature.
+func check(path string, helper, signed bool) (string, error) {
+	n, sig, err := trailing(path)
 	if err != nil {
 		return "", err
 	}
 	if n > 0 {
 		return "", fmt.Errorf("%d bytes past its last section, which antivirus engines read as a hidden payload: link it stripped (-s)", n)
 	}
+	if signed && sig == 0 {
+		return "", errors.New("no Authenticode signature")
+	}
+	found, err := checkRest(path, helper)
+	if err != nil || sig == 0 {
+		return found, err
+	}
+	return fmt.Sprintf("%s, an Authenticode signature of %d bytes", found, sig), nil
+}
+
+// checkRest runs the checks that follow the one on what ends the file.
+func checkRest(path string, helper bool) (string, error) {
 	dir, err := directory(path, pe.IMAGE_DIRECTORY_ENTRY_EXPORT)
 	if err != nil {
 		return "", err
@@ -200,28 +222,71 @@ func directory(path string, i int) (pe.DataDirectory, error) {
 }
 
 // trailing counts the bytes of the file at path past the end of its last
-// section: an overlay, as antivirus engines call it.
-func trailing(path string) (int64, error) {
+// section, an overlay, as antivirus engines call it, and the size of its
+// Authenticode signature, 0 when it has none.
+func trailing(path string) (overlaid int64, signature uint32, err error) {
 	f, err := pe.Open(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer f.Close()
 	fi, err := os.Stat(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return overlay(fi.Size(), f.Sections), nil
+	var cert pe.DataDirectory
+	switch h := f.OptionalHeader.(type) {
+	case *pe.OptionalHeader64:
+		cert = h.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY]
+	case *pe.OptionalHeader32:
+		cert = h.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY]
+	}
+	if cert.Size > 0 {
+		r, err := os.Open(path)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer r.Close()
+		head := make([]byte, 8)
+		if _, err := r.ReadAt(head, int64(cert.VirtualAddress)); err != nil {
+			return 0, 0, fmt.Errorf("its certificate table, at %d: %v", cert.VirtualAddress, err)
+		}
+		if err := winCertificate(head, cert.Size); err != nil {
+			return 0, 0, err
+		}
+	}
+	return overlay(fi.Size(), f.Sections, cert), cert.Size, nil
+}
+
+// winCertificate checks the WIN_CERTIFICATE header that begins a
+// certificate table of size bytes: its length (4 bytes), revision 2.0 and
+// type PKCS#7 signed data (2 bytes each), as signtool, osslsigncode and
+// signing services write an Authenticode signature.
+func winCertificate(head []byte, size uint32) error {
+	length := binary.LittleEndian.Uint32(head)
+	revision := binary.LittleEndian.Uint16(head[4:])
+	kind := binary.LittleEndian.Uint16(head[6:])
+	if revision != 0x0200 || kind != 0x0002 || length <= 8 || length > size {
+		return fmt.Errorf("a certificate table of %d bytes that holds no Authenticode signature (length %d, revision %#x, type %#x)", size, length, revision, kind)
+	}
+	return nil
 }
 
 // overlay is what a file of size bytes holds past the raw data of its
 // sections. A linker that does not strip writes its COFF symbol table
-// there; the Authenticode signature goes there too, but after checkexe
-// runs, in scripts/sign-windows.sh.
-func overlay(size int64, sections []*pe.Section) int64 {
+// there. A signature goes there too, the certificate table that cert
+// points to by its offset in the file: it is not counted when it ends the
+// file, nor what pads the sections to the 8 bytes its table starts on.
+func overlay(size int64, sections []*pe.Section, cert pe.DataDirectory) int64 {
 	var end int64
 	for _, s := range sections {
 		end = max(end, int64(s.Offset)+int64(s.Size))
+	}
+	if at := int64(cert.VirtualAddress); cert.Size > 0 && at >= end && at+int64(cert.Size) == size {
+		if at <= (end+7)&^7 {
+			return 0
+		}
+		return at - end
 	}
 	return size - end
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Makes the compressed disk image of Spytify.app that CI and the release
-# ship, with a link to /Applications to drag the app onto.
+# ship, with a link to /Applications to drag the app onto, and the
+# uninstaller with UNINSTALL.md.
 #
 #   scripts/dmg-macos.sh dist/Spytify.app dist/Spytify-macos.dmg
 #
@@ -15,6 +16,8 @@ trap 'rm -rf "$stage"' EXIT
 # ditto keeps the signatures and the executable bits.
 ditto "$app" "$stage/$(basename "$app")"
 ln -s /Applications "$stage/Applications"
+root="$(dirname "$0")/.."
+cp "$root/UNINSTALL.md" "$root/packaging/uninstall.sh" "$stage/"
 for try in 1 2 3 4 5; do
   if hdiutil create -volname Spytify -srcfolder "$stage" -ov -format UDZO "$dmg"; then
     exit 0
