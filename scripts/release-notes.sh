@@ -24,6 +24,7 @@ size() { awk -v b="$1" 'BEGIN { m = b / 1048576; printf(m >= 10 ? "%.0f MB" : "%
 # Each file, by the end of its name, and the system it is for, in the
 # table's order.
 systems=(
+  "-windows-setup.exe|Windows 10 (2004 or later) or 11, with an installer"
   "-windows-amd64.zip|Windows 10 (2004 or later) or 11"
   "-macos.dmg|macOS 14.2 or later"
   "_amd64.deb|Debian 12, Ubuntu 22.04 or later (x64)"

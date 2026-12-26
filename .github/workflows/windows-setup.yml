@@ -1,0 +1,102 @@
+name: windows-setup
+
+# Makes the Windows setup file and tries it on a real Windows: run it from the
+# Actions tab to get one to test. The zip of the release workflow stays the
+# standalone download and needs none of this.
+#
+# The file made here is not signed, so it is for testing only and is never
+# attached to a release: the release workflow makes its own once the project
+# has a certificate.
+#
+# It has VB-CABLE, which the release has once the VBCABLE variable is 1
+# (Settings > Secrets and variables > Actions > Variables).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - windows/installer/**
+      - windows/spytify-tap/route.h
+      - windows/spytify-tap/defaults.h
+      - scripts/build-windows.sh
+      - scripts/build-windows-setup.sh
+      - scripts/ci/windows-setup.ps1
+      - scripts/ci/windows-shots.ps1
+      - .github/workflows/windows-setup.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SPYTIFY_DEFAULT_PROCESS: ${{ vars.SPYTIFY_DEFAULT_PROCESS }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build's version counts the commits since the latest tag.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install MinGW-w64, nasm, 7-Zip and NSIS
+        run: scripts/ci/apt-install.sh gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm 7zip nsis
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/spytify/ffmpeg-*
+          key: ffmpeg-windows-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: The standalone folder
+        env:
+          SPYTIFY_VBCABLE: 1
+        run: |
+          scripts/build-windows.sh dist/windows
+          cp README.md LICENSE dist/windows/
+      - name: The setup file
+        run: |
+          scripts/build-windows-setup.sh dist/windows dist/setup/spytify-unsigned-test-setup.exe
+      - name: The test player
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/player/fakeplayer.exe ./cmd/fakeplayer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spytify-unsigned-test-setup
+          path: dist/setup/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spytify-windows-standalone
+          path: dist/windows/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-player
+          path: dist/player/
+
+  try:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - name: An audio output
+        shell: pwsh
+        run: scripts/ci/windows-audio-device.ps1
+      - name: The standalone folder runs where it is
+        shell: pwsh
+        run: |
+          & built/spytify-windows-standalone/spytifyd.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "spytifyd.exe: exit code $LASTEXITCODE" }
+          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Spytify") { throw "the standalone folder installed something" }
+      - name: Install, refuse while it runs, add VB-CABLE, record through it, uninstall
+        shell: pwsh
+        run: scripts/ci/windows-setup.ps1 -Setup built/spytify-unsigned-test-setup/spytify-unsigned-test-setup.exe -Player built/test-player/fakeplayer.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installer-screenshots
+          path: shots/

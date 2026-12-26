@@ -36,6 +36,9 @@
 // output chosen for the player in the Volume Mixer, and exits 4 when the
 // player has no audio session yet; --set-route <id|-> chooses it, - for the
 // default (route.h).
+//
+// spytify-tap.exe --save-defaults <file> | --restore-defaults <file> keeps
+// the default devices while a virtual cable is installed (defaults.h).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -326,6 +329,9 @@ static bool hasSession(IMMDeviceEnumerator *devices, DWORD pid) {
 // Plays what is recorded to the output the player had: Speaker.
 #include "speaker.h"
 
+// The default devices, kept while a cable is installed: defaults.
+#include "defaults.h"
+
 // What wakes the follower: Wake, Watched and recheck.
 #include "wake.h"
 
@@ -374,6 +380,8 @@ int wmain(int argc, wchar_t **argv) {
   SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
   // stderr unbuffered, so spytifyd reads each line as it comes.
   #include "stderr.inc"
+  if (argc == 3 && wcscmp(argv[1], L"--save-defaults") == 0) return defaults(argv[2], false);
+  if (argc == 3 && wcscmp(argv[1], L"--restore-defaults") == 0) return defaults(argv[2], true);
   DWORD pid = 0;
   DWORD given = 0;
   bool badRate = false, getVolume = false, setVolume = false, askRoute = false, waitSession = false;

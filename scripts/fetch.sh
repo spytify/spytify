@@ -14,8 +14,8 @@ fetch() {
     mv "$file.part" "$file"
   fi
   if [ "$(sha256 "$file")" != "$2" ]; then
+    echo "$(basename "$1") does not match its checksum: it has $(sha256 "$file")" >&2
     rm -f "$file"
-    echo "$(basename "$1") does not match its checksum" >&2
     return 1
   fi
   echo "$file"
