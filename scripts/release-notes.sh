@@ -8,9 +8,9 @@
 #
 # Reads the release with gh, from GITHUB_REPOSITORY (spytify/spytify by
 # default). NOTARIZED=true and SIGNED=true say the macOS app is notarised
-# and the Windows files signed; SIGNPATH=true, that SignPath signed them,
-# which the notes credit, with the code signing policy SignPath Foundation
-# asks the download page to link.
+# and the Windows files signed; SIGNPATH=true, that SignPath signed them.
+# The notes always end their own part with the code signing policy, which
+# SignPath Foundation asks every download page for.
 set -euo pipefail
 
 tag="$1"
@@ -87,13 +87,16 @@ echo "## Downloads"
 echo
 echo "The Windows zip and the macOS app come with ffmpeg, and the .deb installs it. Elsewhere, install it first: \`brew install ffmpeg\` for the macOS command line, or from the system's packages on Linux. $(link SHA256SUMS) has every file's checksum, and the [install page](https://spytify.github.io/spytify/v2/install.html) says more."
 echo
-if [ "${SIGNPATH:-}" = true ]; then
-  echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org): see the [code signing policy](https://github.com/$repo#code-signing-policy)."
-  echo
-fi
 echo "| System | File | Size |"
 echo "|---|---|---|"
 printf '%s' "$rows"
+echo
+# SignPath Foundation asks every download page for the policy, under its
+# own heading, signed or not.
+echo "## Code signing policy"
+echo
+echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](https://github.com/$repo#code-signing-policy) says what is signed, who approves it, and what Spytify sends."
+[ "${SIGNPATH:-}" = true ] || { echo; echo "This release's Windows files are not signed by SignPath."; }
 echo
 # GitHub's list leaves two blank lines above its last line and ends without
 # a newline: the notes keep one blank line and end as the list does.
