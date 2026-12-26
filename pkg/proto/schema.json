@@ -318,6 +318,24 @@
       ],
       "type": "object"
     },
+    "PlayerOutput": {
+      "properties": {
+        "default": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rate": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "rate"
+      ],
+      "type": "object"
+    },
     "SessionStartParams": {
       "properties": {
         "single_track": {
@@ -487,6 +505,9 @@
     },
     "TargetStateEvent": {
       "properties": {
+        "output": {
+          "$ref": "#/$defs/PlayerOutput"
+        },
         "pid": {
           "type": "integer"
         },
@@ -746,7 +767,7 @@
       }
     },
     "target.state": {
-      "description": "player process appears or exits",
+      "description": "player process appears or exits, or the output device it plays to, in output, changes or is no longer known: output is known while a session records, on Windows and macOS",
       "params": {
         "$ref": "#/$defs/TargetStateEvent"
       }

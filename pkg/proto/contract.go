@@ -43,7 +43,7 @@ var Events = []EventSpec{
 	{EventTrackEncoding, TrackEncodingEvent{}, "a take on its way to its file, during the session or after it: once as it waits behind another (phase waiting), then twice a second while ffmpeg runs a pass on it (loudness, then encode), with the percent of the take done, eta_s once the speed is known, and stalled_s while ffmpeg does not move, which stops it at 60; events.recent ends with the last one of each take still on its way"},
 	{EventLevel, LevelEvent{}, "10 Hz while recording"},
 	{EventSettingsChanged, SettingsValues{}, "after any successful settings.set or settings.reset"},
-	{EventTargetState, TargetStateEvent{}, "player process appears or exits"},
+	{EventTargetState, TargetStateEvent{}, "player process appears or exits, or the output device it plays to, in output, changes or is no longer known: output is known while a session records, on Windows and macOS"},
 	{EventLog, LogEvent{}, "each log line, every level"},
 	{EventError, ErrorEvent{}, "capture, encoder or disk failure, or a warning such as capture_low_quality; one without msg withdraws the warning of its code. msg says what the recorder found, in English; capture_low_quality carries the capture's format in source, disk_full the megabytes left in free_mb, player_volume_low the player's volume in percent in volume"},
 }

@@ -114,7 +114,13 @@ type Core struct {
 	timer    *time.Timer
 	running  bool
 	pid      int
+	// output is the output device the player plays to, while a session's
+	// capture says it.
+	output   *proto.PlayerOutput
 	shutdown func()
+	// targetMu keeps target.state events in the order of the changes
+	// they say: the last one sent says the target as it is.
+	targetMu sync.Mutex
 
 	// endingWait is how long a start waits for the last session, once it
 	// said idle, to close its capture and give its place up.
@@ -293,7 +299,48 @@ func (c *Core) pollTarget() {
 	c.running, c.pid = ok, p.PID
 	c.mu.Unlock()
 	if changed {
-		c.emit(proto.EventTargetState, proto.TargetStateEvent{Running: ok, PID: p.PID})
+		c.emitTarget()
+	}
+}
+
+// emitTarget says the target's state as it is now.
+func (c *Core) emitTarget() {
+	c.targetMu.Lock()
+	defer c.targetMu.Unlock()
+	c.mu.Lock()
+	ev := proto.TargetStateEvent{Running: c.running, PID: c.pid, Output: c.output}
+	c.mu.Unlock()
+	c.emit(proto.EventTargetState, ev)
+}
+
+// setOutput keeps the output device the player plays to, nil for none
+// known, and says it when it changed. Its name is the user's: it is not
+// logged.
+func (c *Core) setOutput(o *proto.PlayerOutput) {
+	c.mu.Lock()
+	same := (o == nil && c.output == nil) || (o != nil && c.output != nil && *o == *c.output)
+	c.output = o
+	c.mu.Unlock()
+	if !same {
+		c.emitTarget()
+	}
+}
+
+// followOutputs keeps the output the session's capture says the player
+// plays to until ctx ends, then forgets it.
+func (c *Core) followOutputs(ctx context.Context, outputs <-chan capture.Output) {
+	defer c.setOutput(nil)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case o := <-outputs:
+			if o == (capture.Output{}) {
+				c.setOutput(nil)
+				continue
+			}
+			c.setOutput(&proto.PlayerOutput{Name: o.Name, Rate: o.Rate, Default: o.Default})
+		}
 	}
 }
 
@@ -606,6 +653,17 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		restore()
 		return "", proto.Errorf(proto.CodeTargetNotRunning, "capture: %v", err)
 	}
+	// The window shows the output the player plays to while the session
+	// records: the capture, which runs then, says it.
+	followed := make(chan struct{})
+	if o, ok := capt.(capture.Outputter); ok {
+		go func() {
+			defer close(followed)
+			c.followOutputs(ctx, o.Outputs())
+		}()
+	} else {
+		close(followed)
+	}
 
 	started := time.Now()
 	id := started.Format("20060102-150405")
@@ -665,6 +723,7 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 		go func() { letSleep <- c.stayAwake() }()
 		s.Run(ctx, capt.Frames(), events)
 		cancel()
+		<-followed
 		capt.Close()
 		restore()
 		c.mu.Lock()

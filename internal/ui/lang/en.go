@@ -349,6 +349,20 @@ const (
 	OutputDenied = "The system refused to let Spytify write to this folder. Check that your account can write there, or choose another folder."
 )
 
+// The output device the player plays to, while a session records. The app
+// bar says its name and rate (DeviceRate), PlayerOutputDefault while the
+// player had no audio session yet: then it is the default output. Under
+// 44.1 kHz, the Record tab says LowRateOutput, which takes the player, the
+// device and its rate; on Windows and macOS, VirtualDevice follows, and
+// then VBCable, a link to its site.
+const (
+	PlayerOutput        = "%s · %s"
+	PlayerOutputDefault = "%s · %s (default output)"
+	LowRateOutput       = "%s audio goes through \"%s\" at %s instead of 44.1 kHz."
+	VirtualDevice       = "To have lossless output audio, use a virtual device like"
+	VBCable             = "VB-Cable"
+)
+
 // About. Versions takes the app's version, the recorder's, then the
 // protocol's; RecorderOn the recorder's version, then its platform.
 const (

@@ -68,6 +68,7 @@ type Helper struct {
 
 	frames   chan Chunk
 	volumes  chan float64
+	outputs  chan Output
 	overruns atomic.Int64
 	cancel   context.CancelFunc
 	done     chan struct{}
@@ -93,7 +94,8 @@ func newHelper(helper string, args func(target.Target) ([]string, bool), logf fu
 		logf = func(string, ...any) {}
 	}
 	return &Helper{logf: logf, helper: helper, args: args, headerTimeout: headerTimeout, frameTimeout: frameTimeout,
-		retryFirst: retryFirst, retryLast: retryLast, frames: make(chan Chunk, queuedChunks), volumes: make(chan float64, 1), done: make(chan struct{})}
+		retryFirst: retryFirst, retryLast: retryLast, frames: make(chan Chunk, queuedChunks), volumes: make(chan float64, 1), outputs: make(chan Output, 1),
+		done: make(chan struct{})}
 }
 
 // ErrTapHelperNotFound is FindTapHelper's error when spytify-tap is neither
@@ -146,6 +148,21 @@ func (c *Helper) volume(v float64) {
 	}
 	select {
 	case c.volumes <- v:
+	default:
+	}
+}
+
+// Outputs gives the output device the player plays to each time the
+// running helper says which one it records from; see Outputter.
+func (c *Helper) Outputs() <-chan Output { return c.outputs }
+
+func (c *Helper) output(o Output) {
+	select {
+	case <-c.outputs:
+	default:
+	}
+	select {
+	case c.outputs <- o:
 	default:
 	}
 }
@@ -312,6 +329,9 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 				c.volume(v)
 				continue
 			}
+			if o, ok := outputLine(line); ok {
+				c.output(o)
+			}
 			c.logf("capture: %s", line)
 			c.stderr.add(deviceless(line))
 		}
@@ -401,6 +421,43 @@ func volumeLine(line string) (float64, bool) {
 		return 0, false
 	}
 	return v, true
+}
+
+// The lines that say the output a recording comes from: Windows' "recording
+// 4242 at 48000 Hz, the mix rate of <device>", which ends ", the default
+// output" while the player has no audio session, and macOS's "tapping
+// player[101] on <device> at 48000 Hz (tap reports 48000 Hz)". Windows says
+// "recording 4242 at 48000 Hz: no output device gives its mix rate" when
+// none does.
+var (
+	outputRateLine = regexp.MustCompile(`^recording \d+ at (\d+) Hz, the mix rate of (.*?)(, the default output)?$`)
+	outputTapLine  = regexp.MustCompile(`^tapping .*?\] on (.*) at (\d+) Hz \(tap reports \d+ Hz\)$`)
+)
+
+// outputLine reads the output device a helper's line says it records from,
+// the zero Output for none known; false when the line says nothing of one.
+func outputLine(line string) (Output, bool) {
+	name, rate, byDefault := "", "", false
+	switch m := outputRateLine.FindStringSubmatch(line); {
+	case m != nil:
+		name, rate, byDefault = m[2], m[1], m[3] != ""
+	case strings.HasPrefix(line, "recording "):
+		return Output{}, true
+	default:
+		m = outputTapLine.FindStringSubmatch(line)
+		if m == nil {
+			return Output{}, false
+		}
+		if m[1] == "no output device" {
+			return Output{}, true
+		}
+		name, rate = m[1], m[2]
+	}
+	hz, err := strconv.Atoi(rate)
+	if err != nil || hz <= 0 || name == "" {
+		return Output{}, true
+	}
+	return Output{Name: name, Rate: hz, Default: byDefault}, true
 }
 
 // The helper names the output device in these lines: Windows' mix rate

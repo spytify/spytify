@@ -69,6 +69,12 @@ type recordScreen struct {
 	// alertDiagnose leads to the diagnostics, which say why and what to do
 	// when the warning has a check of its own.
 	alertDiagnose *litButton
+	// lowRateRow is the same alert while the player's output device mixes
+	// below 44.1 kHz: lowRate names it, and links to a virtual device but
+	// on Linux. lowRateSaid is what it says.
+	lowRateRow  *fyne.Container
+	lowRate     *widget.RichText
+	lowRateSaid string
 
 	waitRow *fyne.Container
 	waiting *widget.RichText
@@ -228,6 +234,15 @@ func newRecordScreen(a *App) *recordScreen {
 	})
 	r.alertRow = inset(newPanel("", theme.ColorNameError, 0, fyne.NewSize(pad*2, pad*1.5),
 		container.NewBorder(nil, nil, errorIcon, container.NewCenter(container.NewHBox(r.alertVolume.lit, r.alertDiagnose.lit)), container.NewVBox(layout.NewSpacer(), r.alert, layout.NewSpacer()))))
+	// It names the output device, which is the user's: the window's
+	// picture covers it.
+	r.lowRate = widget.NewRichText()
+	r.lowRate.Wrapping = fyne.TextWrapWord
+	a.maskAlways(r.lowRate)
+	lowIcon := container.NewCenter(widget.NewIcon(theme.NewColoredResource(theme.ErrorIcon(), theme.ColorNameError)))
+	r.lowRateRow = inset(newPanel("", theme.ColorNameError, 0, fyne.NewSize(pad*2, pad*1.5),
+		container.NewBorder(nil, nil, lowIcon, nil, container.NewVBox(layout.NewSpacer(), r.lowRate, layout.NewSpacer()))))
+	r.lowRateRow.Hide()
 
 	r.list = newCardList(
 		func() int { return len(r.items) },
@@ -342,7 +357,7 @@ func newRecordScreen(a *App) *recordScreen {
 	// The recorder's warning and the info bar over the track being
 	// recorded, the session's files under them and its totals at the
 	// bottom.
-	r.session = inReadingOrder(container.NewVBox(r.alertRow, r.waitRow, r.card), footerBar(r.totals, container.NewHBox(r.clear, openFolder)), nil, nil,
+	r.session = inReadingOrder(container.NewVBox(r.alertRow, r.lowRateRow, r.waitRow, r.card), footerBar(r.totals, container.NewHBox(r.clear, openFolder)), nil, nil,
 		container.NewStack(r.list, r.noRows))
 	r.root = container.NewStack(r.idle, r.session)
 	return r
@@ -496,9 +511,18 @@ func (r *recordScreen) render(s model.State) {
 	r.idle.Hide()
 	r.session.Show()
 
+	// An output device below 44.1 kHz is said by name, with what to do,
+	// as long as the player plays to it, in place of the warning of a
+	// capture in low quality.
+	low := !gone && s.Recording() && playerRunning(s) && model.LowRate(s.Target.Output)
+	if low {
+		r.setLowRate(model.LowRateText(*s.Target.Output, player, runtime.GOOS))
+	}
+	show(r.lowRateRow, low)
 	// Only silence is said in a line: why, and what to do, is the player
 	// heard check's in the diagnostics. A recorder gone no longer warns.
-	warns := !gone && s.LastError != nil && s.LastError.Msg != "" && s.Recording()
+	warns := !gone && s.LastError != nil && s.LastError.Msg != "" && s.Recording() &&
+		!(low && s.LastError.Code == proto.ErrorCaptureLowQuality)
 	silent := warns && s.LastError.Code == proto.ErrorCaptureSilent
 	switch {
 	case silent:
@@ -652,11 +676,31 @@ func (r *recordScreen) renderLive(c *model.Row, session proto.SessionState, leve
 func (r *recordScreen) relayout() {
 	shape := fmt.Sprint(r.idle.Visible(), r.hint.Visible(), r.attention.Visible(), r.openPlayer.Visible(), r.diagnose.Visible(), r.startDaemon.Visible(), r.card.Visible(),
 		r.state.text, r.state.lead.Visible(), r.rate.text, r.channels.text, r.fileRate.Visible(), r.fileRate.text,
-		r.alertRow.Visible(), r.alert.String(), r.alertDiagnose.Visible(), r.alertVolume.Visible(), r.waitRow.Visible(), r.launch.Visible(), r.play.Visible(), r.restart.Visible(), r.blocked.Visible(), r.startAgain.Visible(), r.noRows.Visible())
+		r.alertRow.Visible(), r.alert.String(), r.lowRateRow.Visible(), r.lowRateSaid, r.alertDiagnose.Visible(), r.alertVolume.Visible(), r.waitRow.Visible(), r.launch.Visible(), r.play.Visible(), r.restart.Visible(), r.blocked.Visible(), r.startAgain.Visible(), r.noRows.Visible())
 	if shape != r.shape {
 		r.shape = shape
 		r.root.Refresh()
 	}
+}
+
+// setLowRate has the output's banner say found, then advice and the link
+// to a virtual device's site, when there is advice.
+func (r *recordScreen) setLowRate(found, advice string) {
+	said := found + "\n" + advice
+	if said == r.lowRateSaid {
+		return
+	}
+	r.lowRateSaid = said
+	style := widget.RichTextStyle{ColorName: colorErrorText, Inline: true}
+	segs := []widget.RichTextSegment{&widget.TextSegment{Text: found, Style: style}}
+	if advice != "" {
+		segs = append(segs,
+			&widget.TextSegment{Text: " " + advice + " ", Style: style},
+			&widget.HyperlinkSegment{Text: lang.VBCable, OnTapped: func() { r.app.openURL(vbCableURL) }},
+			&widget.TextSegment{Text: ".", Style: style})
+	}
+	r.lowRate.Segments = segs
+	r.lowRate.Refresh()
 }
 
 func show(o fyne.CanvasObject, visible bool) {
