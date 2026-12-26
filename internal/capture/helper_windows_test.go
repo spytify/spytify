@@ -35,7 +35,9 @@ func TestMain(m *testing.M) {
 //   - burst: its header and 10 s of silence at once, then nothing;
 //   - says: its first run fails, its second sees the player end, its
 //     third says the rate it records at and streams;
-//   - last-lines: writes 300 lines on stderr as it exits 1.
+//   - last-lines: writes its first line on stderr, waits for the file
+//     SPYTIFY_FAKE_TAP_BUSY.<run> that says spytifyd is logging it, then
+//     writes the rest of its lastLines lines and exits 1.
 //
 // says and last-lines count their runs in the file SPYTIFY_FAKE_TAP_RUNS.
 func fakeTap(mode string) int {
@@ -66,7 +68,14 @@ func fakeTap(mode string) int {
 		mode = "stream"
 	case "last-lines":
 		n := run()
-		for i := 1; i <= 300; i++ {
+		fmt.Fprintf(os.Stderr, "spytify-tap: run %d line 1\n", n)
+		busy := fmt.Sprintf("%s.%d", os.Getenv("SPYTIFY_FAKE_TAP_BUSY"), n)
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if _, err := os.Stat(busy); err == nil {
+				break
+			}
+		}
+		for i := 2; i <= lastLines; i++ {
 			fmt.Fprintf(os.Stderr, "spytify-tap: run %d line %d\n", n, i)
 		}
 		return 1
@@ -375,14 +384,35 @@ func TestAWaitingHelperSaysSo(t *testing.T) {
 	}
 }
 
+// lastLines is how many lines the last-lines stand-in writes: all but its
+// first wait in the pipe, whose buffer holds 4 KiB.
+const lastLines = 50
+
 // The lines a helper writes as it exits, such as spytify-tap's
 // "... failed (0x...)", are read before its exit is counted: Wait closes
-// the pipe they wait in (#805). Each line logged takes 2 ms, as on a busy
-// disk, so the last ones are still in the pipe when the helper exits.
+// the pipe they wait in (#805). The log stalls for 500 ms on the helper's
+// first line, as on a busy disk, and the helper writes the others and
+// exits meanwhile: they are still in the pipe as it exits. The helper's
+// wait for its pipes, 2 s, outlasts one stall on a busy computer. It did
+// not outlast 300 lines that each slept 2 ms on CI's runner while another
+// test built spytifyd: there, each sleep lasted several times longer.
 func TestTheHelpersLastLinesAreKept(t *testing.T) {
+	dir := t.TempDir()
+	busy := filepath.Join(dir, "busy")
 	t.Setenv("SPYTIFY_FAKE_TAP", "last-lines")
-	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(t.TempDir(), "runs"))
-	h := newHelper(os.Args[0], standInArgs, func(string, ...any) { time.Sleep(2 * time.Millisecond) })
+	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(dir, "runs"))
+	t.Setenv("SPYTIFY_FAKE_TAP_BUSY", busy)
+	logf := func(format string, args ...any) {
+		rest, ok := strings.CutSuffix(fmt.Sprintf(format, args...), " line 1")
+		run, ok2 := strings.CutPrefix(rest, "capture: run ")
+		if !ok || !ok2 {
+			return
+		}
+		// Not written, the helper waits 10 s, and its exit is late.
+		_ = os.WriteFile(busy+"."+run, nil, 0o644)
+		time.Sleep(500 * time.Millisecond)
+	}
+	h := newHelper(os.Args[0], standInArgs, logf)
 	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +427,7 @@ func TestTheHelpersLastLinesAreKept(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		lines := strings.Split(h.Health()["capture.stderr"], "\n")
-		if last, want := lines[len(lines)-1], fmt.Sprintf("run %d line 300", run); last != want {
+		if last, want := lines[len(lines)-1], fmt.Sprintf("run %d line %d", run, lastLines); last != want {
 			t.Fatalf("run %d ended: its last line kept is %q, want %q", run, last, want)
 		}
 	}
