@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -67,16 +68,30 @@ func (a *App) outputSegments(found, advice string, style widget.RichTextStyle) [
 	}
 }
 
+// newOutputDetail is Diagnostics' player output detail: a text that names
+// the device, which the window's picture covers, and the link that shows
+// its alert on the Record tab again, which ends its last line, or sits
+// under it, as on the Record tab.
+func (l *logsScreen) newOutputDetail() fyne.CanvasObject {
+	l.outputDetail = widget.NewRichText()
+	l.outputDetail.Wrapping = fyne.TextWrapWord
+	l.app.maskAlways(l.outputDetail)
+	l.showAgain = widget.NewHyperlink(lang.ShowAgain, nil)
+	l.showAgain.SizeName = theme.SizeNameCaptionText
+	l.showAgain.Hide()
+	return newEndLink(l.outputDetail, l.showAgain)
+}
+
 // setOutputDetail has Diagnostics' player output row say check c: the
 // output, the last session's once it ended, or what is wrong with it and
 // what to do, with a link that shows its alert on the Record tab again
-// once the user hid it there. It names the device: the window's picture
-// covers it.
+// once the user hid it there.
 func (l *logsScreen) setOutputDetail(c proto.Check, s model.State) {
 	style := widget.RichTextStyle{ColorName: theme.ColorNamePlaceHolder, SizeName: theme.SizeNameCaptionText, Inline: true}
 	o := lastOutput(s)
 	alert := model.OutputCheckAlert(c)
 	var segs []widget.RichTextSegment
+	hidden := false
 	switch {
 	case o == nil:
 	case alert == model.OutputFine:
@@ -88,11 +103,10 @@ func (l *logsScreen) setOutputDetail(c proto.Check, s model.State) {
 	default:
 		found, advice := model.AlertText(alert, *o, s.PlayedTo, playerName(s.Info))
 		segs = l.app.outputSegments(found, advice, style)
-		if l.app.outputAlertHidden(alert) {
-			segs = append(segs, &widget.TextSegment{Text: " ", Style: style},
-				&widget.HyperlinkSegment{Text: lang.ShowAgain, SizeName: style.SizeName, OnTapped: func() { l.app.hideOutputAlert(alert, false) }})
-		}
+		hidden = l.app.outputAlertHidden(alert)
 	}
 	l.outputDetail.Segments = segs
 	l.outputDetail.Refresh()
+	l.showAgain.OnTapped = func() { l.app.hideOutputAlert(alert, false) }
+	show(l.showAgain, hidden)
 }

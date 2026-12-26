@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -297,10 +298,173 @@ func TestNoOutputIsSaidOnWindowsOnly(t *testing.T) {
 	}
 }
 
-// Don't show this again, at the alert's bottom right, keeps that kind of
-// alert off the Record tab, and the recorder's warning it replaced:
-// Diagnostics still says it, with a link that shows it there again. Other
-// kinds still show.
+// lastLine is where the last line of text ends, and its top, in the
+// window: the right of its last row's ink, as text drew it.
+func lastLine(a *App, text *widget.RichText) (top, right float32) {
+	at := a.fa.Driver().AbsolutePositionForObject(text)
+	top = -1
+	objs := test.WidgetRenderer(text).Objects()
+	for _, o := range objs {
+		if o.Visible() && o.Position().Y > top {
+			top = o.Position().Y
+		}
+	}
+	for _, o := range objs {
+		if o.Visible() && o.Position().Y > top-1 {
+			right = max(right, o.Position().X+o.MinSize().Width)
+		}
+	}
+	return at.Y + top, at.X + right
+}
+
+// endsTheText checks link against text, as shown: their right edges meet.
+// On the text's last line, the link leaves a gap after its ink and reaches
+// no lower; under it, that line had no room for it. It says whether the
+// link is on the last line.
+func endsTheText(t *testing.T, a *App, text *widget.RichText, link *widget.Hyperlink) bool {
+	t.Helper()
+	d := a.fa.Driver()
+	tp, lp := d.AbsolutePositionForObject(text), d.AbsolutePositionForObject(link)
+	textRight, linkRight := tp.X+text.Size().Width, lp.X+link.Size().Width
+	bottom := tp.Y + text.Size().Height
+	if textRight-linkRight > 1 || linkRight-textRight > 1 {
+		t.Errorf("at %v wide, the link's right edge is at %v, the text's at %v", text.Size().Width, linkRight, textRight)
+	}
+	top, ink := lastLine(a, text)
+	inner := text.Theme().Size(theme.SizeNameInnerPadding)
+	if lp.Y < bottom-1 {
+		if gap := lp.X + inner - ink; gap < 2*inner || lp.Y+inner < top-1 || lp.Y+link.Size().Height > bottom+1 {
+			t.Errorf("at %v wide, the link at %v leaves %v after the last line's ink, which ends at %v, %v; the text ends at %v", text.Size().Width, lp, gap, ink, top, bottom)
+		}
+		return true
+	}
+	free := textRight - inner - ink
+	room := link.MinSize().Width + fyne.MeasureText(" 0", text.Theme().Size(theme.SizeNameText), fyne.TextStyle{}).Width + inner + 2
+	if free >= room {
+		t.Errorf("at %v wide, the link is under the text with %v left on its last line, for %v", text.Size().Width, free, link.MinSize().Width)
+	}
+	return false
+}
+
+// longName is an output's name longer than a line of the narrowest window.
+const longName = "Headphones (Arctis Pro Wireless Game) - Chat channel of the USB audio device with a name longer than any line"
+
+// alerts are the Record tab's two output alerts, the no output one with a
+// long name.
+var alerts = map[string]func(t *testing.T, a *App, m *model.Model){
+	"low rate": func(t *testing.T, a *App, m *model.Model) { a.goos = "windows"; lowRateWarned(t, m) },
+	"no output, a long name": func(t *testing.T, a *App, m *model.Model) {
+		a.goos = "windows"
+		m.Apply(playsTo(t, &proto.PlayerOutput{Name: longName, Rate: 48000}))
+		noOutput(t, a, m, "windows")
+		m.Apply(playsTo(t, &proto.PlayerOutput{Name: longName, Rate: 48000}))
+		m.Apply(playsTo(t, speakers))
+	},
+}
+
+// alertAt is the Record tab with alert, the window w wide, laid out.
+func alertAt(t *testing.T, alert func(*testing.T, *App, *model.Model), w float32) (*App, *recordScreen) {
+	t.Helper()
+	a, m := connectedTestApp(t, defaults())
+	feedSession(t, m)
+	alert(t, a, m)
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	resizeTo(a, w)
+	if !r.outputRow.Visible() || !r.dontShow.Visible() {
+		t.Fatalf("the alert shows %v, Don't show this again %v", r.outputRow.Visible(), r.dontShow.Visible())
+	}
+	return a, r
+}
+
+// resizeTo lays the window out w wide, twice: a text that wraps is as tall
+// as its width makes it once the window was laid out at that width.
+func resizeTo(a *App, w float32) {
+	a.win.Resize(fyne.NewSize(w, 900))
+	a.win.Content().Refresh()
+	a.win.Content().Refresh()
+}
+
+// Don't show this again ends the alert's last line when that line leaves
+// room for it, as a short one does in a wide window: the alert is no
+// taller for it.
+func TestDontShowAgainEndsAShortLastLine(t *testing.T) {
+	for name, alert := range alerts {
+		a, r := alertAt(t, alert, 1400)
+		if !endsTheText(t, a, r.outputAlert, r.dontShow) {
+			t.Errorf("%s: the link is under the text's last line, %q", name, r.outputAlert.String())
+		}
+		if h, text := r.dontShow.Position().Y+r.dontShow.Size().Height, r.outputAlert.Size().Height; h > text+1 {
+			t.Errorf("%s: the alert is %v tall for a text %v tall", name, h, text)
+		}
+	}
+	a, _ := alertAt(t, alerts["low rate"], 920)
+	snapshot(t, a, "player-output-dont-show-inline")
+}
+
+// alertWidths are the widths of the alert's panel from the window's
+// narrowest to 1400 wide, and the window's width less the panel's.
+func alertWidths(a *App, r *recordScreen) (narrowest, widest, margin float32) {
+	resizeTo(a, a.win.Content().MinSize().Width)
+	narrowest = r.outputRow.Size().Width
+	resizeTo(a, 1400)
+	widest = r.outputRow.Size().Width
+	return narrowest, widest, 1400 - widest
+}
+
+// alertWidth lays the alert's panel alone out w wide, as the window would
+// at that width less its margin: laying the whole window out at each width
+// took minutes under -race.
+func alertWidth(r *recordScreen, w float32) {
+	for range 2 {
+		r.outputRow.Resize(fyne.NewSize(w, r.outputRow.MinSize().Height))
+	}
+}
+
+// A last line with no room left for Don't show this again leaves it under
+// the text, at the right.
+func TestDontShowAgainGoesUnderAFullLastLine(t *testing.T) {
+	a, r := alertAt(t, alerts["low rate"], 920)
+	narrowest, widest, margin := alertWidths(a, r)
+	// The width at which the last line ends nearest the text's right.
+	best, fullest := float32(0), float32(math.MaxFloat32)
+	for w := narrowest; w <= widest; w += 3 {
+		alertWidth(r, w)
+		_, ink := lastLine(a, r.outputAlert)
+		at := a.fa.Driver().AbsolutePositionForObject(r.outputAlert)
+		if free := at.X + r.outputAlert.Size().Width - ink; free < fullest {
+			best, fullest = w, free
+		}
+	}
+	resizeTo(a, best+margin)
+	if endsTheText(t, a, r.outputAlert, r.dontShow) {
+		t.Errorf("at %v wide, the last line has %v left, and the link is on it", best+margin, fullest)
+	}
+	snapshot(t, a, "player-output-dont-show-below")
+}
+
+// From the window's narrowest to wide, Don't show this again never
+// overlaps the text, ends where it ends, and goes under it only when its
+// last line has no room: both happen.
+func TestDontShowAgainNeverOverlapsTheText(t *testing.T) {
+	for name, alert := range alerts {
+		a, r := alertAt(t, alert, 920)
+		narrowest, widest, _ := alertWidths(a, r)
+		placed := map[bool]int{}
+		for w := narrowest; w <= widest; w += 5 {
+			alertWidth(r, w)
+			placed[endsTheText(t, a, r.outputAlert, r.dontShow)]++
+		}
+		if placed[true] == 0 || placed[false] == 0 {
+			t.Errorf("%s: from %v to %v wide, the link ended the last line at %d widths, went under it at %d", name, narrowest, widest, placed[true], placed[false])
+		}
+	}
+}
+
+// Don't show this again keeps that kind of alert off the Record tab, and
+// the recorder's warning it replaced: Diagnostics still says it, with a
+// link that shows it there again, which ends its detail as Don't show this
+// again ends the alert. Other kinds still show.
 func TestDontShowAgainKeepsTheAlertInDiagnosticsOnly(t *testing.T) {
 	a, m := connectedTestApp(t, defaults())
 	a.goos = "windows"
@@ -312,14 +476,9 @@ func TestDontShowAgainKeepsTheAlertInDiagnosticsOnly(t *testing.T) {
 	if !r.outputRow.Visible() || !r.dontShow.Visible() {
 		t.Fatalf("the alert shows %v, Don't show this again %v", r.outputRow.Visible(), r.dontShow.Visible())
 	}
-	// At the bottom right: under the text, its right edge on the text's,
-	// the panel's padding under it.
-	d := a.fa.Driver()
-	link := d.AbsolutePositionForObject(r.dontShow).Add(r.dontShow.Size())
-	text := d.AbsolutePositionForObject(r.outputAlert).Add(r.outputAlert.Size())
-	panel := d.AbsolutePositionForObject(r.outputRow).Add(r.outputRow.Size())
-	if link.Y-r.dontShow.Size().Height < text.Y || link.X < text.X-1 || link.X > text.X+1 || panel.Y-link.Y > 3*theme.Padding() {
-		t.Errorf("Don't show this again ends at %v, the text at %v, the panel at %v", link, text, panel)
+	// At 920 wide, the text's last line has room for the link.
+	if !endsTheText(t, a, r.outputAlert, r.dontShow) {
+		t.Error("Don't show this again is under the text's last line")
 	}
 	tapText(r.dontShow)
 	a.render()
@@ -335,6 +494,8 @@ func TestDontShowAgainKeepsTheAlertInDiagnosticsOnly(t *testing.T) {
 	if !contains(all, lang.CheckLowRateOutput) || !contains(all, found) || !contains(all, lang.ShowAgain) {
 		t.Fatalf("diagnostics without the output under 44.1 kHz and %q: %q", lang.ShowAgain, all)
 	}
+	l := a.screens[tabLogs].(*logsScreen)
+	endsTheText(t, a, l.outputDetail, l.showAgain)
 	snapshot(t, a, "diagnostics-player-output-hidden")
 	tapLink(t, overlay(t, a), lang.ShowAgain)
 	a.render()

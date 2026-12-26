@@ -56,10 +56,12 @@ type logsScreen struct {
 	lastState    string
 	// sent is the state of the checks last sent to the developers.
 	sent string
-	// outputDetail is the player output check's detail, which names the
-	// device: one widget, which the window's picture covers, in each new
-	// row.
+	// output is the player output check's detail, in each new row:
+	// outputDetail names the device, which the window's picture covers, and
+	// showAgain shows its alert on the Record tab again (newOutputDetail).
+	output       fyne.CanvasObject
 	outputDetail *widget.RichText
+	showAgain    *widget.Hyperlink
 }
 
 func newLogsScreen(a *App) *logsScreen {
@@ -67,9 +69,7 @@ func newLogsScreen(a *App) *logsScreen {
 	l.summary = widget.NewLabel("")
 	l.checks = container.NewVBox()
 	a.maskPaths(l.checks)
-	l.outputDetail = widget.NewRichText()
-	l.outputDetail.Wrapping = fyne.TextWrapWord
-	a.maskAlways(l.outputDetail)
+	l.output = l.newOutputDetail()
 	l.checkList = newCheckList(l.checks)
 	l.checksScroll = l.checkList.scroll
 	l.refresh = newIconButton(lang.RunChecksAgain, theme.ViewRefreshIcon(), func() {
@@ -275,7 +275,7 @@ func (l *logsScreen) renderChecks(s model.State) {
 		var outputDetail fyne.CanvasObject
 		if c.ID == model.CheckPlayerOutput {
 			l.setOutputDetail(c, s)
-			outputDetail = l.outputDetail
+			outputDetail = l.output
 		}
 		if !c.OK && c.Advice {
 			// The name and its icon stay on the first line of the detail.

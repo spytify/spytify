@@ -247,9 +247,11 @@ func newRecordScreen(a *App) *recordScreen {
 	r.dontShow.Alignment = fyne.TextAlignTrailing
 	r.dontShow.OnTapped = func() { a.hideOutputAlert(r.outputKind, true) }
 	outputIcon := container.NewCenter(widget.NewIcon(theme.NewColoredResource(theme.ErrorIcon(), theme.ColorNameError)))
+	// Don't show this again ends the text's last line, or sits under it
+	// when that line has no room left.
 	r.outputRow = inset(newPanel("", theme.ColorNameError, 0, fyne.NewSize(pad*2, pad*1.5),
-		container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), r.dontShow), outputIcon, nil,
-			container.NewVBox(layout.NewSpacer(), r.outputAlert, layout.NewSpacer()))))
+		container.NewBorder(nil, nil, outputIcon, nil,
+			container.NewVBox(layout.NewSpacer(), newEndLink(r.outputAlert, r.dontShow), layout.NewSpacer()))))
 	r.outputRow.Hide()
 
 	r.list = newCardList(
