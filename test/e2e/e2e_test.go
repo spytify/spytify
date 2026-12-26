@@ -209,8 +209,10 @@ func TestDaemonAndCLI(t *testing.T) {
 	}
 }
 
+// The recorder plays a timeline as the scenarios do, its actions included:
+// control's skip at 10 s leaves its first track incomplete.
 func TestOnceWritesEventsForTheVerifier(t *testing.T) {
-	for _, name := range []string{"jitter", "ads"} {
+	for _, name := range []string{"jitter", "ads", "control"} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			events := filepath.Join(e.dir, "events.jsonl")
