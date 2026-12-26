@@ -85,6 +85,11 @@ const (
 	// waiting or under way, with track.stop_encode or core.shutdown's
 	// stop_encodes: its file is not made, and its audio is not kept.
 	SkipEncodeStopped SkipReason = "encode_stopped"
+	// SkipLatePause is a take paused with the pause told more than a
+	// second after its sound stopped, as some media sessions tell it on
+	// Windows: the silence before that second stays in the take, which is
+	// not saved. It can still be saved with track.keep.
+	SkipLatePause SkipReason = "late_pause"
 )
 
 // PlayerCmd is a player transport command, for player.control.

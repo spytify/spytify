@@ -424,7 +424,7 @@ func (s *Session) announce(seg *segment) {
 	}
 	s.deps.emit(proto.EventTrackStarted, ev)
 	switch seg.reason {
-	case proto.SkipAd, proto.SkipSeeked:
+	case proto.SkipAd, proto.SkipSeeked, proto.SkipLatePause:
 		s.deps.fin.skip(seg.id, seg.reason)
 	case proto.SkipDuplicate:
 		s.deps.fin.skipped(proto.TrackSkippedEvent{ID: seg.id, Reason: seg.reason, Path: seg.recorded.path, Of: seg.recorded.of})
@@ -543,12 +543,47 @@ func (s *Session) pauseFloor() int64 {
 }
 
 // trimPause handles a Paused notification that came after the audio
-// stopped: the silence already captured is cut back to its first frame.
+// stopped: the silence already captured is cut back to its first frame,
+// as far back as lateNotifyMs.
+//
+// A Paused later than that, as some media sessions tell it on Windows,
+// leaves the silence before in the take: the take is not saved, as it was
+// when such a status came as a seek, and its audio is held for
+// track.keep. Its end moves by the silence left, so the next track is
+// still cut where it starts. A silence that began in the last mutedEdge
+// of the track, or with no length known, may be the end of the track or
+// of the queue: it is cut as before.
 func (s *Session) trimPause() {
 	if s.ring == nil {
 		return
 	}
-	s.trim(s.ring, s.pauseFloor(), s.silenceDB)
+	r, c := s.ring, s.cur
+	end, floor, from := r.End(), s.pauseFloor(), r.Start()
+	if c != nil {
+		from = maxInt(from, c.start)
+	}
+	left := s.trim(r, floor, from, s.silenceDB)
+	if c == nil || c.length <= 0 || floor != end-s.ms(lateNotifyMs) || left < s.ms(pauseRunMs) {
+		return
+	}
+	if floor-left == r.Start() && r.Start() > c.start {
+		// The silence began before what the ring holds: the frames at
+		// zero counted as they came in say how long it is.
+		left = maxInt(left, s.zeroRun-(end-floor))
+	}
+	if floor-left >= c.origin+c.length-s.ms(mutedEdge.Milliseconds()) {
+		return
+	}
+	c.length += left
+	if c.ghost || c.provisional || c.reason != "" {
+		return
+	}
+	f := r.Format()
+	s.deps.log.Infof("%q: the player said paused %d ms after the sound stopped, so the first %d ms of the silence stay in the take: this take is not saved", c.info.Title, f.MsFromFrames(left+end-floor), f.MsFromFrames(left))
+	c.reason = proto.SkipLatePause
+	if c.announced {
+		s.deps.fin.skip(c.id, c.reason)
+	}
 }
 
 // checkSeam looks at the last pause cut out, once the ring holds

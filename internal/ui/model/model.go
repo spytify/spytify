@@ -200,6 +200,8 @@ func ReasonText(r proto.SkipReason) string {
 		return lang.ReasonSilent
 	case proto.SkipEncodeStopped:
 		return lang.ReasonStopped
+	case proto.SkipLatePause:
+		return lang.ReasonLatePause
 	}
 	return string(r)
 }
