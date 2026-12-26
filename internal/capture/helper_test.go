@@ -28,6 +28,32 @@ func TestTheHelpersLinesLoseTheDevicesName(t *testing.T) {
 	}
 }
 
+// The output device a recording comes from is read from the lines that say
+// it: the Windows helper's mix rate line, the default output's while the
+// player has no audio session, and macOS's tap line. A recording from no
+// known output says none; other lines say nothing of it.
+func TestTheHelpersOutputLine(t *testing.T) {
+	for line, want := range map[string]Output{
+		"recording 4242 at 48000 Hz, the mix rate of Headphones (Arctis Pro Wireless Game)":          {Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000},
+		"recording 4242 at 16000 Hz, the mix rate of Headset (Hands-Free), the default output":       {Name: "Headset (Hands-Free)", Rate: 16000, Default: true},
+		"recording 4242 at 44100 Hz, the mix rate of Studio at 96 kHz":                               {Name: "Studio at 96 kHz", Rate: 44100},
+		"tapping player[101], player Helper[102] on Jo's AirPods at 24000 Hz (tap reports 24000 Hz)": {Name: "Jo's AirPods", Rate: 24000},
+		"recording 4242 at 48000 Hz: no output device gives its mix rate (0x88890004)":               {},
+		"recording 4242 at 32000 Hz, as --rate asks":                                                 {},
+		"recording 4242 at 48000 Hz, the mix rate of ":                                               {},
+		"tapping player[101] on no output device at 48000 Hz (tap reports 48000 Hz)":                 {},
+	} {
+		if got, ok := outputLine(line); !ok || got != want {
+			t.Errorf("outputLine(%q) = %+v, %v; want %+v", line, got, ok, want)
+		}
+	}
+	for _, line := range []string{"volume 0.850", "the output is headphones, active", "Headset (Hands-Free) now mixes at 16000 Hz", "process 4242 has no audio session yet"} {
+		if o, ok := outputLine(line); ok {
+			t.Errorf("outputLine(%q) = %+v, want no output said", line, o)
+		}
+	}
+}
+
 // The Windows helper says the player's Volume Mixer slider as "volume
 // 0.850"; another line, or a value out of 0..1, is not one.
 func TestTheHelpersVolumeLine(t *testing.T) {

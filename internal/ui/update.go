@@ -24,6 +24,9 @@ const (
 	// privacyURL is the privacy policy, PRIVACY.md, as GitHub shows it: the
 	// site's Privacy page only sums it up and links it.
 	privacyURL = "https://github.com/spytify/spytify/blob/main/PRIVACY.md"
+	// vbCableURL is a virtual output device's site, which the Record tab
+	// offers when the player's output lowers the quality.
+	vbCableURL = "https://vb-cable.com"
 )
 
 // latestRelease asks GitHub for the newest published release. It is the

@@ -605,7 +605,10 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		s.Level = proto.LevelEvent{}
 		_ = ev.Decode(&s.Level)
 	case proto.EventTargetState:
-		if ev.Decode(&s.Target) == nil {
+		// Whole: an event without output says the output is no longer known.
+		var e proto.TargetStateEvent
+		if ev.Decode(&e) == nil {
+			s.Target = e
 			s.TargetKnown = true
 			// core.info checked once, on connect; keep its answer current.
 			for i := range s.Info.Checks {

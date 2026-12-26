@@ -50,6 +50,24 @@ type Healther interface {
 	Health() map[string]string
 }
 
+// Output is the output device the player plays to, as the capture found
+// it: its name, which the user chose, and its mix rate in Hz. Default is set
+// when the player had no audio session yet: the output is the system's
+// default one, where it most likely plays. The zero Output is one not known.
+type Output struct {
+	Name    string
+	Rate    int
+	Default bool
+}
+
+// Outputter is a capture that says the output device the player plays to
+// each time it learns it, the helpers of Windows and macOS: when a
+// recording starts, and again when the player moves to another output or
+// its rate changes. A value not taken yet gives way to the next one.
+type Outputter interface {
+	Outputs() <-chan Output
+}
+
 var (
 	ErrUnsupported = errors.New("capture is not available on this platform in the alpha")
 	ErrNoStream    = errors.New("the target process has no audio stream yet")
