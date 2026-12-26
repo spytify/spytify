@@ -49,11 +49,108 @@ func TestOverlay(t *testing.T) {
 	// last section ends at 495104, then 333998 bytes of COFF symbol table.
 	// .bss has no raw data, at offset 0.
 	tap := []*pe.Section{section(1536, 178176), section(0, 0), section(493056, 2048)}
-	if got := overlay(829102, tap); got != 333998 {
+	unsigned := pe.DataDirectory{}
+	if got := overlay(829102, tap, unsigned); got != 333998 {
 		t.Errorf("the 2.0.1 tap: %d bytes past the last section, want 333998", got)
 	}
-	if got := overlay(495104, tap); got != 0 {
+	if got := overlay(495104, tap, unsigned); got != 0 {
 		t.Errorf("a stripped tap: %d bytes past the last section, want 0", got)
+	}
+
+	// Signed, its certificate table of 10,000 bytes ends the file.
+	cert := func(at, size uint32) pe.DataDirectory { return pe.DataDirectory{VirtualAddress: at, Size: size} }
+	if got := overlay(505104, tap, cert(495104, 10000)); got != 0 {
+		t.Errorf("a signed tap: %d bytes past the last section, want 0", got)
+	}
+	// Sections that end 3 bytes short of the 8 bytes the table starts on.
+	short := []*pe.Section{section(1536, 178176), section(493056, 2045)}
+	if got := overlay(505104, short, cert(495104, 10000)); got != 0 {
+		t.Errorf("a signed tap padded to the table: %d bytes past the last section, want 0", got)
+	}
+	// 96 bytes between the sections and the table, or 96 bytes after the
+	// table, are counted, the table with them when it does not end the file.
+	if got := overlay(505200, tap, cert(495200, 10000)); got != 96 {
+		t.Errorf("96 bytes before the signature: %d bytes past the last section, want 96", got)
+	}
+	if got := overlay(505200, tap, cert(495104, 10000)); got != 10096 {
+		t.Errorf("96 bytes after the signature: %d bytes past the last section, want 10096", got)
+	}
+}
+
+func TestWinCertificate(t *testing.T) {
+	head := func(length uint32, revision, kind uint16) []byte {
+		b := binary.LittleEndian.AppendUint32(nil, length)
+		b = binary.LittleEndian.AppendUint16(b, revision)
+		return binary.LittleEndian.AppendUint16(b, kind)
+	}
+	if err := winCertificate(head(9000, 0x0200, 0x0002), 9000); err != nil {
+		t.Errorf("a signature: %v", err)
+	}
+	for name, h := range map[string][]byte{
+		"zeros":          head(0, 0, 0),
+		"revision 1.0":   head(9000, 0x0100, 0x0002),
+		"an X.509 type":  head(9000, 0x0200, 0x0001),
+		"past its table": head(9001, 0x0200, 0x0002),
+		"a header alone": head(8, 0x0200, 0x0002),
+	} {
+		if err := winCertificate(h, 9000); err == nil {
+			t.Errorf("%s: read as a signature", name)
+		}
+	}
+}
+
+// A Windows program built as the script builds them, stripped, passes with
+// nothing past its last section, fails -signed, and passes it once a
+// certificate table ends it, as a signer appends one; bytes after the
+// table are counted.
+func TestASignatureEndsTheFile(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "noexports.exe")
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-s -w", "-o", exe, "../noexports")
+	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	if n, sig, err := trailing(exe); err != nil || n != 0 || sig != 0 {
+		t.Fatalf("unsigned: %d bytes past the last section, a signature of %d bytes, %v; want none", n, sig, err)
+	}
+	if _, err := check(exe, true, true); err == nil || err.Error() != "no Authenticode signature" {
+		t.Errorf("-signed on an unsigned program: %v", err)
+	}
+
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := uint32(len(data))
+	if at%8 != 0 {
+		t.Fatalf("the program ends at %d, off the 8 bytes a table starts on", at)
+	}
+	table := binary.LittleEndian.AppendUint32(nil, 4096)
+	table = binary.LittleEndian.AppendUint16(table, 0x0200)
+	table = binary.LittleEndian.AppendUint16(table, 0x0002)
+	table = append(table, make([]byte, 4096-8)...)
+	// The security entry of the PE32+ optional header: the fifth data
+	// directory, 112 bytes into the header, which follows the 4-byte
+	// signature and the 20-byte file header at e_lfanew.
+	entry := binary.LittleEndian.Uint32(data[0x3c:]) + 4 + 20 + 112 + 4*8
+	binary.LittleEndian.PutUint32(data[entry:], at)
+	binary.LittleEndian.PutUint32(data[entry+4:], uint32(len(table)))
+	signed := append(data, table...)
+	if err := os.WriteFile(exe, signed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, sig, err := trailing(exe); err != nil || n != 0 || sig != 4096 {
+		t.Errorf("signed: %d bytes past the last section, a signature of %d bytes, %v; want 0 and 4096", n, sig, err)
+	}
+	if _, err := check(exe, true, true); err != nil && strings.Contains(err.Error(), "signature") {
+		t.Errorf("-signed on a signed program: %v", err)
+	}
+
+	if err := os.WriteFile(exe, append(signed, make([]byte, 16)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, err := trailing(exe); err != nil || n != 4096+16 {
+		t.Errorf("16 bytes after the signature: %d bytes past the last section, %v; want %d", n, err, 4096+16)
 	}
 }
 
@@ -179,7 +276,7 @@ func TestTheFakePlayerDoesNotShip(t *testing.T) {
 	if n, err := fakePlayer(dev); err != nil || n == 0 {
 		t.Errorf("built without -tags release: %d names of the fake player, %v; want some", n, err)
 	}
-	if _, err := check(dev, true); err == nil || !strings.Contains(err.Error(), "holds the fake player") {
+	if _, err := check(dev, true, false); err == nil || !strings.Contains(err.Error(), "holds the fake player") {
 		t.Errorf("checkexe -helper on a build without -tags release: %v", err)
 	}
 	if n, err := fakePlayer(build("spytifyd.exe", "-tags", "release")); err != nil || n != 0 {

@@ -34,6 +34,16 @@ Spytify's bug tracker, Sentry, is on by default. Untick it at the first launch o
 
 Everything the bug tracker sends: [PRIVACY.md](PRIVACY.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+The release workflow builds the Windows download on GitHub's own runners, from this repository. SignPath signs `Spytify.exe`, `spytifyd.exe`, `spytify-cli.exe` and `spytify-tap.exe` once an approver has approved the release. `ffmpeg.exe` and the DLLs in the `opengl` folder come from other projects and are not signed: FFmpeg and LAME, built from their sources by the same workflow, and Mesa, as [pal1000/mesa-dist-win](https://github.com/pal1000/mesa-dist-win) builds it. Each release's notes say whether its files are signed.
+
+- **Committers and reviewers:** [jwallet](https://github.com/jwallet). A change from anyone else comes as a pull request, which a committer reviews before merging it.
+- **Approvers:** [jwallet](https://github.com/jwallet), who approves each release's signing request.
+- **Privacy:** Spytify sends crash reports and statistics to its developers through its bug tracker, which the first launch shows and lets you turn off. It also asks GitHub for new versions and downloads covers from the addresses the player gives. [PRIVACY.md](PRIVACY.md) has the details.
+
 ## Build and contribute
 
 Building from source, the architecture, the tests and releases: see [CONTRIBUTING.md](CONTRIBUTING.md).

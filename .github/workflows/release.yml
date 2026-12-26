@@ -145,20 +145,58 @@ jobs:
           name: virustotal-macos
           path: dist/macos/Spytify.app/Contents/MacOS/spytify*
 
-  # Authenticode signing runs once WINDOWS_CERT_PFX (base64) and
-  # WINDOWS_CERT_PASSWORD exist.
+  # Authenticode signing runs in one of two ways, SignPath when both are set
+  # up:
+  # - SignPath, free for open source through SignPath Foundation, once the
+  #   SIGNPATH_API_TOKEN secret exists, with the variables
+  #   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+  #   SIGNPATH_SIGNING_POLICY_SLUG and SIGNPATH_ARTIFACT_CONFIGURATION_SLUG.
+  #   It signs Spytify's own four programs, which
+  #   windows/signpath-artifact-configuration.xml lists, once the release's
+  #   signing request is approved in SignPath;
+  # - a certificate's .pfx, once WINDOWS_CERT_PFX (base64) and
+  #   WINDOWS_CERT_PASSWORD exist (scripts/sign-windows.sh).
+  # checkexe checks the signed programs again. Without either, the files
+  # ship unsigned and the release notes say so.
   windows:
     needs: version
     runs-on: ubuntu-24.04
+    # SignPath's action reads this job and downloads its artifact with the
+    # job's token.
+    permissions:
+      actions: read
+      contents: read
     outputs:
-      signed: ${{ steps.sign.outputs.done }}
+      signed: ${{ steps.signpath.outputs.done || steps.sign.outputs.done }}
+      signpath: ${{ steps.signpath.outputs.done }}
     env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
       WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+      FOLDER: dist/spytify-${{ needs.version.outputs.version }}-windows-amd64
     steps:
       - uses: actions/checkout@v7
+      # No Go build cache: the programs signed are built from nothing an
+      # earlier run left, as SignPath's origin verification expects.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
+      - name: SignPath's variables
+        if: env.SIGNPATH_API_TOKEN != ''
+        env:
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          missing=""
+          for v in SIGNPATH_ORGANIZATION_ID SIGNPATH_PROJECT_SLUG SIGNPATH_SIGNING_POLICY_SLUG SIGNPATH_ARTIFACT_CONFIGURATION_SLUG; do
+            [ -n "${!v}" ] || missing+=" $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=SignPath::The SIGNPATH_API_TOKEN secret is set, but not the variables$missing"
+            exit 1
+          fi
       - name: Install MinGW-w64, nasm and 7-Zip
         run: scripts/ci/apt-install.sh mingw-w64 nasm 7zip
       # ffmpeg takes minutes to build: it is built again when its script
@@ -172,9 +210,48 @@ jobs:
           v="${{ needs.version.outputs.version }}"
           SPYTIFY_VERSION="$v" scripts/build-windows.sh "dist/spytify-$v-windows-amd64"
           cp README.md LICENSE "dist/spytify-$v-windows-amd64/"
+      # SignPath takes the programs from an artifact of this run, which
+      # GitHub tells it this workflow built: the four, at the artifact's top.
+      - name: Upload the programs to sign
+        id: unsigned
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: |
+            ${{ env.FOLDER }}/Spytify.exe
+            ${{ env.FOLDER }}/spytifyd.exe
+            ${{ env.FOLDER }}/spytify-cli.exe
+            ${{ env.FOLDER }}/spytify-tap.exe
+          if-no-files-found: error
+          retention-days: 1
+      # The request waits for its approval in SignPath, at most an hour.
+      - name: Sign with Authenticode through SignPath
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/signed
+      - name: Put the signed programs in place
+        id: signpath
+        if: env.SIGNPATH_API_TOKEN != ''
+        run: |
+          for f in Spytify.exe spytifyd.exe spytify-cli.exe spytify-tap.exe; do
+            cp "$RUNNER_TEMP/signed/$f" "$FOLDER/$f"
+          done
+          echo "done=true" >> "$GITHUB_OUTPUT"
       - name: Sign with Authenticode
         id: sign
-        if: env.WINDOWS_CERT_PFX != ''
+        if: env.SIGNPATH_API_TOKEN == '' && env.WINDOWS_CERT_PFX != ''
         env:
           SPYTIFY_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
@@ -183,6 +260,15 @@ jobs:
           SPYTIFY_WINDOWS_PFX="$RUNNER_TEMP/cert.pfx" scripts/sign-windows.sh "dist/spytify-${{ needs.version.outputs.version }}-windows-amd64"
           rm "$RUNNER_TEMP/cert.pfx"
           echo "done=true" >> "$GITHUB_OUTPUT"
+      - name: Check the signed programs
+        if: steps.signpath.outputs.done == 'true' || steps.sign.outputs.done == 'true'
+        run: |
+          go run ./internal/tools/checkexe -signed "$FOLDER/Spytify.exe"
+          go run ./internal/tools/checkexe -signed -helper "$FOLDER/spytifyd.exe" "$FOLDER/spytify-cli.exe" "$FOLDER/spytify-tap.exe"
+          go run ./internal/tools/checkexe -folder "$FOLDER"
+      - name: Unsigned
+        if: env.SIGNPATH_API_TOKEN == '' && env.WINDOWS_CERT_PFX == ''
+        run: echo "::notice title=Unsigned::No SIGNPATH_API_TOKEN or WINDOWS_CERT_PFX secret, so the Windows files ship unsigned and the release notes say so"
       - name: Zip
         run: |
           v="${{ needs.version.outputs.version }}"
@@ -280,6 +366,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           NOTARIZED: ${{ needs.macos.outputs.notarized }}
           SIGNED: ${{ needs.windows.outputs.signed }}
+          SIGNPATH: ${{ needs.windows.outputs.signpath }}
         run: |
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac

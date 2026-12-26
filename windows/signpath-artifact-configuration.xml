@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What SignPath signs in a Windows release: the artifact the release
+  workflow uploads (windows-unsigned), with Spytify's own four programs at
+  its top. ffmpeg.exe and Mesa's DLLs are other projects' programs, which
+  SignPath Foundation does not sign, and stay out of it.
+
+  SignPath reads its own copy, in the project's artifact configuration (its
+  slug is the SIGNPATH_ARTIFACT_CONFIGURATION_SLUG variable): paste this
+  file there, and change both together. Every program must say it is
+  Spytify, of the version the workflow passes, or SignPath refuses the
+  request.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Spytify" product-version="${version}" company-name="Spytify">
+      <include path="Spytify.exe" />
+      <include path="spytifyd.exe" />
+      <include path="spytify-cli.exe" />
+      <include path="spytify-tap.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

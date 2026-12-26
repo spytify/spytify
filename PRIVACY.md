@@ -37,6 +37,13 @@ Reports go to the developers' project on [Sentry](https://sentry.io), in the Uni
 
 Nothing is sent or collected, not even in memory. **Send to the developers** is disabled, and a crash shows a dialog saying no report was sent, with the error and its trace, folded, to copy or to report on GitHub yourself.
 
+## Other connections
+
+Spytify makes two other connections, whether the switch is on or off. Neither one sends anything about you or your recordings, though the server sees your IP address, as with any web page:
+
+- Once per launch, the app asks GitHub for Spytify's latest releases, to offer an update. Turn off **Check for updates** in Settings to stop it.
+- When the player gives a track's cover as a web address, Spytify downloads the cover from there, to show it and to put it in the file.
+
 ## It never gets in the way
 
 A report that cannot be made or sent is dropped, and at quit the app waits at most 2 seconds for what is queued.
