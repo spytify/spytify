@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"sync"
 	"time"
 
@@ -79,6 +80,8 @@ type App struct {
 	m    *model.Model
 	link *link.Link
 	opts Options
+	// goos is runtime.GOOS; tests set another.
+	goos string
 	// toast shows a desktop notification (systemToast); tests keep them.
 	toast func(title, text string)
 
@@ -184,7 +187,7 @@ type App struct {
 
 // New builds the window; call ShowAndRun to start.
 func New(fa fyne.App, l *link.Link, m *model.Model, opts Options) *App {
-	a := &App{fa: fa, m: m, link: l, opts: opts, tel: opts.Telemetry, launch: launchTrace{start: time.Now()}, masks: map[fyne.CanvasObject]bool{}}
+	a := &App{fa: fa, m: m, link: l, opts: opts, goos: runtime.GOOS, tel: opts.Telemetry, launch: launchTrace{start: time.Now()}, masks: map[fyne.CanvasObject]bool{}}
 	a.toast = systemToast(fa, func(err error) {
 		a.tel.Breadcrumb("ui", "notification not shown", map[string]any{"error": err.Error()})
 	})

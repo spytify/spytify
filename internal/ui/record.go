@@ -70,8 +70,8 @@ type recordScreen struct {
 	// when the warning has a check of its own.
 	alertDiagnose *litButton
 	// lowRateRow is the same alert while the player's output device mixes
-	// below 44.1 kHz: lowRate names it, and links to a virtual device but
-	// on Linux. lowRateSaid is what it says.
+	// below 44.1 kHz, but on Linux: lowRate names it, and links to a
+	// virtual device. lowRateSaid is what it says.
 	lowRateRow  *fyne.Container
 	lowRate     *widget.RichText
 	lowRateSaid string
@@ -513,10 +513,10 @@ func (r *recordScreen) render(s model.State) {
 
 	// An output device below 44.1 kHz is said by name, with what to do,
 	// as long as the player plays to it, in place of the warning of a
-	// capture in low quality.
-	low := !gone && s.Recording() && playerRunning(s) && model.LowRate(s.Target.Output)
+	// capture in low quality. Not on Linux, which keeps that warning.
+	low := !gone && s.Recording() && playerRunning(s) && model.LowRate(s.Target.Output, r.app.goos)
 	if low {
-		r.setLowRate(model.LowRateText(*s.Target.Output, player, runtime.GOOS))
+		r.setLowRate(model.LowRateText(*s.Target.Output, player))
 	}
 	show(r.lowRateRow, low)
 	// Only silence is said in a line: why, and what to do, is the player
@@ -683,23 +683,20 @@ func (r *recordScreen) relayout() {
 	}
 }
 
-// setLowRate has the output's banner say found, then advice and the link
-// to a virtual device's site, when there is advice.
-func (r *recordScreen) setLowRate(found, advice string) {
-	said := found + "\n" + advice
-	if said == r.lowRateSaid {
+// setLowRate has the output's banner say found, then the advice to use a
+// virtual device, which ends with a link to VB-Cable's site.
+func (r *recordScreen) setLowRate(found string) {
+	if found == r.lowRateSaid {
 		return
 	}
-	r.lowRateSaid = said
+	r.lowRateSaid = found
 	style := widget.RichTextStyle{ColorName: colorErrorText, Inline: true}
-	segs := []widget.RichTextSegment{&widget.TextSegment{Text: found, Style: style}}
-	if advice != "" {
-		segs = append(segs,
-			&widget.TextSegment{Text: " " + advice + " ", Style: style},
-			&widget.HyperlinkSegment{Text: lang.VBCable, OnTapped: func() { r.app.openURL(vbCableURL) }},
-			&widget.TextSegment{Text: ".", Style: style})
+	r.lowRate.Segments = []widget.RichTextSegment{
+		&widget.TextSegment{Text: found, Style: style},
+		&widget.TextSegment{Text: " " + lang.VirtualDevice + " ", Style: style},
+		&widget.HyperlinkSegment{Text: lang.VBCable, OnTapped: func() { r.app.openURL(vbCableURL) }},
+		&widget.TextSegment{Text: ".", Style: style},
 	}
-	r.lowRate.Segments = segs
 	r.lowRate.Refresh()
 }
 

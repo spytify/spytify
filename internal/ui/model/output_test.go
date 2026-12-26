@@ -31,30 +31,37 @@ func TestTheOutputIsSaidByNameAndRate(t *testing.T) {
 	}
 }
 
-// Only an output device below 44.1 kHz lowers the quality: not at 44.1 kHz,
-// at 48 kHz or more, nor while none is known.
+// On Windows and macOS, only an output device below 44.1 kHz lowers the
+// quality: not at 44.1 kHz, at 48 kHz or more, nor while none is known.
 func TestOnlyAnOutputBelow44kHzLowersTheQuality(t *testing.T) {
-	for rate, want := range map[int]bool{8000: true, 16000: true, 24000: true, 32000: true, 44099: true, 44100: false, 48000: false, 96000: false, 0: false} {
-		if got := LowRate(&proto.PlayerOutput{Name: "Headset", Rate: rate}); got != want {
-			t.Errorf("LowRate at %d Hz = %v, want %v", rate, got, want)
+	for _, goos := range []string{"windows", "darwin"} {
+		for rate, want := range map[int]bool{8000: true, 16000: true, 24000: true, 32000: true, 44099: true, 44100: false, 48000: false, 96000: false, 0: false} {
+			if got := LowRate(&proto.PlayerOutput{Name: "Headset", Rate: rate}, goos); got != want {
+				t.Errorf("%s: LowRate at %d Hz = %v, want %v", goos, rate, got, want)
+			}
+		}
+		if LowRate(nil, goos) {
+			t.Errorf("%s: an output not known lowers the quality", goos)
 		}
 	}
-	if LowRate(nil) {
-		t.Error("an output not known lowers the quality")
+}
+
+// Linux has no banner: PipeWire already has a virtual output for the player.
+func TestNoOutputLowersTheQualityOnLinux(t *testing.T) {
+	for _, rate := range []int{8000, 16000, 44099} {
+		if LowRate(&proto.PlayerOutput{Name: "Headset", Rate: rate}, "linux") {
+			t.Errorf("on Linux, an output at %d Hz lowers the quality", rate)
+		}
 	}
 }
 
 // The banner names the player and the device and says its rate against
-// 44.1 kHz, then offers a virtual device on Windows and macOS: VB-Cable has
-// none for Linux.
-func TestTheBannerOffersAVirtualDeviceButOnLinux(t *testing.T) {
+// 44.1 kHz, then offers a virtual device.
+func TestTheBannerOffersAVirtualDevice(t *testing.T) {
 	o := proto.PlayerOutput{Name: "Headset (Hands-Free)", Rate: 16000}
 	const said = `Player audio goes through "Headset (Hands-Free)" at 16 kHz instead of 44.1 kHz.`
-	for goos, advice := range map[string]string{"windows": lang.VirtualDevice, "darwin": lang.VirtualDevice, "linux": ""} {
-		found, gotAdvice := LowRateText(o, "Player", goos)
-		if found != said || gotAdvice != advice {
-			t.Errorf("%s: %q, advice %q; want %q, advice %q", goos, found, gotAdvice, said, advice)
-		}
+	if found := LowRateText(o, "Player"); found != said {
+		t.Errorf("the banner says %q, want %q", found, said)
 	}
 	if lang.VirtualDevice+" "+lang.VBCable+"." != "To have lossless output audio, use a virtual device like VB-Cable." {
 		t.Errorf("the advice reads %q", lang.VirtualDevice+" "+lang.VBCable+".")
