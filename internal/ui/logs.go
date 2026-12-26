@@ -56,6 +56,10 @@ type logsScreen struct {
 	lastState    string
 	// sent is the state of the checks last sent to the developers.
 	sent string
+	// outputDetail is the player output check's detail, which names the
+	// device: one widget, which the window's picture covers, in each new
+	// row.
+	outputDetail *widget.RichText
 }
 
 func newLogsScreen(a *App) *logsScreen {
@@ -63,6 +67,9 @@ func newLogsScreen(a *App) *logsScreen {
 	l.summary = widget.NewLabel("")
 	l.checks = container.NewVBox()
 	a.maskPaths(l.checks)
+	l.outputDetail = widget.NewRichText()
+	l.outputDetail.Wrapping = fyne.TextWrapWord
+	a.maskAlways(l.outputDetail)
 	l.checkList = newCheckList(l.checks)
 	l.checksScroll = l.checkList.scroll
 	l.refresh = newIconButton(lang.RunChecksAgain, theme.ViewRefreshIcon(), func() {
@@ -218,11 +225,16 @@ func (l *logsScreen) render(s model.State) {
 const checkDaemon = "spytifyd running"
 
 // diagChecks are the checks the diagnostics show: the app's own, then
-// spytifyd's. While it is gone its checks are left out, its last answers
+// spytifyd's, then the player output check once the recorder said an
+// output. While it is gone its checks are left out, its last answers
 // being no longer true.
 func (a *App) diagChecks(s model.State) []proto.Check {
 	if s.Conn == model.Connected {
-		return append([]proto.Check{{ID: model.CheckRecorder, Name: checkDaemon, OK: true, Detail: s.Info.Version}}, s.Info.Checks...)
+		checks := append([]proto.Check{{ID: model.CheckRecorder, Name: checkDaemon, OK: true, Detail: s.Info.Version}}, s.Info.Checks...)
+		if c, ok := a.outputCheck(s); ok {
+			checks = append(checks, c)
+		}
+		return checks
 	}
 	detail := cmp.Or(a.startErr, s.ConnError)
 	if a.starting {
@@ -245,9 +257,11 @@ func (l *logsScreen) renderChecks(s model.State) {
 		summary = fmt.Sprintf(lang.ChecksNeedAttention, failing, counted)
 	}
 	state := fmt.Sprint(summary, checks, warnings)
-	// The send button follows the bug tracker's switch too.
+	// The send button follows the bug tracker's switch too, and the player
+	// output check's detail the output and whether its alert is hidden.
 	on, _ := l.app.privacy(trackerKey).(bool)
-	redraw := fmt.Sprint(state, on)
+	redraw := fmt.Sprint(state, on, lastOutput(s), s.Target.Output == nil, s.PlayedTo,
+		l.app.outputAlertHidden(model.OutputLowRate), l.app.outputAlertHidden(model.OutputNone))
 	if redraw == l.lastState {
 		return
 	}
@@ -256,10 +270,21 @@ func (l *logsScreen) renderChecks(s model.State) {
 	// that pass, the advice, then the checks that fail.
 	var failed, advice, passed []fyne.CanvasObject
 	for _, c := range checks {
+		// The player output check's detail names the device, which the
+		// check leaves out: the window says it.
+		var outputDetail fyne.CanvasObject
+		if c.ID == model.CheckPlayerOutput {
+			l.setOutputDetail(c, s)
+			outputDetail = l.outputDetail
+		}
 		if !c.OK && c.Advice {
 			// The name and its icon stay on the first line of the detail.
 			name := container.NewVBox(container.NewHBox(widget.NewIcon(theme.InfoIcon()), widget.NewLabel(model.CheckName(c))))
-			advice = append(advice, container.NewBorder(nil, nil, name, nil, wrapped(model.CheckDetail(c, runtime.GOOS))))
+			var detail fyne.CanvasObject = wrapped(model.CheckDetail(c, runtime.GOOS))
+			if outputDetail != nil {
+				detail = outputDetail
+			}
+			advice = append(advice, container.NewBorder(nil, nil, name, nil, detail))
 			continue
 		}
 		icon := theme.ConfirmIcon()
@@ -285,6 +310,9 @@ func (l *logsScreen) renderChecks(s model.State) {
 		name := container.NewHBox(widget.NewIcon(icon), widget.NewLabel(model.CheckName(c)))
 		detail := model.CheckDetail(c, runtime.GOOS)
 		var row fyne.CanvasObject = container.NewBorder(nil, nil, name, fix, clipped(detail))
+		if outputDetail != nil {
+			row = container.NewBorder(nil, nil, name, fix, outputDetail)
+		}
 		if !c.OK && detail != "" {
 			// Why it failed goes under the name, whole and in line with it:
 			// beside it, cut short, it lost the reason.
