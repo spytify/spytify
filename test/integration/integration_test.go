@@ -95,6 +95,17 @@ func timelinePath(name string) string {
 }
 
 func record(t *testing.T, name string, v fake.Variant) {
+	if problems, logs := recorded(t, name, v); len(problems) > 0 {
+		for _, p := range problems {
+			t.Error(p)
+		}
+		t.Log(logs)
+	}
+}
+
+// recorded records a timeline and returns what is wrong with its files, with
+// both programs' logs.
+func recorded(t *testing.T, name string, v fake.Variant) (problems []string, logs string) {
 	tl := load(t, name)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
@@ -156,12 +167,10 @@ func record(t *testing.T, name string, v fake.Variant) {
 	if v.Files != nil {
 		files = *v.Files
 	}
-	if problems := fake.Verify(tl, v.Expect, files, out, testkit.ReadEvents(t, events)); len(problems) > 0 {
-		for _, p := range problems {
-			t.Error(p)
-		}
-		t.Logf("spytifyd log:\n%s\nfakeplayer log:\n%s", daemonLog.String(), playerLog.String())
+	for _, p := range fake.Verify(tl, v.Expect, files, out, testkit.ReadEvents(t, events)) {
+		problems = append(problems, fmt.Sprint(p))
 	}
+	return problems, fmt.Sprintf("spytifyd log:\n%s\nfakeplayer log:\n%s", daemonLog.String(), playerLog.String())
 }
 
 func waitFor(ctx context.Context, t *testing.T, name string, cmd *exec.Cmd, log *bytes.Buffer) {

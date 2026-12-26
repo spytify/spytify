@@ -36,7 +36,10 @@ func LoopbackSupported(build uint32) bool { return build >= 19041 }
 // player's process tree with WASAPI process loopback, at the mix rate of the
 // device it plays to, and exits with status 3 when that process ends or
 // that device changes, so the next run finds the player and the rate again.
-func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), logf func(format string, args ...any)) (*Helper, error) {
+// cable, when given, sends the player to a virtual cable before each run and
+// returns its id, "" for none, and the output the helper gives back if
+// spytifyd dies.
+func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), cable func(pid int) (to, own string), logf func(format string, args ...any)) (*Helper, error) {
 	helper, err := FindTapHelper(helperPath)
 	if err != nil {
 		return nil, err
@@ -46,7 +49,16 @@ func NewWindows(helperPath string, find func(target.Target) (target.Process, boo
 		if !ok {
 			return nil, false
 		}
-		return []string{"--pid", strconv.Itoa(p.PID)}, true
+		a := []string{"--pid", strconv.Itoa(p.PID)}
+		if cable != nil {
+			if id, own := cable(p.PID); id != "" {
+				a = append(a, "--cable", id)
+				if own != "" {
+					a = append(a, "--back", own)
+				}
+			}
+		}
+		return a, true
 	}
 	return newHelper(helper, args, logf), nil
 }
@@ -60,7 +72,7 @@ var ErrNoSession = errors.New("the player has no audio session yet")
 // SessionVolume reads the volume of the audio sessions of pid's process
 // tree: the player's slider in the Volume Mixer, from 0 to 1.
 func SessionVolume(helper string, pid int) (float64, error) {
-	out, err := volumeCmd(helper, pid, "--get-volume")
+	out, err := helperCmd(helper, pid, "--get-volume")
 	if err != nil {
 		return 0, err
 	}
@@ -69,11 +81,15 @@ func SessionVolume(helper string, pid int) (float64, error) {
 
 // SetSessionVolume sets that volume.
 func SetSessionVolume(helper string, pid int, v float64) error {
-	_, err := volumeCmd(helper, pid, "--set-volume", strconv.FormatFloat(v, 'f', 3, 64))
+	_, err := helperCmd(helper, pid, "--set-volume", strconv.FormatFloat(v, 'f', 3, 64))
 	return err
 }
 
-func volumeCmd(helper string, pid int, args ...string) (string, error) {
+// NewRouter returns a Router that asks Windows through the capture helper.
+func NewRouter() *Router { return &Router{run: helperCmd} }
+
+// helperCmd runs the helper once for pid and returns what it prints.
+func helperCmd(helper string, pid int, args ...string) (string, error) {
 	cmd := proc.Command(helper, append([]string{"--pid", strconv.Itoa(pid)}, args...)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
