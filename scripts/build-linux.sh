@@ -26,10 +26,19 @@ ldflags+=" -X github.com/spytify/spytify/internal/telemetry.DSN=${SPYTIFY_SENTRY
 
 dist="$out/spytify-$version-linux-$arch"
 mkdir -p "$dist"
+# -tags release leaves out what only the tests and a run from source use:
+# spytifyd --fake and its scripted player, internal/fake.
 for cmd in spytifyd spytify-cli; do
-  CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$dist/$cmd" "./cmd/$cmd"
+  CGO_ENABLED=0 go build -tags release -trimpath -ldflags "$ldflags" -o "$dist/$cmd" "./cmd/$cmd"
 done
-CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$dist/spytify-ui" ./cmd/spytify-ui
+CGO_ENABLED=1 go build -tags release -trimpath -ldflags "$ldflags" -o "$dist/spytify-ui" ./cmd/spytify-ui
+# A Go program keeps its functions' names, stripped or not.
+for f in spytifyd spytify-cli spytify-ui; do
+  if grep -a -q -F 'github.com/spytify/spytify/internal/fake.' "$dist/$f"; then
+    echo "$dist/$f holds the fake player of spytifyd --fake (internal/fake): build it with -tags release" >&2
+    exit 1
+  fi
+done
 # The app needs the newest glibc symbol it links, which comes from this
 # machine's glibc.
 glibc="$(objdump -T "$dist/spytify-ui" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"

@@ -6,8 +6,10 @@ import (
 	"encoding/xml"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -153,5 +155,34 @@ func TestTheDownloadHoldsOnlyTheShippedPrograms(t *testing.T) {
 	}
 	if want := []string{"fakeplayer.exe", "opengl/spytifyd.exe", "tools/run.CMD"}; !slices.Equal(extra, want) {
 		t.Errorf("extraPrograms = %q, want %q", extra, want)
+	}
+}
+
+// spytifyd.exe built as scripts/build-windows.sh builds it, with -tags
+// release, holds none of the fake player of spytifyd --fake. Built without
+// the tag, it holds it, and checkexe refuses it.
+func TestTheFakePlayerDoesNotShip(t *testing.T) {
+	dir := t.TempDir()
+	build := func(name string, tags ...string) string {
+		t.Helper()
+		exe := filepath.Join(dir, name)
+		args := append([]string{"build", "-trimpath", "-ldflags", "-s -w", "-o", exe}, tags...)
+		cmd := exec.Command("go", append(args, "../../../cmd/spytifyd")...)
+		cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build %s: %v\n%s", strings.Join(tags, " "), err, out)
+		}
+		return exe
+	}
+
+	dev := build("dev.exe")
+	if n, err := fakePlayer(dev); err != nil || n == 0 {
+		t.Errorf("built without -tags release: %d names of the fake player, %v; want some", n, err)
+	}
+	if _, err := check(dev, true); err == nil || !strings.Contains(err.Error(), "holds the fake player") {
+		t.Errorf("checkexe -helper on a build without -tags release: %v", err)
+	}
+	if n, err := fakePlayer(build("spytifyd.exe", "-tags", "release")); err != nil || n != 0 {
+		t.Errorf("built with -tags release: %d names of the fake player, %v; want none", n, err)
 	}
 }
