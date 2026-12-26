@@ -91,23 +91,45 @@ func TestTrimCutsBackTheSilenceCaptured(t *testing.T) {
 	ms := f.FramesFromMs
 	p := &pauseExcision{pausing: true}
 	r := ringOf(f, tone(f, 500, 8), hush(f, 300))
-	p.trim(r, 0, -50)
+	p.trim(r, 0, 0, -50)
 	if r.End() != ms(500) || !p.excising || p.quietRun != 0 {
 		t.Fatalf("ring ends at %d, %+v", r.End(), *p)
 	}
 
 	p = &pauseExcision{pausing: true}
 	r = ringOf(f, tone(f, 500, 8), hush(f, 10))
-	p.trim(r, 0, -50)
+	p.trim(r, 0, 0, -50)
 	if r.End() != ms(510) || p.excising || p.quietRun != ms(10) {
 		t.Fatalf("ring ends at %d, %+v", r.End(), *p)
 	}
 
 	p = &pauseExcision{pausing: true}
 	r = ringOf(f, tone(f, 500, 8), hush(f, 300))
-	p.trim(r, ms(700), -50)
+	p.trim(r, ms(700), 0, -50)
 	if r.End() != ms(700) {
 		t.Fatalf("ring ends at %d, want the floor %d", r.End(), ms(700))
+	}
+}
+
+// A silence that runs on past the floor is cut back to it, and trim says
+// how much of it is left before the floor, back to from.
+func TestTrimSaysTheSilenceLeftBeforeTheFloor(t *testing.T) {
+	f := stereo44
+	ms := f.FramesFromMs
+	for _, c := range []struct {
+		name               string
+		sound, quiet, from int64
+		left, end          int64
+	}{
+		{"past the floor", 500, 1500, 0, 500, 1000},
+		{"past the floor, back to from", 500, 1500, 800, 200, 1000},
+		{"after the floor", 1500, 500, 0, 0, 1500},
+	} {
+		p := &pauseExcision{pausing: true}
+		r := ringOf(f, tone(f, c.sound, 8), hush(f, c.quiet))
+		if left := p.trim(r, ms(1000), ms(c.from), -50); left != ms(c.left) || r.End() != ms(c.end) {
+			t.Errorf("%s: %d frames left before the floor, ring ends at %d; want %d and %d", c.name, left, r.End(), ms(c.left), ms(c.end))
+		}
 	}
 }
 

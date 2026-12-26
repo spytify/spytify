@@ -40,8 +40,9 @@ func quietFrame(f pcm.Format, data []byte, i int, thr float64) bool {
 
 // trim handles a Paused notification that came after the audio stopped:
 // the silence already captured is cut back to its first frame, no earlier
-// than floor.
-func (p *pauseExcision) trim(r *Ring, floor int64, silenceDB float64) {
+// than floor. When the silence runs on past floor, before is how much of
+// it is left there: the silent frames just before floor, back to from.
+func (p *pauseExcision) trim(r *Ring, floor, from int64, silenceDB float64) (before int64) {
 	f := r.Format()
 	tail := r.Bytes(floor, r.End())
 	thr := pow10(silenceDB / 20)
@@ -50,11 +51,18 @@ func (p *pauseExcision) trim(r *Ring, floor int64, silenceDB float64) {
 	for i := n - 1; i >= 0 && quietFrame(f, tail, i, thr); i-- {
 		run++
 	}
+	if n > 0 && run == n {
+		head := r.Bytes(from, floor)
+		for i := len(head)/f.FrameBytes() - 1; i >= 0 && quietFrame(f, head, i, thr); i-- {
+			before++
+		}
+	}
 	p.quietRun, p.excising = int64(run), false
 	if int64(run) >= f.FramesFromMs(pauseRunMs) {
 		r.Truncate(r.End() - int64(run))
 		p.quietRun, p.excising = 0, true
 	}
+	return before
 }
 
 // excise filters one chunk while paused: frames of a silent run of at
