@@ -57,7 +57,7 @@ var Table = []Def{
 
 	{Key: "output.dir", Tab: "Recorder", Group: "output", Kind: KindPath, Default: "~/Spytify"},
 	{Key: "output.group_by", Tab: "Recorder", Group: "output", Kind: KindEnum, Enum: []string{"none", "artist", "artist/album", "artists", "artists/album"}, Default: "artist/album"},
-	{Key: "output.playlist", Tab: "Recorder", Group: "output", Kind: KindBool, Default: false},
+	{Key: "output.playlist", Tab: "Recorder", Group: "output", Kind: KindBool, Default: false, Advanced: true},
 	{Key: "output.template", Tab: "Recorder", Group: "output", Kind: KindTemplate, Default: "{album_artist} - {title}", Advanced: true},
 	{Key: "output.underscores", Tab: "Recorder", Group: "output", Kind: KindBool, Default: false, Advanced: true},
 	{Key: "output.ascii_filenames", Tab: "Recorder", Group: "output", Kind: KindBool, Default: false, Advanced: true},
@@ -73,10 +73,10 @@ var Table = []Def{
 	{Key: "tags.artist_separator", Tab: "Tags", Group: "encoding", Kind: KindString, Default: ", ", Advanced: true},
 
 	{Key: "recorder.duplicates", Tab: "Recorder", Group: "recording", Kind: KindEnum, Enum: []string{"skip", "suffix", "overwrite"}, Default: "skip"},
-	{Key: "recorder.skip_duplicates_forward", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
-	{Key: "recorder.stop_at_recorded", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
+	{Key: "recorder.skip_duplicates_forward", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false, Advanced: true},
+	{Key: "recorder.stop_at_recorded", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false, Advanced: true},
 	{Key: "recorder.auto_save_partial", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
-	{Key: "recorder.single_track", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
+	{Key: "recorder.single_track", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false, Advanced: true},
 	{Key: "recorder.stop_with_player", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.keep_awake", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: false},
 	{Key: "recorder.normalize", Tab: "Advanced", Group: "recording", Kind: KindBool, Default: false},
