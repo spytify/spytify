@@ -48,6 +48,55 @@ func TestFLACIsLosslessAndTrimIsSampleAccurate(t *testing.T) {
 	}
 }
 
+// A FLAC whose trim starts a few samples before the end of a packet ffmpeg
+// reads is saved, whole, in blocks of 4096 samples. ffmpeg reads a 44.1 or
+// 48 kHz WAV in packets of 4096 frames, and made the first frame the
+// encoder got the block size of the file: 16 samples left gave a file of
+// 16-sample blocks, and under 16 the encoder did not open ("Could not open
+// encoder before EOF", #936).
+func TestAFLACTrimmedAFewSamplesBeforeAPacketEndIsSavedInWholeBlocks(t *testing.T) {
+	ff := testkit.Need(t, "ffmpeg", Find)
+	for _, f := range []pcm.Format{{Rate: 44100, Channels: 2, Sample: pcm.S16LE}, {Rate: 48000, Channels: 2, Sample: pcm.F32LE}} {
+		src := pcm.Synth{Seed: 5}.Render(f, int64(f.Rate))
+		in := testkit.WriteWAV(t, filepath.Join(t.TempDir(), "in.wav"), f, src)
+		for _, left := range []int64{1, 5, 15, 16} {
+			start := 4096 - left
+			t.Run(fmt.Sprintf("%dHz-%dbit-%d-left", f.Rate, f.Sample.Bytes()*8, left), func(t *testing.T) {
+				out := filepath.Join(t.TempDir(), "out.flac.part")
+				if _, err := ff.Encode(context.Background(), Job{In: in, Out: out, Format: "flac", Source: f, TrimStart: start}); err != nil {
+					t.Fatal(err)
+				}
+				want := src[start*int64(f.FrameBytes()):]
+				_, got := testkit.Decode(t, ff.Path, out, f.Sample)
+				if len(got) != len(want) {
+					t.Fatalf("decoded %d bytes, want %d", len(got), len(want))
+				}
+				// 16-bit is lossless; float is written at 24 bits.
+				if f.Sample == pcm.S16LE && !bytes.Equal(got, want) {
+					t.Fatal("not lossless")
+				}
+				if b := flacBlockSize(t, out); b != 4096 {
+					t.Errorf("blocks of %d samples, want 4096", b)
+				}
+			})
+		}
+	}
+}
+
+// flacBlockSize is the largest block of the FLAC at path, as its
+// STREAMINFO, the first metadata block, says.
+func flacBlockSize(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) < 12 || string(b[:4]) != "fLaC" || b[4]&0x7f != 0 {
+		t.Fatalf("%s starts % x: not a FLAC with its STREAMINFO first", path, b[:min(len(b), 12)])
+	}
+	return int(b[10])<<8 | int(b[11])
+}
+
 // rateOf is the sample rate path decodes at.
 func rateOf(t *testing.T, ff *FFmpeg, path string) int {
 	t.Helper()

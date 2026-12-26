@@ -325,6 +325,15 @@ func FileRate(rate int) int {
 	return 48000
 }
 
+// flacBlock is the samples a FLAC block holds. Untold, ffmpeg makes the
+// first audio frame the encoder gets the block size of the whole file:
+// the end of a packet it read, once the trim starts inside one. A trim
+// that leaves a packet a few samples made blocks as short as 16 samples, a
+// file nearly twice as large, and under 16 the encoder failed to open:
+// "Could not open encoder before EOF" (#936). 4096 is the block ffmpeg
+// read a 44.1 or 48 kHz WAV in, so an untrimmed take is written as before.
+const flacBlock = 4096
+
 // resample converts to rate with a longer filter than ffmpeg's default,
 // which rolls off from 20 kHz: this one stays flat up to 22 kHz.
 func resample(rate int) string {
@@ -406,6 +415,7 @@ func (f *FFmpeg) Encode(ctx context.Context, j Job) (*Shortfall, error) {
 		} else {
 			args = append(args, "-c:a", "flac", "-sample_fmt", "s16")
 		}
+		args = append(args, "-frame_size:a", strconv.Itoa(flacBlock))
 	case "wav":
 		if j.Source.Sample == pcm.F32LE {
 			args = append(args, "-c:a", "pcm_f32le")
