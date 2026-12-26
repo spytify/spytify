@@ -106,6 +106,18 @@ a {
   }
 }
 
+// The donate page's Sponsor on GitHub button spans its row.
+.sponsor {
+  display: flex;
+  margin: 1.5em 0;
+
+  .btn {
+    flex: 1;
+    text-align: center;
+    padding: 0.75rem 1rem;
+  }
+}
+
 .crypto {
   display: inline-flex;
 
