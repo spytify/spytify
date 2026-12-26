@@ -352,9 +352,9 @@ const (
 // The output device the player plays to, while a session records. The app
 // bar says its name and rate (DeviceRate), PlayerOutputDefault while the
 // player had no audio session yet: then it is the default output. Under
-// 44.1 kHz, the Record tab says LowRateOutput, which takes the player, the
-// device and its rate; on Windows and macOS, VirtualDevice follows, and
-// then VBCable, a link to its site.
+// 44.1 kHz, on Windows and macOS, the Record tab says LowRateOutput, which
+// takes the player, the device and its rate, then VirtualDevice, and then
+// VBCable, a link to its site.
 const (
 	PlayerOutput        = "%s · %s"
 	PlayerOutputDefault = "%s · %s (default output)"

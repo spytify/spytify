@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/telemetry/fakesentry"
+	"github.com/spytify/spytify/internal/ui/model"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -77,18 +78,25 @@ func TestTheBarSaysTheOutputThePlayerPlaysTo(t *testing.T) {
 	}
 }
 
-// An output device below 44.1 kHz is said on the Record tab by name, with
-// a link to a virtual device's site, in place of the warning of a capture
-// in low quality. It follows the device: it goes once the player plays to
-// one at 48 kHz again.
+// lowRateWarned is a session whose player plays to a headset at 16 kHz,
+// which the recorder warns of, as it did before it said the output.
+func lowRateWarned(t *testing.T, m *model.Model) {
+	t.Helper()
+	m.Apply(playsTo(t, headset))
+	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: "the capture is 16000 Hz 2ch f32le: tracks will sound like a phone call",
+		Source: &proto.AudioSource{SampleRate: 16000, Channels: 2}}))
+}
+
+// On Windows and macOS, an output device below 44.1 kHz is said on the
+// Record tab by name, with a link to a virtual device's site, in place of
+// the warning of a capture in low quality. It follows the device: it goes
+// once the player plays to one at 48 kHz again.
 func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 	opened := fakeBrowser(t)
 	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
 	feedSession(t, m)
-	m.Apply(playsTo(t, headset))
-	// The recorder warns of the capture's format, as it did.
-	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: "the capture is 16000 Hz 2ch f32le: tracks will sound like a phone call",
-		Source: &proto.AudioSource{SampleRate: 16000, Channels: 2}}))
+	lowRateWarned(t, m)
 	a.render()
 	r := a.screens[tabRecord].(*recordScreen)
 	want := `Player audio goes through "Headset (Hands-Free)" at 16 kHz instead of 44.1 kHz. To have lossless output audio, use a virtual device like VB-Cable.`
@@ -121,10 +129,32 @@ func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 	}
 }
 
+// On Linux, no banner: PipeWire already has a virtual output for the
+// player. The recorder's own warning of a capture in low quality shows, as
+// it did.
+func TestNoBannerOnLinux(t *testing.T) {
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "linux"
+	feedSession(t, m)
+	lowRateWarned(t, m)
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	if r.lowRateRow.Visible() {
+		t.Fatalf("the banner says %q on Linux", r.lowRate.String())
+	}
+	if !r.alertRow.Visible() || r.alert.String() == "" {
+		t.Error("the warning of a capture in low quality is hidden")
+	}
+	if !a.device.Visible() {
+		t.Error("the bar does not say the output the recorder said")
+	}
+}
+
 // An output device at 44.1 kHz or more brings no banner, as most do: the
 // bar says it, and that is all.
 func TestNoBannerAt44kHzOrMore(t *testing.T) {
 	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
 	feedSession(t, m)
 	r := a.screens[tabRecord].(*recordScreen)
 	for _, rate := range []int{44100, 48000, 96000} {
@@ -142,6 +172,7 @@ func TestNoBannerAt44kHzOrMore(t *testing.T) {
 func TestAReportSaysNothingOfTheOutput(t *testing.T) {
 	srv := fakesentry.New(t)
 	a, m := privacyApp(t, srv, true)
+	a.goos = "windows"
 	connect(t, a, m, true)
 	a.win.Resize(fyne.NewSize(920, 900))
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
