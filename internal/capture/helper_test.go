@@ -21,6 +21,9 @@ func TestTheHelpersLinesLoseTheDevicesName(t *testing.T) {
 		"tapping player[101], player Helper[102] on Jo's AirPods at 48000 Hz (tap reports 48000 Hz)": "tapping player[101], player Helper[102] on a device at 48000 Hz (tap reports 48000 Hz)",
 		"process 4242 has no audio session yet":                                                      "process 4242 has no audio session yet",
 		"recording 4242 at 48000 Hz: no output device gives its mix rate (0x88890004)":               "recording 4242 at 48000 Hz: no output device gives its mix rate (0x88890004)",
+		// The output's kind and bus name no device: they stay.
+		"the output is a headset, active, over USB":                         "the output is a headset, active, over USB",
+		"the output is a display (HDMI or DisplayPort), active, on HDAUDIO": "the output is a display (HDMI or DisplayPort), active, on HDAUDIO",
 	} {
 		if got := deviceless(line); got != want {
 			t.Errorf("deviceless(%q) = %q, want %q", line, got, want)
@@ -50,6 +53,69 @@ func TestTheHelpersOutputLine(t *testing.T) {
 	for _, line := range []string{"volume 0.850", "the output is headphones, active", "Headset (Hands-Free) now mixes at 16000 Hz", "process 4242 has no audio session yet"} {
 		if o, ok := outputLine(line); ok {
 			t.Errorf("outputLine(%q) = %+v, want no output said", line, o)
+		}
+	}
+}
+
+// The Windows helper says the output's kind and bus on the line after its
+// mix rate line: Bluetooth and USB by name, another bus by Windows' name
+// for it, none when Windows gives none. The line that says the output's
+// state changed says neither.
+func TestTheHelpersOutputKindLine(t *testing.T) {
+	for line, want := range map[string][2]string{
+		"the output is a headset, active, over USB":                           {"headset", "usb"},
+		"the output is headphones, active, over Bluetooth":                    {"headphones", "bluetooth"},
+		"the output is a display (HDMI or DisplayPort), active, on HDAUDIO":   {"display", "hdaudio"},
+		"the output is speakers, active, on ROOT":                             {"speakers", "root"},
+		"the output is an S/PDIF output, unplugged, on SWD":                   {"spdif", "swd"},
+		"the output is a line output, disabled":                               {"line", ""},
+		"the output is a device of unknown kind, in no known state, over USB": {"unknown", "usb"},
+		"the output is a network device, not present":                         {"network", ""},
+	} {
+		if kind, bus, ok := outputKind(line); !ok || kind != want[0] || bus != want[1] {
+			t.Errorf("outputKind(%q) = %q, %q, %v; want %q, %q", line, kind, bus, ok, want[0], want[1])
+		}
+	}
+	for _, line := range []string{"the output is unplugged now", "the output is disabled now", "the output device of process 4242 changed",
+		"recording 4242 at 48000 Hz, the mix rate of My Speakers", "the output is headphones, active, over FireWire"} {
+		if kind, bus, ok := outputKind(line); ok {
+			t.Errorf("outputKind(%q) = %q, %q; want neither said", line, kind, bus)
+		}
+	}
+}
+
+// The output a running helper says comes with its kind and bus once it
+// says them, on the line after: a recording that starts again says a new
+// output, with none until its own line. A kind said of no known output, as
+// with --rate, says nothing.
+func TestTheHelpersOutputGainsItsKindAndBus(t *testing.T) {
+	var r outputReader
+	type step struct {
+		line string
+		want Output
+		ok   bool
+	}
+	headset := Output{Name: "Headset (Arctis)", Rate: 48000}
+	usb := headset
+	usb.Kind, usb.Bus = "headset", "usb"
+	speakers := Output{Name: "Desk Speakers", Rate: 44100, Default: true}
+	hdaudio := speakers
+	hdaudio.Kind, hdaudio.Bus = "speakers", "hdaudio"
+	for i, s := range []step{
+		{"the output is a headset, active, over USB", Output{}, false},
+		{"recording 1 at 32000 Hz, as --rate asks", Output{}, true},
+		{"the output is a headset, active, over USB", Output{}, false},
+		{"recording 1 at 48000 Hz, the mix rate of Headset (Arctis)", headset, true},
+		{"the output is a headset, active, over USB", usb, true},
+		{"volume 0.850", Output{}, false},
+		{"the output is unplugged now", Output{}, false},
+		{"recording 1 at 44100 Hz, the mix rate of Desk Speakers, the default output", speakers, true},
+		{"the output is speakers, active, on HDAUDIO", hdaudio, true},
+		{"recording 1 at 48000 Hz, the mix rate of Headset (Arctis)", headset, true},
+		{"the output is a headset, active", Output{Name: "Headset (Arctis)", Rate: 48000, Kind: "headset"}, true},
+	} {
+		if got, ok := r.line(s.line); got != s.want || ok != s.ok {
+			t.Errorf("line %d, %q: %+v, %v; want %+v, %v", i, s.line, got, ok, s.want, s.ok)
 		}
 	}
 }

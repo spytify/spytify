@@ -53,11 +53,15 @@ type Healther interface {
 // Output is the output device the player plays to, as the capture found
 // it: its name, which the user chose, and its mix rate in Hz. Default is set
 // when the player had no audio session yet: the output is the system's
-// default one, where it most likely plays. The zero Output is one not known.
+// default one, where it most likely plays. Kind and Bus, which the Windows
+// helper alone says, are what it is and how it is connected, as
+// proto.PlayerOutput has them. The zero Output is one not known.
 type Output struct {
 	Name    string
 	Rate    int
 	Default bool
+	Kind    string
+	Bus     string
 }
 
 // Outputter is a capture that says the output device the player plays to

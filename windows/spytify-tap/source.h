@@ -1,9 +1,9 @@
 // The output a recording's rate comes from (Source): pickRate chooses it and
 // the rate (rate.h, #586) and says both, with the output's kind and state
-// (#809); sourceChanged says when the recording must start again. main.cpp
-// includes this file where these lines were, after what they call:
-// processTree, deviceOutput, defaultOutput and treeDevices, which
-// internal/capture/tapoutput_windows_test.go gives devices of its own.
+// (#809) and its bus; sourceChanged says when the recording must start
+// again. main.cpp includes this file where these lines were, after what
+// they call: processTree, deviceOutput, defaultOutput and treeDevices,
+// which internal/capture/tapoutput_windows_test.go gives devices of its own.
 
 #pragma once
 
@@ -62,7 +62,11 @@ static DWORD pickRate(Source &s, DWORD given) {
               (unsigned long)hr);
       break;
   }
-  if (!s.device.id.empty()) fprintf(stderr, "spytify-tap: the output is %s, %s\n", kindText(s.device.kind), stateText(s.device.state));
+  if (!s.device.id.empty()) {
+    std::string bus = busText(s.device.bus);
+    fprintf(stderr, "spytify-tap: the output is %s, %s%s%s\n", kindText(s.device.kind), stateText(s.device.state), bus.empty() ? "" : ", ",
+            bus.c_str());
+  }
   return rate.hz;
 }
 

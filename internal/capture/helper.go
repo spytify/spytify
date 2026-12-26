@@ -320,6 +320,7 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 	go func() {
 		defer close(logged)
 		sc := bufio.NewScanner(stderr)
+		var outputs outputReader
 		for sc.Scan() {
 			line := strings.TrimPrefix(sc.Text(), "spytify-tap: ")
 			// Not logged nor kept for the health: the slider is reported
@@ -329,7 +330,7 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 				c.volume(v)
 				continue
 			}
-			if o, ok := outputLine(line); ok {
+			if o, ok := outputs.line(line); ok {
 				c.output(o)
 			}
 			c.logf("capture: %s", line)
@@ -458,6 +459,50 @@ func outputLine(line string) (Output, bool) {
 		return Output{}, true
 	}
 	return Output{Name: name, Rate: hz, Default: byDefault}, true
+}
+
+// outputKindLine is the line the Windows helper says after its mix rate
+// line: "the output is a headset, active, over USB", with "over Bluetooth",
+// or "on" and the name of another bus, such as "on HDAUDIO", or nothing
+// when Windows gives none. It names no device.
+var outputKindLine = regexp.MustCompile(`^the output is (.+), (?:active|disabled|not present|unplugged|in no known state)(?:, (?:over (USB|Bluetooth)|on (\w+)))?$`)
+
+// outputKinds are the Windows helper's words for an output's kind
+// (EndpointFormFactor), and proto.PlayerOutput's.
+var outputKinds = map[string]string{
+	"a network device": "network", "speakers": "speakers", "a line output": "line", "headphones": "headphones",
+	"a microphone": "microphone", "a headset": "headset", "a handset": "handset", "a digital output": "digital",
+	"an S/PDIF output": "spdif", "a display (HDMI or DisplayPort)": "display", "a device of unknown kind": "unknown",
+}
+
+// outputKind reads the kind and bus of the output a Windows helper's line
+// says, as proto.PlayerOutput has them; false when the line says neither.
+func outputKind(line string) (kind, bus string, ok bool) {
+	m := outputKindLine.FindStringSubmatch(line)
+	if m == nil {
+		return "", "", false
+	}
+	return outputKinds[m[1]], strings.ToLower(m[2] + m[3]), true
+}
+
+// outputReader follows the output device a running helper says it records
+// from, line after line: a mix rate or tap line says the device, and the
+// line after it, on Windows, its kind and bus.
+type outputReader struct{ last Output }
+
+// line gives the output device line says, or completes, and true; false
+// when the line says nothing of one. A kind and bus said of no known
+// output say nothing.
+func (r *outputReader) line(line string) (Output, bool) {
+	if o, ok := outputLine(line); ok {
+		r.last = o
+		return o, true
+	}
+	if kind, bus, ok := outputKind(line); ok && r.last.Name != "" {
+		r.last.Kind, r.last.Bus = kind, bus
+		return r.last, true
+	}
+	return Output{}, false
 }
 
 // The helper names the output device in these lines: Windows' mix rate

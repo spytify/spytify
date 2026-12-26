@@ -320,8 +320,14 @@
     },
     "PlayerOutput": {
       "properties": {
+        "bus": {
+          "type": "string"
+        },
         "default": {
           "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
         },
         "name": {
           "type": "string"

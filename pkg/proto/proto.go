@@ -467,7 +467,28 @@ type PlayerOutput struct {
 	// Default is set when the player had no audio session yet: the output
 	// is the system's default one, where it most likely plays.
 	Default bool `json:"default,omitempty"`
+	// Kind is what the output is, on Windows: speakers, line, headphones,
+	// headset, handset, microphone, digital, spdif, display (HDMI or
+	// DisplayPort), network or unknown.
+	Kind string `json:"kind,omitempty"`
+	// Bus is how the output's device is connected, on Windows: bluetooth,
+	// usb, or the name of the bus Windows gives, in lower case, such as
+	// hdaudio (a sound card or a graphics card's HDMI), root or swd (a
+	// virtual device such as VB-Cable).
+	Bus string `json:"bus,omitempty"`
 }
+
+// Some of PlayerOutput's kinds and buses.
+const (
+	OutputKindSpeakers   = "speakers"
+	OutputKindHeadphones = "headphones"
+	OutputKindHeadset    = "headset"
+	OutputKindDisplay    = "display"
+	OutputBusBluetooth   = "bluetooth"
+	OutputBusUSB         = "usb"
+	OutputBusRoot        = "root"
+	OutputBusSoftware    = "swd"
+)
 
 // LogLevel is a log line's level.
 type LogLevel string

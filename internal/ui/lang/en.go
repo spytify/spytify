@@ -387,6 +387,30 @@ const (
 	CheckNoOutput       = "player on no output"
 )
 
+// An output that can disappear, which Diagnostics alone says, on Windows,
+// in the player output check, named CheckOutputCanVanish. A USB or
+// Bluetooth device is CanVanishUSB or CanVanishBluetooth, or their Plural
+// for headphones and speakers, each of which takes the player, the device's
+// name and what it is: VanishingHeadset, VanishingHeadphones,
+// VanishingSpeakers or VanishingDevice, which take BusUSB or BusBluetooth.
+// A screen's output is CanVanishDisplay, which takes the player and the
+// device's name. KeepRecordingAlways and VBCable, a link, follow.
+const (
+	CanVanishUSB             = "%s plays to \"%s\", %s, which goes away when it is unplugged or turned off."
+	CanVanishUSBPlural       = "%s plays to \"%s\", %s, which go away when they are unplugged or turned off."
+	CanVanishBluetooth       = "%s plays to \"%s\", %s, which goes away when it turns off or goes out of range."
+	CanVanishBluetoothPlural = "%s plays to \"%s\", %s, which go away when they turn off or go out of range."
+	CanVanishDisplay         = "%s plays to \"%s\", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged."
+	VanishingHeadset         = "a %s headset"
+	VanishingHeadphones      = "%s headphones"
+	VanishingSpeakers        = "%s speakers"
+	VanishingDevice          = "a %s device"
+	BusUSB                   = "USB"
+	BusBluetooth             = "Bluetooth"
+	KeepRecordingAlways      = "To keep recording, use a virtual device like"
+	CheckOutputCanVanish     = "player output can disappear"
+)
+
 // About. Versions takes the app's version, the recorder's, then the
 // protocol's; RecorderOn the recorder's version, then its platform.
 const (
