@@ -1,0 +1,3 @@
+# A batch file runs as cmd.exe reads it: CRLF, wherever it is checked out
+# (the release builds the Windows zip on Linux).
+*.cmd text eol=crlf

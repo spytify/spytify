@@ -223,8 +223,9 @@ func TestManifestsRead(t *testing.T) {
 	}
 }
 
-// The download's folder as build-windows.sh leaves it passes; a test tool
-// built into it, or any program below it, fails.
+// The download's folder as build-windows.sh leaves it, with the files the
+// release workflow adds, the uninstaller among them, passes; a test tool
+// built into it, any program below it, or another script, fails.
 func TestTheDownloadHoldsOnlyTheShippedPrograms(t *testing.T) {
 	dir := t.TempDir()
 	write := func(rel string) {
@@ -237,7 +238,7 @@ func TestTheDownloadHoldsOnlyTheShippedPrograms(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe", "README.md", "LICENSE", "opengl/opengl32.dll", "opengl/libgallium_wgl.dll", "opengl/README.txt"} {
+	for _, f := range []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe", "uninstall.cmd", "README.md", "LICENSE", "UNINSTALL.md", "opengl/opengl32.dll", "opengl/libgallium_wgl.dll", "opengl/README.txt"} {
 		write(f)
 	}
 	if extra, err := extraPrograms(dir); err != nil || len(extra) != 0 {
@@ -246,11 +247,13 @@ func TestTheDownloadHoldsOnlyTheShippedPrograms(t *testing.T) {
 	write("fakeplayer.exe")
 	write("opengl/spytifyd.exe")
 	write("tools/run.CMD")
+	write("opengl/uninstall.cmd")
+	write("uninstall.bat")
 	extra, err := extraPrograms(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"fakeplayer.exe", "opengl/spytifyd.exe", "tools/run.CMD"}; !slices.Equal(extra, want) {
+	if want := []string{"fakeplayer.exe", "opengl/spytifyd.exe", "opengl/uninstall.cmd", "tools/run.CMD", "uninstall.bat"}; !slices.Equal(extra, want) {
 		t.Errorf("extraPrograms = %q, want %q", extra, want)
 	}
 }

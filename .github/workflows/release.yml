@@ -119,7 +119,8 @@ jobs:
         run: |
           v="${{ needs.version.outputs.version }}"
           scripts/dmg-macos.sh dist/macos/Spytify.app "dist/Spytify-$v-macos.dmg"
-          (cd dist/macos && zip -q -r "../spytify-$v-macos-cli.zip" spytifyd spytify-cli spytify-tap)
+          cp UNINSTALL.md packaging/uninstall.sh dist/macos/
+          (cd dist/macos && zip -q -r "../spytify-$v-macos-cli.zip" spytifyd spytify-cli spytify-tap UNINSTALL.md uninstall.sh)
       - name: Notarise
         id: notarize
         if: env.MACOS_CERT_P12 != '' && env.NOTARY_KEY != ''
@@ -209,7 +210,7 @@ jobs:
         run: |
           v="${{ needs.version.outputs.version }}"
           SPYTIFY_VERSION="$v" scripts/build-windows.sh "dist/spytify-$v-windows-amd64"
-          cp README.md LICENSE "dist/spytify-$v-windows-amd64/"
+          cp README.md LICENSE UNINSTALL.md packaging/uninstall.cmd "dist/spytify-$v-windows-amd64/"
       # SignPath takes the programs from an artifact of this run, which
       # GitHub tells it this workflow built: the four, at the artifact's top.
       - name: Upload the programs to sign

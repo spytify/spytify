@@ -95,7 +95,7 @@ echo
 # own heading, signed or not.
 echo "## Code signing policy"
 echo
-echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](https://github.com/$repo#code-signing-policy) says what is signed, who approves it, and what Spytify sends."
+echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](https://github.com/$repo/blob/main/POLICY.md) says what is signed, who approves it, and what Spytify sends."
 [ "${SIGNPATH:-}" = true ] || { echo; echo "This release's Windows files are not signed by SignPath."; }
 echo
 # GitHub's list leaves two blank lines above its last line and ends without

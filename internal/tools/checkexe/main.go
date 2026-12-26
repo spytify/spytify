@@ -90,8 +90,9 @@ func main() {
 }
 
 // shipped are the programs of the Windows download, at the top of its
-// folder.
-var shipped = []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe"}
+// folder, and its uninstaller, packaging/uninstall.cmd, which the release
+// workflow puts there.
+var shipped = []string{"Spytify.exe", "spytifyd.exe", "spytify-cli.exe", "spytify-tap.exe", "ffmpeg.exe", "uninstall.cmd"}
 
 // programExts are the extensions of files Windows runs when they are
 // opened.

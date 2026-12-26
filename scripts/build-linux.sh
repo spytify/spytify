@@ -43,7 +43,7 @@ done
 # machine's glibc.
 glibc="$(objdump -T "$dist/spytify-ui" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"
 glibc="${glibc#GLIBC_}"
-cp README.md LICENSE "$dist/"
+cp README.md LICENSE UNINSTALL.md packaging/uninstall.sh "$dist/"
 # The desktop entry and the icon at the sizes docks and menus draw it, laid
 # out as under /usr/share, where the packages install them from here.
 share="$dist/share"
