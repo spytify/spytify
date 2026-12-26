@@ -47,6 +47,7 @@ scripts/build-windows.sh                                             # Windows, 
 
     That `bin\spytify-ui.exe` is a plain `go build`: no icon or version information, no Mesa, and the symbol and export tables `checkexe` refuses. It is not one to ship.
   - The ffmpeg of the Windows zip and of the macOS app is built from source by [`scripts/build-ffmpeg.sh`](scripts/build-ffmpeg.sh) (it needs `make` and `nasm`; on a Mac, `brew install nasm`), with only the encoders, filters and formats Spytify runs. The Mac's is universal and runs from macOS 14.2, as the app. `SPYTIFY_NO_FFMPEG=1` leaves it out of either build. Code that runs ffmpeg for something new adds the component to the script's list, with a test that runs it, and runs the tests with that build: the script says how.
+- The scripts build every program with `-tags release`, which leaves out what only the tests and a [run from source](#run-from-source) use: `spytifyd --fake` and its scripted player, [`internal/fake`](internal/fake). A plain `go build` keeps them. `checkexe`, and the macOS and Linux scripts, fail the build when a program holds `internal/fake`.
 - What the app needs at run time (ffmpeg, PipeWire, the macOS permissions) is on the [Install](https://spytify.github.io/spytify/v2/install.html) page.
 - The macOS app is ad-hoc signed: macOS asks for its permissions again after every rebuild, and another Mac refuses it until it is signed and notarised.
 
@@ -61,7 +62,7 @@ A version with `dev` or `+` in it, such as CI's, reports as the `development` en
 
 ### Run from source
 
-`spytifyd --fake` plays a timeline of [`testdata/timelines`](testdata/timelines) through a scripted player inside the recorder, so a build from source runs with no player and no C compiler, only ffmpeg on `PATH`. On Windows, in PowerShell, from the repository:
+`spytifyd --fake` plays a timeline of [`testdata/timelines`](testdata/timelines) through a scripted player inside the recorder, so a build from source runs with no player and no C compiler, only ffmpeg on `PATH`. Only a build from source has it: the scripts of [Build](#build) leave it out with `-tags release`, and their `spytifyd`, as in a release or a CI run's artifacts, answers `--fake` with `flag provided but not defined: -fake`. On Windows, in PowerShell, from the repository:
 
 ```powershell
 $env:CGO_ENABLED = '0'

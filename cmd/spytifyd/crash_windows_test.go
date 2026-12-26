@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && !release
 
 package main
 
@@ -68,7 +68,8 @@ func deep(n int) byte {
 // stops reading once the recorder answers, spytifyd keeps what the runtime
 // prints before its trace when it dies of a fatal error: the error, and
 // the line that names the bad pointer and its frame (#968, SPYTIFY-10).
-// Its log still goes to the pipe.
+// Its log still goes to the pipe. The recorder plays --fake, which a build
+// with -tags release leaves out.
 func TestAFatalErrorKeepsItsMessage(t *testing.T) {
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config.toml")

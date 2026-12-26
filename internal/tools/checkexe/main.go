@@ -6,9 +6,11 @@
 // manifest, that nothing follows their last section and that they export
 // nothing: antivirus engines take a program with no version information
 // or manifest for commodity malware, and the rest for a hidden payload and
-// a loader's entry points. With -helper, for the binaries with no icon,
-// all but the icon and opengl32.dll, and that one importing LoadLibraryA
-// or LoadLibraryW, which look for a DLL in the program's folder first,
+// a loader's entry points. It fails a program that holds the fake player
+// of spytifyd --fake (internal/fake), which the script leaves out with
+// -tags release. With -helper, for the binaries with no icon, all but the
+// icon and opengl32.dll, and that one importing LoadLibraryA or
+// LoadLibraryW, which look for a DLL in the program's folder first,
 // imports SetDefaultDllDirectories too.
 // scripts/build-windows.sh runs it on every binary it builds, then, with
 // -folder, on the folder that becomes the download: that one fails if the
@@ -21,6 +23,7 @@
 package main
 
 import (
+	"bytes"
 	"debug/pe"
 	"encoding/binary"
 	"errors"
@@ -126,6 +129,13 @@ func check(path string, helper bool) (string, error) {
 	if dir.VirtualAddress != 0 {
 		return "", fmt.Errorf("an export table of %d bytes, which antivirus engines read as a loader's entry points: clear it with noexports", dir.Size)
 	}
+	fakes, err := fakePlayer(path)
+	if err != nil {
+		return "", err
+	}
+	if fakes > 0 {
+		return "", fmt.Errorf("holds the fake player of spytifyd --fake, %d names of %s: build it with -tags release", fakes, strings.TrimSuffix(fakeCode, "."))
+	}
 	if helper {
 		loaders, err := bareLoaders(path)
 		if err != nil {
@@ -143,7 +153,7 @@ func check(path string, helper bool) (string, error) {
 		return "", fmt.Errorf("%d version resources, %d manifests: unsigned, a program without them looks like commodity malware", counts[rtVersion], counts[rtManifest])
 	}
 	if helper {
-		return "version information, a manifest, nothing past the last section, no exports, no DLL search in its folder", nil
+		return "version information, a manifest, nothing past the last section, no exports, no fake player, no DLL search in its folder", nil
 	}
 	if counts[rtGroupIcon] == 0 || counts[rtIcon] == 0 {
 		return "", fmt.Errorf("%d icon groups, %d icon images", counts[rtGroupIcon], counts[rtIcon])
@@ -155,7 +165,22 @@ func check(path string, helper bool) (string, error) {
 	if len(gl) > 0 {
 		return "", fmt.Errorf("links opengl32.dll for %s: build it with scripts/build-windows.sh's go-gl/gl", strings.Join(gl, ", "))
 	}
-	return fmt.Sprintf("an icon of %d images, version information, a manifest, opengl32.dll not linked, nothing past the last section, no exports", counts[rtIcon]), nil
+	return fmt.Sprintf("an icon of %d images, version information, a manifest, opengl32.dll not linked, nothing past the last section, no exports, no fake player", counts[rtIcon]), nil
+}
+
+// fakeCode begins the name of each function of internal/fake, the
+// scripted player of spytifyd --fake, which a Go program keeps for its
+// stack traces, stripped or not.
+const fakeCode = "github.com/spytify/spytify/internal/fake."
+
+// fakePlayer counts the names of internal/fake's functions in the file at
+// path: a build of spytifyd without -tags release holds the fake player.
+func fakePlayer(path string) (int, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return bytes.Count(b, []byte(fakeCode)), nil
 }
 
 // directory reads entry i of the data directories of the PE file at path.

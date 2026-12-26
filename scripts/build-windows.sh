@@ -90,11 +90,14 @@ cp go.mod go.sum "$tmp/"
 echo "replace github.com/go-gl/gl => $tmp/go-gl" >> "$tmp/go.mod"
 
 export GOOS=windows GOARCH=amd64
+# -tags release leaves out what only the tests and a run from source use:
+# spytifyd --fake and its scripted player, internal/fake. checkexe fails a
+# program that holds it.
 for cmd in spytifyd spytify-cli; do
-  CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$out/$cmd.exe" "./cmd/$cmd"
+  CGO_ENABLED=0 go build -tags release -trimpath -ldflags "$ldflags" -o "$out/$cmd.exe" "./cmd/$cmd"
 done
 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
-  go build -modfile "$tmp/go.mod" -trimpath -ldflags "$ldflags -H=windowsgui" -o "$out/Spytify.exe" ./cmd/spytify-ui
+  go build -modfile "$tmp/go.mod" -tags release -trimpath -ldflags "$ldflags -H=windowsgui" -o "$out/Spytify.exe" ./cmd/spytify-ui
 # cgo exports go-gl/glfw's input callbacks (goKeyCB and the others), which
 # antivirus engines read as a keylogger's entry points; GLFW calls them
 # through pointers, so the table goes.

@@ -29,9 +29,12 @@ ldflags+=" -X github.com/spytify/spytify/internal/telemetry.DSN=${SPYTIFY_SENTRY
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# -tags release leaves out what only the tests and a run from source use:
+# spytifyd --fake and its scripted player, internal/fake. The programs are
+# checked for it once built.
 for cmd in spytifyd spytify-cli; do
   for arch in arm64 amd64; do
-    CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$tmp/$cmd-$arch" "./cmd/$cmd"
+    CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -tags release -trimpath -ldflags "$ldflags" -o "$tmp/$cmd-$arch" "./cmd/$cmd"
   done
   lipo -create -output "$out/$cmd" "$tmp/$cmd-arm64" "$tmp/$cmd-amd64"
 done
@@ -47,10 +50,17 @@ lipo -create -output "$out/spytify-tap" "$tmp/spytify-tap-arm64" "$tmp/spytify-t
 
 # The UI links Cocoa and OpenGL through cgo.
 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 CC="clang -arch arm64" MACOSX_DEPLOYMENT_TARGET=14.2 \
-  go build -trimpath -ldflags "$ldflags" -o "$tmp/spytify-ui-arm64" ./cmd/spytify-ui
+  go build -tags release -trimpath -ldflags "$ldflags" -o "$tmp/spytify-ui-arm64" ./cmd/spytify-ui
 CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 CC="clang -arch x86_64" MACOSX_DEPLOYMENT_TARGET=14.2 \
-  go build -trimpath -ldflags "$ldflags" -o "$tmp/spytify-ui-amd64" ./cmd/spytify-ui
+  go build -tags release -trimpath -ldflags "$ldflags" -o "$tmp/spytify-ui-amd64" ./cmd/spytify-ui
 lipo -create -output "$out/spytify-ui" "$tmp/spytify-ui-arm64" "$tmp/spytify-ui-amd64"
+# A Go program keeps its functions' names, stripped or not.
+for f in spytifyd spytify-cli spytify-ui; do
+  if grep -a -q -F 'github.com/spytify/spytify/internal/fake.' "$out/$f"; then
+    echo "$out/$f holds the fake player of spytifyd --fake (internal/fake): build it with -tags release" >&2
+    exit 1
+  fi
+done
 
 # ffmpeg goes in the app only, beside spytifyd, which looks there first
 # after PATH. The command-line tools are often put on PATH, where a copy

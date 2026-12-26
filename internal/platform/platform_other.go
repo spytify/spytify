@@ -12,7 +12,8 @@ import (
 )
 
 // New fails: the alpha records on Linux only; macOS and Windows backends
-// are milestone M5. spytifyd --fake works everywhere.
+// are milestone M5. spytifyd --fake, in a build without -tags release,
+// works everywhere.
 func (b Backends) New(target.Target) (capture.Capture, meta.NowPlaying, error) {
 	return nil, nil, capture.ErrUnsupported
 }

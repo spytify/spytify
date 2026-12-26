@@ -4,7 +4,7 @@ Spytify records the sound one application plays and saves each track as a tagged
 
 - `cmd/spytifyd`: the recorder. It captures, cuts, encodes and tags, and answers clients on a local socket (newline-delimited JSON-RPC, [`pkg/proto`](pkg/proto)).
 - `cmd/spytify-cli` and `cmd/spytify-ui` (the window app, `Spytify.exe` once shipped, built with [Fyne](https://fyne.io)) are clients of that socket.
-- `spytifyd --fake <timeline>` plays a scripted player inside the recorder: [`testdata/timelines`](testdata/timelines), [`internal/fake`](internal/fake). `cmd/fakeplayer` plays one as a process of its own: through PipeWire and MPRIS on Linux, through WASAPI and a media session on Windows.
+- `spytifyd --fake <timeline>` plays a scripted player inside the recorder: [`testdata/timelines`](testdata/timelines), [`internal/fake`](internal/fake). Only a build without `-tags release` has it, such as a plain `go build` and the tests' builds. `scripts/build-*.sh`, and so CI's artifacts and the releases, build with the tag, and fail on a program that holds `internal/fake`. `cmd/fakeplayer` plays one as a process of its own: through PipeWire and MPRIS on Linux, through WASAPI and a media session on Windows.
 - Settings are rows of [`internal/settings/table.go`](internal/settings/table.go). [CONTRIBUTING.md](CONTRIBUTING.md) has the architecture, the platforms' builds and the releases.
 
 ## Rules

@@ -21,7 +21,6 @@ import (
 	"github.com/spytify/spytify/internal/bus"
 	"github.com/spytify/spytify/internal/core"
 	"github.com/spytify/spytify/internal/crash"
-	"github.com/spytify/spytify/internal/fake"
 	"github.com/spytify/spytify/internal/platform"
 	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/target"
@@ -52,8 +51,7 @@ func run() int {
 	overrides := setFlags{}
 	once := flag.Bool("once", false, "record one session to the output folder without the bus, then exit")
 	listen := flag.String("listen", "", "also serve the protocol on this loopback TCP address, such as 127.0.0.1:7811")
-	fakePath := flag.String("fake", "", "play this timeline file through the fake player instead of a real one")
-	fakeRealtime := flag.Bool("fake-realtime", false, "pace the fake player in real time")
+	fakePlayer := fakeFlags()
 	eventsPath := flag.String("events", "", "append every event to this file as JSON lines")
 	logPath := flag.String("log-file", filepath.Join(env.StateDir, "spytifyd.log"), "rotating log file")
 	idleExit := flag.Duration("idle-exit", 30*time.Second, "with --once, end after the player is idle this long (0 = never)")
@@ -69,28 +67,11 @@ func run() int {
 		return 0
 	}
 
-	var backends core.Backends
-	var findProcess func(target.Target) (target.Process, bool)
-	var tl *fake.Timeline
-	if *fakePath != "" {
-		// The fake player lives inside the daemon.
-		findProcess = func(target.Target) (target.Process, bool) {
-			return target.Process{PID: os.Getpid(), Name: "fakeplayer"}, true
-		}
-		var err error
-		tl, err = fake.Load(*fakePath)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "spytifyd:", err)
-			return 2
-		}
-		if len(env.Target.ProcessNames) == 0 {
-			env.Target.ProcessNames = []string{"fakeplayer"}
-		}
-		for k, v := range tl.Settings {
-			if _, set := overrides[k]; !set {
-				overrides[k] = v
-			}
-		}
+	// With --fake, the player is a scripted one inside the daemon.
+	findProcess, err := fakePlayer.load(&env, overrides)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "spytifyd:", err)
+		return 2
 	}
 	if err := env.Validate(); err != nil {
 		fmt.Fprintln(os.Stderr, "spytifyd:", err)
@@ -129,13 +110,11 @@ func run() int {
 	var c *core.Core
 	// The fake player needs no computer awake.
 	var keepAwake func() (func(), error)
-	if tl != nil {
-		// The timeline's actions reach the recorder as a client's
-		// player.control, as in the scenario tests. A session runs only
-		// once c is set.
-		backends = platform.Fake{Timeline: tl, Realtime: *fakeRealtime, Logf: log.Infof,
-			Control: func(cmd proto.PlayerCmd) error { return c.Control(cmd) }}
-	} else {
+	// The timeline's actions reach the recorder as a client's
+	// player.control, as in the scenario tests. A session runs only once c
+	// is set.
+	backends := fakePlayer.backends(log.Infof, func(cmd proto.PlayerCmd) error { return c.Control(cmd) })
+	if backends == nil {
 		keepAwake = awake.Hold
 		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper,
 			MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) },
