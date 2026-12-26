@@ -378,8 +378,10 @@ jobs:
           head -n 1 tap.raw | grep -F "SPYTIFY-TAP f32le $mix 2"
           grep -F "recording $pid at $mix Hz, the mix rate of" tap.err
           if grep -q -F "the default output" tap.err; then echo "the helper did not find the tone's audio session"; exit 1; fi
-          # What the helper says of the tone, for a silent recording's report.
-          grep -E "the output is .+, active$" tap.err
+          # What the helper says of the tone, for a silent recording's report:
+          # the output's kind, state and bus, which Windows gives for
+          # Scream's output too.
+          grep -E "the output is .+, active, (over (USB|Bluetooth)|on [A-Za-z0-9_]+)$" tap.err
           grep -F "process $pid plays to its output" tap.err
           grep -F "sound from process $pid" tap.err
           grep -E "spytify-tap: volume [01]\.[0-9]{3}" tap.err

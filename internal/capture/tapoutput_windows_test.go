@@ -10,11 +10,11 @@ import (
 
 // What spytify-tap.exe says of the output it records from comes from
 // output.h and source.h, which main.cpp includes where the lines were: the
-// output's kind and state, never its name, when the recording starts and
-// when its state changes, which starts the recording again (#809), and the
-// rate it records at, the mix rate of the output the player plays to, else
-// the default output's, else 48 kHz (#586). output_test.cpp gives them
-// output devices of its own.
+// output's kind, state and bus, never its name, when the recording starts,
+// and its state when it changes, which starts the recording again (#809),
+// and the rate it records at, the mix rate of the output the player plays
+// to, else the default output's, else 48 kHz (#586). output_test.cpp gives
+// them output devices of its own.
 func TestWindowsTapOutput(t *testing.T) {
 	runTapCases(t, buildTapTest(t, "output_test.cpp"))
 }
