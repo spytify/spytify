@@ -256,6 +256,39 @@ func TestSettingsSearch(t *testing.T) {
 	}
 }
 
+// A search finds the settings folded under Advanced as it finds the others:
+// each one's label opens its fold and shows it.
+func TestTheSearchFindsEveryAdvancedSetting(t *testing.T) {
+	a, _, s := settingsApp(t)
+	for _, d := range settings.Table {
+		if !d.Advanced {
+			continue
+		}
+		label := model.SettingWords(d).Label
+		s.search.SetText(label)
+		a.render()
+		row := s.fields[d.Key].row
+		shown := false
+		walk(s.sections, func(o fyne.CanvasObject) bool {
+			if !o.Visible() {
+				return false
+			}
+			shown = shown || o == row
+			return !shown
+		})
+		if !shown || !folded(s, d.Group, row) {
+			t.Errorf("searching %q: %s shown %v, under Advanced %v", label, d.Key, shown, folded(s, d.Group, row))
+		}
+	}
+	s.search.SetText("")
+	a.render()
+	for g, acc := range s.advanced {
+		if acc.open {
+			t.Errorf("%s's Advanced stayed open after the search", g)
+		}
+	}
+}
+
 // Under the file name template, the file a sample track gets with the
 // output settings as they are: underscores show once they are on.
 func TestTheTemplateShowsAnExample(t *testing.T) {

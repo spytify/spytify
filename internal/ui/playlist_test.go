@@ -12,9 +12,9 @@ import (
 	"github.com/spytify/spytify/pkg/proto"
 )
 
-// Write a playlist for each session is off by default, in Output under
-// Group by folders, out of Advanced.
-func TestThePlaylistSwitchIsUnderGroupByFolders(t *testing.T) {
+// Write a playlist for each session is off by default, the first setting
+// under Output's Advanced: few people want one.
+func TestThePlaylistSwitchIsFirstUnderOutputsAdvanced(t *testing.T) {
 	a, _, s := settingsApp(t)
 	f := s.fields["output.playlist"]
 	if f == nil {
@@ -23,14 +23,16 @@ func TestThePlaylistSwitchIsUnderGroupByFolders(t *testing.T) {
 	if tg, ok := f.input.(*toggle); !ok || tg.on {
 		t.Fatalf("output.playlist is a %T, on %v; want a switch, off", f.input, ok && tg.on)
 	}
-	if folded(s, "output", f.row) {
-		t.Error("under Advanced")
+	if !folded(s, "output", f.row) {
+		t.Error("not under Advanced")
 	}
+	s.advanced["output"].setOpen(true)
+	relayout(s.scroll)
 	d := fyne.CurrentApp().Driver()
 	y := func(key string) float32 { return d.AbsolutePositionForObject(s.fields[key].row).Y }
 	advanced := d.AbsolutePositionForObject(s.advanced["output"].header).Y
-	if !(y("output.group_by") < y("output.playlist") && y("output.playlist") < advanced) {
-		t.Errorf("Group by folders at %v, the playlist at %v, Advanced at %v", y("output.group_by"), y("output.playlist"), advanced)
+	if !(y("output.group_by") < advanced && advanced < y("output.playlist") && y("output.playlist") < y("output.template")) {
+		t.Errorf("Group by folders at %v, Advanced at %v, the playlist at %v, the template at %v", y("output.group_by"), advanced, y("output.playlist"), y("output.template"))
 	}
 	// The Output card at the top of the window.
 	s.scroll.Offset = fyne.NewPos(0, y("output.dir")-d.AbsolutePositionForObject(s.scroll).Y-60)
