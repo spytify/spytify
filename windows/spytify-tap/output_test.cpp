@@ -233,6 +233,9 @@ struct World {
   std::map<std::wstring, Device> devices;
   std::wstring byDefault, playing;
   std::vector<std::wstring> sessions;
+  // childOnly: the sessions are another process's of the player's tree,
+  // not the player's own (hasSession).
+  bool childOnly = false;
   float volume = 1;
   HRESULT created = S_OK;
   Enumerator enumerator;
@@ -269,6 +272,8 @@ static void treeDevices(IMMDeviceEnumerator *, const std::set<DWORD> &, std::wst
   playing = world.playing;
   sessions = world.sessions;
 }
+
+static bool hasSession(IMMDeviceEnumerator *, DWORD) { return !world.sessions.empty() && !world.childOnly; }
 
 static HRESULT createEnumerator(REFCLSID clsid, LPUNKNOWN, DWORD, REFIID iid, LPVOID *out) {
   *out = nullptr;
@@ -507,6 +512,102 @@ static void sourceCases() {
                  true, "spytify-tap: the output device of process 4242 changed\n"));
   report("the output mixing at another rate starts the recording again",
          restart(changed([] { world.devices[L"{headphones}"].rate = 48000; }), true, "spytify-tap: My Headphones now mixes at 48000 Hz\n"));
+
+  // player.protect_output: the player was sent to a virtual cable (--cable),
+  // or could not be yet (--wait-session).
+  auto cabled = [](Source &s, DWORD &rate) {
+    device(L"{cable}", L"CABLE Input", 1, 44100);
+    s.routed = L"{cable}";
+    return picked(0, rate, s);
+  };
+  {
+    setWorld();
+    world.playing.clear();
+    world.sessions.clear();
+    Source s;
+    DWORD rate = 0;
+    std::string err = cabled(s, rate);
+    std::string why = want("stderr", err,
+                           "spytify-tap: recording 4242 at 44100 Hz, the mix rate of CABLE Input\n"
+                           "spytify-tap: the output is speakers, active\n");
+    if (why.empty() && s.device.id != L"{cable}") why = format("recorded from %ls, want {cable}", s.device.id.c_str());
+    report("a player with no session yet, sent to the cable, is recorded from it", why);
+  }
+  {
+    setWorld();
+    world.playing.clear();
+    Source s;
+    DWORD rate = 0;
+    std::string err = cabled(s, rate);
+    std::string why = want("stderr", err,
+                           "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
+                           "spytify-tap: the output is headphones, active\n");
+    if (why.empty() && s.device.id != L"{headphones}") why = format("recorded from %ls, want {headphones}", s.device.id.c_str());
+    report("a paused player sent to the cable, with its session still on its own output, is recorded there", why);
+  }
+  {
+    setWorld();
+    Source s;
+    DWORD rate = 0;
+    cabled(s, rate);
+    world.playing.clear();
+    bool active = true;
+    float volume = 0;
+    bool again = false;
+    std::string err = said([&] { again = sourceChanged(&world.enumerator, s, processTree(s.pid), active, volume); });
+    std::string why = want("stderr", err, "");
+    if (why.empty() && again) why = "restart 1, want 0";
+    report("a player that pauses on its own output after it was sent to the cable goes on being recorded", why);
+  }
+  {
+    setWorld();
+    world.playing.clear();
+    world.sessions.clear();
+    Source s;
+    s.waitSession = true;
+    DWORD rate = 0;
+    picked(0, rate, s);
+    world.playing = L"{speakers}";
+    world.sessions = {L"{speakers}"};
+    bool active = false;
+    float volume = 0;
+    bool again = false;
+    std::string err = said([&] { again = sourceChanged(&world.enumerator, s, processTree(s.pid), active, volume); });
+    std::string why = want("stderr", err, "spytify-tap: process 4242 has an audio session now\n");
+    if (why.empty() && !again) why = "restart 0, want 1";
+    report("--wait-session starts the recording again once the player has an audio session", why);
+  }
+  {
+    // Found just before it opened its sound, the player has a session by
+    // the time this run starts: the follower's first read ends the run.
+    setWorld();
+    Source s;
+    s.waitSession = true;
+    DWORD rate = 0;
+    picked(0, rate, s);
+    bool active = false;
+    float volume = 0;
+    bool again = false;
+    std::string err = said([&] { again = sourceChanged(&world.enumerator, s, processTree(s.pid), active, volume); });
+    std::string why = want("stderr", err, "spytify-tap: process 4242 has an audio session now\n");
+    if (why.empty() && !again) why = "restart 0, want 1";
+    report("--wait-session ends the run at once when the player already has an audio session", why);
+  }
+  {
+    setWorld();
+    world.childOnly = true;
+    Source s;
+    s.waitSession = true;
+    DWORD rate = 0;
+    picked(0, rate, s);
+    bool active = false;
+    float volume = 0;
+    bool again = false;
+    std::string err = said([&] { again = sourceChanged(&world.enumerator, s, processTree(s.pid), active, volume); });
+    std::string why = want("stderr", err, "");
+    if (why.empty() && again) why = "restart 1, want 0";
+    report("--wait-session goes on while only another process of the player's tree has an audio session", why);
+  }
 }
 
 // --- stderr.inc: what spytifyd reads while the helper runs ---

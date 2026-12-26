@@ -151,7 +151,13 @@ static int getRoute(DWORD pid) {
   Routes routes;
   if (FAILED(hr = routes.open())) return fail("AudioPolicyConfig", hr);
   std::wstring plays;
-  if (FAILED(hr = routes.get(pid, eMultimedia, plays))) return fail("GetPersistedDefaultAudioEndpoint", hr);
+  hr = routes.get(pid, eMultimedia, plays);
+  // Windows knows no output for a process before it opens its sound.
+  if (hr == E_INVALIDARG) {
+    fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
+    return 4;
+  }
+  if (FAILED(hr)) return fail("GetPersistedDefaultAudioEndpoint", hr);
   printf("cable %s\nplays %s\n", cable.empty() ? "-" : utf8(cable.c_str()).c_str(), plays.empty() ? "-" : utf8(plays.c_str()).c_str());
   return 0;
 }

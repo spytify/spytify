@@ -21,11 +21,11 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 		return nil, nil, fmt.Errorf("Windows build %d has no process loopback capture; Windows 10 version 2004 or later is needed", build)
 	}
 	var route capture.Route
-	var cable func(pid int) (to, own string)
+	var cable func(pid int) capture.Engaged
 	if b.ProtectOutput != nil && b.ProtectOutput() {
 		if r, ok := b.route(); ok {
 			route = r
-			cable = func(pid int) (string, string) { return router.Engage(route, pid) }
+			cable = func(pid int) capture.Engaged { return router.Engage(route, pid) }
 		}
 	}
 	c, err := capture.NewWindows(b.TapHelper, target.FindProcess, cable, b.logf)
