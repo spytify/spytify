@@ -195,11 +195,12 @@ const (
 	NoTrayIcons     = "This desktop shows no tray icons: closing quits. On GNOME, the AppIndicator and KStatusNotifierItem Support extension adds them."
 )
 
-// A newer release, by its version, asked about while nothing records. The
-// app updates itself where it can, and otherwise opens the download page.
+// A newer release, asked about while nothing records. The app updates itself
+// where it can, and otherwise opens the download page. The title names no
+// version: the question's is a link to the release's page.
 const (
-	UpdateTitle    = "Spytify %s is available"
-	UpdateSelf     = "You have %s. Spytify downloads the new version, closes, and opens again. Your settings and recordings stay."
+	UpdateTitle    = "New version available"
+	UpdateSelf     = "Do you want to update to the latest version %s now?"
 	UpdateByHand   = "You have %s. The download page has the new version and what changed."
 	UpdateNow      = "Update"
 	UpdateDownload = "Open the page"

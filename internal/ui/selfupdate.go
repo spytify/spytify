@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/ui/lang"
 	"github.com/spytify/spytify/internal/ui/model"
@@ -57,20 +64,105 @@ func (a *App) askUpdate() {
 		return
 	}
 	self := updatePossible()
-	text, yes := lang.UpdateByHand, lang.UpdateDownload
+	version := versionName(r.tag)
+	text, yes := fmt.Sprintf(lang.UpdateByHand, proto.Version), lang.UpdateDownload
+	var content fyne.CanvasObject = textLabel(text)
 	if self {
-		text, yes = lang.UpdateSelf, lang.UpdateNow
+		text, yes = fmt.Sprintf(lang.UpdateSelf, version), lang.UpdateNow
+		content = linkedText(text, version, func() { a.openURL(r.page) })
 	}
-	showText(a.win, fmt.Sprintf(lang.UpdateTitle, r.tag), fmt.Sprintf(text, proto.Version), lang.UpdateLater, yes, func(ok bool) {
-		switch {
-		case !ok:
-			a.fa.Preferences().SetString(updateLaterKey, r.tag)
-		case self:
-			a.startUpdate(r)
-		default:
-			a.openURL(r.page)
+	d := dialog.NewCustomWithoutButtons(lang.UpdateTitle, content, a.win)
+	answer := func(ok bool) func() {
+		return func() {
+			d.Hide()
+			switch {
+			case !ok:
+				a.fa.Preferences().SetString(updateLaterKey, r.tag)
+			case self:
+				a.startUpdate(r)
+			default:
+				a.openURL(r.page)
+			}
 		}
+	}
+	// Later keeps the focus the dialog opens with, drawn grey: only Update
+	// is green.
+	d.SetButtons([]fyne.CanvasObject{
+		newThemed(newIconButton(lang.UpdateLater, theme.CancelIcon(), answer(false)), quietFocus{}),
+		newLitButton(yes, theme.ConfirmIcon(), widget.HighImportance, answer(true)).lit,
 	})
+	showWide(a.win, d, text, answer(false))
+	if self {
+		// Past the link: the buttons are what the question is about.
+		a.win.Canvas().FocusNext()
+	}
+}
+
+// versionName is a release's tag as the app shows a version, v2.1.0.
+func versionName(tag string) string {
+	if strings.HasPrefix(tag, "v") {
+		return tag
+	}
+	return "v" + tag
+}
+
+// linkedText is text centred on one line, the version in it a link that
+// does open, or text as a label if version is not in it.
+func linkedText(text, version string, open func()) fyne.CanvasObject {
+	before, after, found := strings.Cut(text, version)
+	if !found {
+		return textLabel(text)
+	}
+	words := func(s string) fyne.CanvasObject {
+		return widget.NewRichText(&widget.TextSegment{Text: s, Style: widget.RichTextStyle{Inline: true}})
+	}
+	// Set as rich text sets a link among words: each part without the
+	// padding around its text, the line with it.
+	pad := theme.InnerPadding()
+	return container.NewCenter(container.New(layout.NewCustomPaddedLayout(pad, pad, pad, pad), container.New(layout.NewCustomPaddedHBoxLayout(0),
+		container.New(unpadded{}, words(before)),
+		container.New(unpadded{}, newHyperlink(version, open)),
+		container.New(unpadded{}, words(after)),
+	)))
+}
+
+// unpadded lays its one text widget out without the padding around its
+// text.
+type unpadded struct{}
+
+func (unpadded) Layout(o []fyne.CanvasObject, s fyne.Size) {
+	pad := theme.InnerPadding()
+	o[0].Move(fyne.NewPos(-pad, -pad))
+	o[0].Resize(s.AddWidthHeight(pad*2, pad*2))
+}
+
+func (unpadded) MinSize(o []fyne.CanvasObject) fyne.Size {
+	pad := theme.InnerPadding()
+	return o[0].MinSize().SubtractWidthHeight(pad*2, pad*2)
+}
+
+// quietFocus is the app's theme with the focus drawn in the grey of a
+// hover rather than Fyne's green, which made a focused plain button look
+// like the one that stands out.
+type quietFocus struct{}
+
+func (quietFocus) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color {
+	if n == theme.ColorNameFocus {
+		n = theme.ColorNameHover
+	}
+	return fyne.CurrentApp().Settings().Theme().Color(n, v)
+}
+
+func (quietFocus) Font(s fyne.TextStyle) fyne.Resource {
+	return fyne.CurrentApp().Settings().Theme().Font(s)
+}
+
+func (quietFocus) Icon(n fyne.ThemeIconName) fyne.Resource {
+	return fyne.CurrentApp().Settings().Theme().Icon(n)
+}
+
+func (quietFocus) Size(n fyne.ThemeSizeName) float32 {
+	return fyne.CurrentApp().Settings().Theme().Size(n)
 }
 
 func (a *App) startUpdate(r release) {
