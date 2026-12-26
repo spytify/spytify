@@ -3,10 +3,15 @@
 package capture
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/spytify/spytify/internal/proc"
 	"github.com/spytify/spytify/internal/target"
 )
 
@@ -38,8 +43,10 @@ func TapSupported(version string) bool {
 // the player's processes or the output format change. mute makes the
 // player inaudible on the speakers while it is recorded
 // (player.mute_output); keepAwake has the helper keep the computer awake
-// while it runs (recorder.keep_awake).
-func NewDarwin(helperPath string, mute, keepAwake bool, logf func(format string, args ...any)) (*Helper, error) {
+// while it runs (recorder.keep_awake). cable, when given, makes VB-Cable the
+// system's default output before each run (Router.Engage), and says how the
+// helper plays it and gives the user's output back.
+func NewDarwin(helperPath string, mute, keepAwake bool, cable func() Engaged, logf func(format string, args ...any)) (*Helper, error) {
 	if v := MacOSVersion(); v != "" && !TapSupported(v) {
 		return nil, fmt.Errorf("macOS %s has no process taps; macOS 14.2 or later is needed", v)
 	}
@@ -48,7 +55,13 @@ func NewDarwin(helperPath string, mute, keepAwake bool, logf func(format string,
 		return nil, err
 	}
 	// The helper finds the player's processes itself and waits for them.
-	args := func(t target.Target) ([]string, bool) { return TapArgs(t, mute, keepAwake), true }
+	args := func(t target.Target) ([]string, bool) {
+		a := TapArgs(t, mute, keepAwake)
+		if cable != nil {
+			a = append(a, cable().Args()...)
+		}
+		return a, true
+	}
 	h := newHelper(helper, args, logf)
 	h.running = func(t target.Target) bool { _, ok := target.FindProcess(t); return ok }
 	return h, nil
@@ -74,3 +87,32 @@ func TapArgs(t target.Target, mute, keepAwake bool) []string {
 }
 
 func stopHelper(p *os.Process) error { return p.Signal(syscall.SIGTERM) }
+
+// NewRouter returns a Router that switches the system's default output
+// through the capture helper. macOS cannot send one app to an output: the
+// player follows the default output to the cable, as every app that follows
+// it does, and the pid the Router is given does not matter.
+func NewRouter() *Router { return &Router{run: routeCmd} }
+
+// helperTimeout is how long a run of routeCmd may take: it answers at once,
+// and a session waits for it before it records.
+var helperTimeout = 5 * time.Second
+
+// routeCmd runs the helper once with args and returns what it prints. One
+// that takes longer than helperTimeout is ended.
+func routeCmd(helper string, _ int, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, helper, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	switch {
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("%s %s gave no answer in %v", filepath.Base(helper), args[0], helperTimeout)
+	case err != nil:
+		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return string(out), nil
+}

@@ -261,6 +261,7 @@ func (c *Core) sweepTemp(now time.Time) {
 
 // WatchTarget reports the player process appearing and exiting.
 func (c *Core) WatchTarget(ctx context.Context) {
+	c.recoverAtLaunch()
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
@@ -280,6 +281,24 @@ func (c *Core) WatchTarget(ctx context.Context) {
 // recoverer is a backend that changes something of the player the system
 // remembers, as its output on Windows, and can put it back after a crash.
 type recoverer interface{ Recover(target.Target) }
+
+// launchRecoverer is a backend that changes something no process owns, as
+// the system's default output on macOS: what a crash left is put back as
+// the recorder starts, whether or not the player runs.
+type launchRecoverer interface{ RecoverAtLaunch() }
+
+func (c *Core) recoverAtLaunch() {
+	r, can := c.backends.(launchRecoverer)
+	if !can {
+		return
+	}
+	c.mu.Lock()
+	idle := c.sess == nil && !c.starting
+	c.mu.Unlock()
+	if idle {
+		go r.RecoverAtLaunch()
+	}
+}
 
 func (c *Core) pollTarget() {
 	// Once the player's process is known, asking about it alone is enough:
