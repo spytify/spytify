@@ -177,6 +177,13 @@ func TestTheUpdateQuestionOnlyAsks(t *testing.T) {
 func TestLaterIsNotDrawnAsTheButtonThatStandsOut(t *testing.T) {
 	for _, look := range []string{"dark", "light"} {
 		t.Run(look, func(t *testing.T) {
+			// Fyne's test canvas reads the clock only when it captures, and
+			// there drops the renderers that clock says went unused for a
+			// minute. After a minute of tests that capture nothing, the
+			// dialog would be made by a clock a minute late: the capture
+			// below would drop its renderers, and the window would draw no
+			// dialog where its buttons are. A capture first sets the clock.
+			test.NewCanvas().Capture()
 			a, top, _ := askAbout2_1_0(t, look)
 			c := a.win.Canvas()
 			if focusName(a, c.Focused()) != lang.UpdateLater {
