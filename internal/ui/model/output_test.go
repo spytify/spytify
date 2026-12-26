@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/ui/lang"
@@ -80,5 +81,99 @@ func TestTargetStateKeepsTheOutputItSays(t *testing.T) {
 	m.Apply(ev(t, proto.EventTargetState, proto.TargetStateEvent{Running: true, PID: 7}))
 	if s := m.Snapshot(); !s.Target.Running || s.Target.PID != 7 || s.Target.Output != nil {
 		t.Fatalf("target %+v, want the player running, its output no longer known", s.Target)
+	}
+}
+
+// The recorder records from the default output when the player plays to
+// no output that is on: while only silence is heard, on Windows, that is
+// said, rather than a low rate. Never with sound, on another system, or
+// while the player plays to its own output.
+func TestNoOutputIsSaidOnlyOnWindowsWhileOnlySilenceIsHeard(t *testing.T) {
+	def := &proto.PlayerOutput{Name: "Speakers", Rate: 16000, Default: true}
+	own := &proto.PlayerOutput{Name: "Arctis Pro Wireless Game", Rate: 48000}
+	for _, c := range []struct {
+		o      *proto.PlayerOutput
+		silent bool
+		goos   string
+		want   OutputAlert
+	}{
+		{def, true, "windows", OutputNone},
+		{def, false, "windows", OutputLowRate},
+		{def, true, "darwin", OutputLowRate},
+		{def, true, "linux", OutputFine},
+		{own, true, "windows", OutputFine},
+		{nil, true, "windows", OutputFine},
+	} {
+		if got := OutputAlertOf(c.o, c.silent, c.goos); got != c.want {
+			t.Errorf("OutputAlertOf(%+v, silent %v, %s) = %v, want %v", c.o, c.silent, c.goos, got, c.want)
+		}
+	}
+}
+
+// No output names the output the player last played to, which went, or
+// the default one when it played to none before; either says to use a
+// virtual device.
+func TestNoOutputNamesWhereThePlayerPlayed(t *testing.T) {
+	def := proto.PlayerOutput{Name: "Speakers", Rate: 48000, Default: true}
+	found, advice := AlertText(OutputNone, def, "Arctis Pro Wireless Game", "Player")
+	if want := `Spytify hears nothing: Player plays to no output that is on. "Arctis Pro Wireless Game", where it played, may be asleep or disconnected.`; found != want {
+		t.Errorf("found %q, want %q", found, want)
+	}
+	if advice != lang.KeepRecording {
+		t.Errorf("advice %q", advice)
+	}
+	for _, playedTo := range []string{"", "Speakers"} {
+		if found, _ := AlertText(OutputNone, def, playedTo, "Player"); found != `Spytify hears nothing: Player plays to no output that is on, not even "Speakers", the default one.` {
+			t.Errorf("played to %q: found %q", playedTo, found)
+		}
+	}
+	if found, advice := AlertText(OutputLowRate, proto.PlayerOutput{Name: "Headset", Rate: 16000}, "", "Player"); found != `Player audio goes through "Headset" at 16 kHz instead of 44.1 kHz.` || advice != lang.VirtualDevice {
+		t.Errorf("low rate: %q, %q", found, advice)
+	}
+}
+
+// The player output check is advice, which is never sent, and names no
+// device anyway: its name, detail and args say the rate and what is wrong.
+// Diagnostics names it after what is wrong.
+func TestThePlayerOutputCheckNamesNoDevice(t *testing.T) {
+	if _, ok := OutputCheck(nil, true, "windows"); ok {
+		t.Error("a check with no output said yet")
+	}
+	for _, c := range []struct {
+		o      proto.PlayerOutput
+		silent bool
+		ok     bool
+		alert  OutputAlert
+		name   string
+	}{
+		{proto.PlayerOutput{Name: "Arctis Pro Wireless Game", Rate: 48000}, false, true, OutputFine, lang.CheckPlayerOutput},
+		{proto.PlayerOutput{Name: "Headset (Hands-Free)", Rate: 16000}, false, false, OutputLowRate, lang.CheckLowRateOutput},
+		{proto.PlayerOutput{Name: "Speakers (Realtek)", Rate: 48000, Default: true}, true, false, OutputNone, lang.CheckNoOutput},
+	} {
+		check, ok := OutputCheck(&c.o, c.silent, "windows")
+		if !ok || check.ID != CheckPlayerOutput || check.OK != c.ok || !check.Advice || OutputCheckAlert(check) != c.alert || CheckName(check) != c.name {
+			t.Errorf("%+v: check %+v, alert %v, named %q", c.o, check, OutputCheckAlert(check), CheckName(check))
+		}
+		said := check.Name + check.Detail + strings.Join(check.Args, " ")
+		for _, word := range strings.Fields(c.o.Name) {
+			if strings.Contains(said, word) {
+				t.Errorf("the check says %q of the device %q: %+v", word, c.o.Name, check)
+			}
+		}
+	}
+}
+
+// The model keeps the last output said once the session ended, and the
+// last the player played to that was its own, not the default one.
+func TestTheLastOutputIsKept(t *testing.T) {
+	m := New()
+	own := &proto.PlayerOutput{Name: "Arctis Pro Wireless Game", Rate: 48000}
+	def := &proto.PlayerOutput{Name: "Speakers", Rate: 48000, Default: true}
+	m.Apply(ev(t, proto.EventTargetState, proto.TargetStateEvent{Running: true, Output: own}))
+	m.Apply(ev(t, proto.EventTargetState, proto.TargetStateEvent{Running: true, Output: def}))
+	m.Apply(ev(t, proto.EventTargetState, proto.TargetStateEvent{Running: true}))
+	s := m.Snapshot()
+	if s.Target.Output != nil || s.LastOutput == nil || *s.LastOutput != *def || s.PlayedTo != own.Name {
+		t.Errorf("output %+v, last %+v, played to %q", s.Target.Output, s.LastOutput, s.PlayedTo)
 	}
 }

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/spytify/spytify/internal/ui/lang"
 	"github.com/spytify/spytify/pkg/proto"
@@ -43,4 +44,96 @@ func LowRate(o *proto.PlayerOutput, goos string) bool {
 // device, lang.VirtualDevice, and a link to one follow.
 func LowRateText(o proto.PlayerOutput, player string) string {
 	return fmt.Sprintf(lang.LowRateOutput, player, o.Name, KHz(o.Rate))
+}
+
+// NoOutput says whether, on goos, the player plays to no output while only
+// silence is heard: the recorder records from the default output when the
+// player has no audio session on any output that is on, as when the one it
+// played to went to sleep or was unplugged. Windows alone says so.
+func NoOutput(o *proto.PlayerOutput, silent bool, goos string) bool {
+	return goos == "windows" && silent && o != nil && o.Default
+}
+
+// OutputAlert is what the Record tab and Diagnostics say of the player's
+// output device.
+type OutputAlert int
+
+const (
+	// OutputFine is an output fit for recording, or none known.
+	OutputFine OutputAlert = iota
+	// OutputLowRate is an output under LosslessRate (LowRate).
+	OutputLowRate
+	// OutputNone is no output while only silence is heard (NoOutput).
+	OutputNone
+)
+
+// OutputAlertOf is what is wrong with the player's output o, nil when not
+// known, on goos, silent being whether only silence is heard. No output
+// comes first: it is why nothing is heard.
+func OutputAlertOf(o *proto.PlayerOutput, silent bool, goos string) OutputAlert {
+	switch {
+	case NoOutput(o, silent, goos):
+		return OutputNone
+	case LowRate(o, goos):
+		return OutputLowRate
+	}
+	return OutputFine
+}
+
+// AlertText is what the Record tab and Diagnostics say of alert: what was
+// found, then the advice that a link to a virtual device ends. playedTo is
+// the output the player last played to, "" when none is known: the alert
+// for no output names it, else the default output o.
+func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string) (found, advice string) {
+	switch alert {
+	case OutputLowRate:
+		return LowRateText(o, player), lang.VirtualDevice
+	case OutputNone:
+		if playedTo != "" && playedTo != o.Name {
+			return fmt.Sprintf(lang.NoOutputPlayedTo, player, playedTo), lang.KeepRecording
+		}
+		return fmt.Sprintf(lang.NoOutputDefault, player, o.Name), lang.KeepRecording
+	}
+	return "", ""
+}
+
+// CheckPlayerOutput is the window's check of the output device the player
+// plays to (OutputCheck).
+const CheckPlayerOutput proto.CheckID = "player_output"
+
+// outputAlertArg is what OutputCheck says went wrong, in its second Arg.
+var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output"}
+
+// OutputCheck is the player output check, out of the output the recorder
+// said last, nil for none yet, false then, and whether only silence is
+// heard. It fails as advice: recording works at a lower quality, or the
+// player heard check fails as well. It names no device, as a check may be
+// sent to the developers: the window says the device beside it. Its Args
+// are the output's rate and what went wrong (low_rate, no_output).
+func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, bool) {
+	if o == nil {
+		return proto.Check{}, false
+	}
+	alert := OutputAlertOf(o, silent, goos)
+	c := proto.Check{ID: CheckPlayerOutput, Name: "player output", OK: alert == OutputFine, Advice: true,
+		Args: []string{strconv.Itoa(o.Rate), outputAlertArg[alert]}}
+	switch alert {
+	case OutputLowRate:
+		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz, under %d Hz", o.Rate, LosslessRate)
+	case OutputNone:
+		c.Detail = "the player plays to no output that is on while only silence is heard"
+	default:
+		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz", o.Rate)
+	}
+	return c, true
+}
+
+// OutputCheckAlert is what a player output check says went wrong.
+func OutputCheckAlert(c proto.Check) OutputAlert {
+	for a, arg := range outputAlertArg {
+		if a != OutputFine && len(c.Args) > 1 && c.Args[1] == arg {
+			return a
+		}
+	}
+	return OutputFine
 }
