@@ -82,6 +82,22 @@ $after = @(Defaults)
 # The runner has no microphone, so the cable's is the only one.
 Check (-not (0..5 | Where-Object { $before[$_] -and $before[$_] -ne $after[$_] })) "the default sound devices are still the user's"
 
+# The app updating itself: the setup file waits for it to close, then opens it
+# again, and leaves VB-CABLE as it is.
+$recorder = Start-Process "$dir\spytifyd.exe" -PassThru
+Start-Sleep -Seconds 3
+$u = Start-Process $Setup -ArgumentList "/S", "/UPDATE=1" -PassThru
+$null = $u.Handle
+Start-Sleep -Seconds 5
+Check (-not $u.HasExited) "an update waits for the recorder to close"
+$recorder.Kill(); $recorder.WaitForExit()
+Check ($u.WaitForExit(120000) -and $u.ExitCode -eq 0) "it then installs"
+for ($i = 0; $i -lt 20 -and -not (Get-Process Spytify -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+Check ([bool](Get-Process Spytify -ErrorAction SilentlyContinue)) "it opens the new version"
+Get-Process Spytify, spytifyd -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+Check (Cable) "VB-CABLE is still there"
+
 & "$PSScriptRoot\windows-route.ps1" -Folder $dir -Player $Player -Timelines testdata/timelines
 
 # The folder may hold a file of the user's, which stays, as do the settings

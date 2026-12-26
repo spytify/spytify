@@ -87,21 +87,22 @@ func TestNewerVersion(t *testing.T) {
 	}
 }
 
-func TestLatestReleaseCountsPreReleases(t *testing.T) {
+// Only a full version is offered: no draft, no pre-release, whether GitHub
+// or its tag says so.
+func TestOnlyAnOfficialReleaseIsOffered(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `[{"tag_name":"v2.1.0","html_url":"https://x/draft","draft":true},
-			{"tag_name":"v2.0.0-alpha.2","html_url":"https://x/a2","draft":false,"prerelease":true},
-			{"tag_name":"v2.0.0-alpha.1","html_url":"https://x/a1","draft":false,"prerelease":true}]`)
+		fmt.Fprint(w, `[{"tag_name":"2.3.0","html_url":"https://x/draft","draft":true},
+			{"tag_name":"2.2.0","html_url":"https://x/pre","prerelease":true},
+			{"tag_name":"2.2.0-alpha.2","html_url":"https://x/a2"},
+			{"tag_name":"2.1.0","html_url":"https://x/2.1.0"},
+			{"tag_name":"2.0.2","html_url":"https://x/2.0.2"}]`)
 	}))
 	defer srv.Close()
 	defer func(u string) { releasesURL = u }(releasesURL)
 	releasesURL = srv.URL
 	tag, page, err := latestRelease(context.Background())
-	if err != nil || tag != "v2.0.0-alpha.2" || page != "https://x/a2" {
+	if err != nil || tag != "2.1.0" || page != "https://x/2.1.0" {
 		t.Fatalf("latest = %q %q %v", tag, page, err)
-	}
-	if !newer(tag, "v2.0.0-alpha.1+f5dd96e") {
-		t.Fatal("alpha.2 is not newer than alpha.1")
 	}
 }
 

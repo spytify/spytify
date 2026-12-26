@@ -38,7 +38,7 @@ systems=(
 
 assets="$(jq -r '.assets[] | "\(.name)\t\(.size)"' <<<"$release")"
 rows=""
-listed=" SHA256SUMS "
+listed=" SHA256SUMS SHA256SUMS.sig "
 for s in "${systems[@]}"; do
   suffix="${s%%|*}"
   while IFS=$'\t' read -r name bytes; do

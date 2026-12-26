@@ -11,10 +11,11 @@ import (
 
 	"github.com/spytify/spytify/internal/safenet"
 	"github.com/spytify/spytify/internal/ui/lang"
+	"github.com/spytify/spytify/internal/update"
 )
 
-// releasesURL lists the newest releases, pre-releases included: GitHub's
-// "latest" leaves those out, and the alphas are pre-releases.
+// releasesURL lists the newest releases, the pre-releases left out below.
+// GitHub's "latest" could be one of v1's.
 var releasesURL = "https://api.github.com/repos/spytify/spytify/releases?per_page=10"
 
 const (
@@ -23,8 +24,9 @@ const (
 	sourceURL = "https://github.com/spytify/spytify"
 )
 
-// latestRelease asks GitHub for the newest published release. It is the
-// only outbound call the UI makes, and only with app.check_updates on.
+// latestRelease asks GitHub for the newest published release that is no
+// pre-release. The UI asks only with app.check_updates on, and makes no
+// other outbound call but the update its user asks for (package update).
 func latestRelease(ctx context.Context) (tag, page string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -48,13 +50,14 @@ func latestRelease(ctx context.Context) (tag, page string, err error) {
 		Tag   string `json:"tag_name"`
 		Page  string `json:"html_url"`
 		Draft bool   `json:"draft"`
+		Pre   bool   `json:"prerelease"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return "", "", err
 	}
 	// Newest first; a draft is not published yet.
 	for _, r := range list {
-		if !r.Draft {
+		if !r.Draft && !r.Pre && update.Official(r.Tag) {
 			return r.Tag, r.Page, nil
 		}
 	}

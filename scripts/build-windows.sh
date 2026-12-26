@@ -36,6 +36,9 @@ ldflags+=" -X github.com/spytify/spytify/internal/target.DefaultProcess=${SPYTIF
 # Crash reports and anonymous stats go to the Sentry project in
 # SPYTIFY_SENTRY_DSN; a build without it sends nothing.
 ldflags+=" -X github.com/spytify/spytify/internal/telemetry.DSN=${SPYTIFY_SENTRY_DSN:-}"
+# The public key of the releases' signature: without it, the app opens the
+# download page instead of updating itself (internal/update).
+ldflags+=" -X github.com/spytify/spytify/internal/update.Key=${SPYTIFY_UPDATE_KEY:-}"
 tmp=$(mktemp -d)
 # Nothing made here stays in the tree, where a later Windows build would
 # link a stale .syso.
