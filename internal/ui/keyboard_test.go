@@ -93,6 +93,8 @@ func focusName(a *App, f fyne.Focusable) string {
 		return w.Text
 	case *widget.Hyperlink:
 		return w.Text
+	case *hyperlink:
+		return w.Text
 	case *widget.List, *cardList:
 		return "list"
 	case *checkList:

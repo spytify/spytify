@@ -207,3 +207,23 @@ func newCheck(label string) *check {
 }
 
 func (c *check) TypedKey(e *fyne.KeyEvent) { escapeFrom(c, e) }
+
+// hyperlink is widget.Hyperlink, which passes Escape on to its window. It
+// has no URL, which Fyne would open itself: tapped, or Space while it is
+// focused, it runs tapped, which calls openURL.
+type hyperlink struct {
+	widget.Hyperlink
+}
+
+func newHyperlink(text string, tapped func()) *hyperlink {
+	l := &hyperlink{}
+	l.Text = text
+	l.OnTapped = tapped
+	l.ExtendBaseWidget(l)
+	return l
+}
+
+func (l *hyperlink) TypedKey(e *fyne.KeyEvent) {
+	escapeFrom(l, e)
+	l.Hyperlink.TypedKey(e)
+}

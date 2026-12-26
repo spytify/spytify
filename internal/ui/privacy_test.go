@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"image"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/telemetry"
 	"github.com/spytify/spytify/internal/telemetry/fakesentry"
@@ -152,6 +154,141 @@ func TestFirstRunShowsTheBugTrackerTicked(t *testing.T) {
 	}
 	if n := quiet(a, srv); n != 0 {
 		t.Errorf("%d requests after opting out at first run", n)
+	}
+}
+
+// firstLaunch is a test app at its first launch with its dialog open: the
+// first-run notice or, firstRunSeen, the bug tracker's choice shown later
+// to whoever saw that notice before it had one. Closing the dialog starts
+// the app as ShowAndRun does, and sets *closed.
+func firstLaunch(t *testing.T, srv *fakesentry.Server, firstRunSeen bool) (a *App, m *model.Model, closed *bool) {
+	t.Helper()
+	a, m = privacyApp(t, srv, true)
+	a.shown = false
+	a.fa.Preferences().SetBool(firstRunKey, firstRunSeen)
+	a.fa.Preferences().SetBool(privacySeenKey, false)
+	closed = new(bool)
+	a.maybeShowFirstRun(func() {
+		*closed = true
+		a.shown = true
+		a.renderPrivacy(a.last)
+	})
+	return a, m, closed
+}
+
+// Both first launch dialogs say what the bug tracker sends and link the
+// privacy policy, PRIVACY.md as GitHub shows it. The link opens in the
+// browser and leaves the dialog open. The dialog opens on the bug
+// tracker's box, the link a Shift+Tab away.
+func TestTheFirstLaunchLinksThePrivacyPolicy(t *testing.T) {
+	if !strings.HasSuffix(privacyURL, "/blob/main/PRIVACY.md") {
+		t.Fatalf("the policy is at %s", privacyURL)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", "PRIVACY.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name         string
+		firstRunSeen bool
+		title        string
+		snapshot     string
+	}{
+		{name: "first run", title: lang.BeforeYouRecord},
+		{name: "later", firstRunSeen: true, title: lang.HelpFixIssues, snapshot: "privacy-later"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := fakesentry.New(t)
+			opened := fakeBrowser(t)
+			a, _, closed := firstLaunch(t, srv, c.firstRunSeen)
+			d := overlay(t, a)
+			if c.snapshot != "" {
+				snapshot(t, a, c.snapshot)
+			}
+			if all := texts(d); !contains(all, c.title) || !contains(all, lang.TrackerExplained) {
+				t.Errorf("the dialog says %v", all)
+			}
+			var policy []*widget.Hyperlink
+			for _, l := range visible[*widget.Hyperlink](d) {
+				if l.Text == lang.PrivacyPolicy {
+					policy = append(policy, l)
+				}
+			}
+			if len(policy) != 1 {
+				t.Fatalf("%d links to the privacy policy in %v", len(policy), texts(d))
+			}
+			// Space opens the link, as a tap on its text does: a Hyperlink
+			// takes no tap on its padding.
+			win := a.win.Canvas()
+			if got := focusName(a, win.Focused()); got != lang.TrackerSwitch {
+				t.Errorf("the dialog opens with %q focused", got)
+			}
+			pressShiftTab(win)
+			pressSpace(win)
+			text := policy[0].MinSize()
+			test.TapAt(policy[0], fyne.NewPos(text.Width/2, text.Height/2))
+			if len(*opened) != 2 || (*opened)[0] != privacyURL || (*opened)[1] != privacyURL {
+				t.Errorf("Space and a tap opened %v, want %s twice", *opened, privacyURL)
+			}
+			if *closed || win.Overlays().Top() != d {
+				t.Error("the link closed the dialog")
+			}
+		})
+	}
+}
+
+// Nothing leaves before a first launch dialog closes, whatever happens
+// meanwhile, such as a recorder that did not start or a capture that
+// stalled: those are dropped, neither kept to send later nor counted as
+// sent. Ticked, the bug tracker starts once the dialog closes, and the
+// next stall leaves; unticked, it stays off and nothing leaves.
+func TestNothingLeavesBeforeTheFirstLaunchIsAnswered(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		firstRunSeen bool
+		on           bool
+	}{
+		{name: "first run", on: true},
+		{name: "first run, unticked"},
+		{name: "later", firstRunSeen: true, on: true},
+		{name: "later, unticked", firstRunSeen: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := fakesentry.New(t)
+			a, m, closed := firstLaunch(t, srv, c.firstRunSeen)
+			d := overlay(t, a)
+			stall := func() {
+				m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+				m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled, Msg: "No audio from the player for 10 s"}))
+			}
+			connect(t, a, m, true)
+			a.launchFailed(errors.New(lang.RecorderNoAnswer))
+			stall()
+			if *closed || a.tel.Enabled() {
+				t.Fatalf("with the dialog open: closed %v, bug tracker on %v", *closed, a.tel.Enabled())
+			}
+			if n := quiet(a, srv); n != 0 {
+				t.Fatalf("%d requests reached Sentry before the dialog closed", n)
+			}
+			box := checkBoxes(d, lang.TrackerSwitch)
+			if len(box) != 1 || !box[0].Checked {
+				t.Fatalf("%d bug tracker boxes, ticked %v", len(box), len(box) == 1 && box[0].Checked)
+			}
+			box[0].SetChecked(c.on)
+			tapButton(t, d, lang.OK)
+			if seen := a.fa.Preferences().Bool(privacySeenKey); !*closed || a.tel.Enabled() != c.on || !seen {
+				t.Fatalf("closed %v, bug tracker on %v, choice seen %v", *closed, a.tel.Enabled(), seen)
+			}
+			stall()
+			if !c.on {
+				if n := quiet(a, srv); n != 0 {
+					t.Errorf("%d requests with the bug tracker unticked", n)
+				}
+				return
+			}
+			if ev := reported(t, a, srv).JSON(); ev["message"] != "blocked: capture_stalled" {
+				t.Errorf("the stall after the dialog left as %v", ev["message"])
+			}
+		})
 	}
 }
 

@@ -375,7 +375,8 @@ const (
 	FirstRunText     = "Spytify records the audio the player sends to your speakers. Streaming services send compressed audio, so a FLAC or WAV file avoids a second lossy pass but adds no quality."
 	DontShowAgain    = "Don't show this again"
 	HelpFixIssues    = "Help fix issues"
-	TrackerExplained = "Spytify can send its crashes, errors with a picture of its window, traces and recording counts to its developers through Sentry, to help them fix issues."
+	TrackerExplained = "Spytify can send its crashes, errors with a picture of its window, traces and recording counts to its developers through Sentry, to help them fix issues, with your user name and folders taken out. Untick the box to send nothing; Settings > Privacy changes it later."
+	PrivacyPolicy    = "Privacy policy: what is sent and what never is"
 	TrackerSwitch    = "Sentry bug tracker: send crashes, errors, traces and recording counts"
 	TrackerOptedOut  = "You opted out of the Sentry bug tracker"
 )
