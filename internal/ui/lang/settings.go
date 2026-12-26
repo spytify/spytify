@@ -37,6 +37,7 @@ var SettingTexts = map[string]Setting{
 	"recorder.auto_save_partial":       {Label: "Auto-save partial tracks", Note: "Tracks cut short, moved along or stopped are saved as (partial)."},
 	"recorder.single_track":            {Label: "Record a single track then stop"},
 	"recorder.stop_with_player":        {Label: "Stop the session when the player stops or quits", Note: "A pause does not stop it, even when the player pauses at the end of a playlist."},
+	"recorder.keep_awake":              {Label: "Keep the computer awake during a session", Note: "A session left open, even paused, keeps the computer awake until it is stopped. A change applies from the next session."},
 	"recorder.normalize":               {Label: "Normalize volume", Note: "One gain per track, never compressed. Off keeps the exact sound."},
 	"recorder.trim_silence":            {Label: "Trim leading/trailing silence"},
 	"recorder.silence_db":              {Label: "Silence threshold (dBFS)"},

@@ -46,6 +46,10 @@ type Options struct {
 	FindProcess func(target.Target) (target.Process, bool)
 	// Crashed summarises the previous run's crash, shown in core.info.
 	Crashed string
+	// KeepAwake keeps the computer from sleeping by itself until release is
+	// called (awake.Hold), for each session that starts with
+	// recorder.keep_awake on; nil lets it sleep, as for the fake player.
+	KeepAwake func() (release func(), err error)
 }
 
 const recentEvents = 200
@@ -61,6 +65,8 @@ type Core struct {
 	// alive reports whether the known pid is still the target's, for the
 	// real lookup only (target.Running); nil, the watch lists every time.
 	alive func(target.Target, int) bool
+	// keepAwake is Options.KeepAwake.
+	keepAwake func() (release func(), err error)
 
 	ffmpeg *encode.FFmpeg
 	ffErr  error
@@ -124,6 +130,8 @@ func New(o Options) *Core {
 		backends: o.Backends,
 		find:     o.FindProcess,
 		crashed:  o.Crashed,
+
+		keepAwake: o.KeepAwake,
 	}
 	if c.find == nil {
 		c.find, c.alive = target.FindProcess, target.Running
@@ -652,6 +660,9 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 
 	c.log.Infof("session %s started", id)
 	go func() {
+		// Aside: a desktop slow to answer must not hold up the recording.
+		letSleep := make(chan func(), 1)
+		go func() { letSleep <- c.stayAwake() }()
 		s.Run(ctx, capt.Frames(), events)
 		cancel()
 		capt.Close()
@@ -670,10 +681,35 @@ func (c *Core) StartSession(opts SessionOptions) (string, error) {
 			c.log.Infof("session %s ended: %d recorded, %d skipped", id, cnt.Recorded, cnt.Skipped)
 			// Its takes saved after it are in its playlist once it is counted.
 			c.unfollow(list)
+			// Not before: a computer idle for hours may sleep at once.
+			select {
+			case release := <-letSleep:
+				release()
+			default:
+				// The system has not answered yet: it must not hold up
+				// the takes after these, nor a shutdown. Let go once it
+				// answers.
+				go func() { (<-letSleep)() }()
+			}
 		})
 		close(done)
 	}()
 	return id, nil
+}
+
+// stayAwake keeps the computer awake for a session, until the returned
+// function is called, unless recorder.keep_awake is off as it starts. A
+// session records without it all the same.
+func (c *Core) stayAwake() func() {
+	if c.keepAwake == nil || !c.store.Values().Bool(settings.RecorderKeepAwake) {
+		return func() {}
+	}
+	release, err := c.keepAwake()
+	if err != nil {
+		c.log.Infof("the computer may go to sleep during the session: %v", err)
+		return func() {}
+	}
+	return release
 }
 
 // follow has list follow the core's events until as many unfollow.

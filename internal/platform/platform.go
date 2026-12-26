@@ -17,9 +17,14 @@ type Backends struct {
 	TapHelper string
 	// MuteOutput reads player.mute_output when a session starts.
 	MuteOutput func() bool
+	// KeepAwake reads recorder.keep_awake when a session starts, for the
+	// macOS capture helper, which keeps the computer awake there.
+	KeepAwake func() bool
 }
 
 func (b Backends) mute() bool { return b.MuteOutput != nil && b.MuteOutput() }
+
+func (b Backends) keepAwake() bool { return b.KeepAwake != nil && b.KeepAwake() }
 
 func (b Backends) logf(format string, args ...any) {
 	if b.Logf != nil {
