@@ -21,6 +21,9 @@ const (
 	donateURL = "https://spytify.github.io/spytify/v2/donate.html"
 	siteURL   = "https://spytify.github.io/spytify/v2/overview.html"
 	sourceURL = "https://github.com/spytify/spytify"
+	// privacyURL is the privacy policy, PRIVACY.md, as GitHub shows it: the
+	// site's Privacy page only sums it up and links it.
+	privacyURL = "https://github.com/spytify/spytify/blob/main/PRIVACY.md"
 )
 
 // latestRelease asks GitHub for the newest published release. It is the

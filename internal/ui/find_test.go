@@ -95,6 +95,9 @@ func texts(o fyne.CanvasObject) []string {
 		if b, ok := as[*widget.Button](o); ok {
 			out = append(out, b.Text)
 		}
+		if l, ok := as[*widget.Hyperlink](o); ok {
+			out = append(out, l.Text)
+		}
 		switch w := o.(type) {
 		case *widget.Label:
 			out = append(out, w.Text)
@@ -105,8 +108,6 @@ func texts(o fyne.CanvasObject) []string {
 				}
 			}
 		case *canvas.Text:
-			out = append(out, w.Text)
-		case *widget.Hyperlink:
 			out = append(out, w.Text)
 		case *widget.Card:
 			out = append(out, w.Title)

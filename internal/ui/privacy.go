@@ -135,14 +135,25 @@ func (a *App) askPrivacy(then func()) {
 		then()
 		return
 	}
-	tracker := a.trackerCheck()
-	body := widget.NewLabel(lang.TrackerExplained)
-	body.Wrapping = fyne.TextWrapWord
-	showDialog(a.win, lang.HelpFixIssues, container.NewVBox(body, tracker), lang.OK, "", fyne.NewSize(460, 220), func(bool) {
+	choice, tracker := a.trackerChoice()
+	showDialog(a.win, lang.HelpFixIssues, choice, lang.OK, "", fyne.NewSize(460, 280), func(bool) {
 		prefs.SetBool(privacySeenKey, true)
 		a.setPrivacy(trackerKey, tracker.Checked)
 		then()
 	})
+	a.win.Canvas().Focus(tracker)
+}
+
+// trackerChoice is the bug tracker's part of the first launch's dialogs:
+// what it sends, the link to the privacy policy, and its box, as the
+// setting is now. Nothing is sent before the dialog closes, which opens
+// with the box focused, the link a Shift+Tab away.
+func (a *App) trackerChoice() (fyne.CanvasObject, *check) {
+	text := widget.NewLabel(lang.TrackerExplained)
+	text.Wrapping = fyne.TextWrapWord
+	policy := newHyperlink(lang.PrivacyPolicy, func() { a.openURL(privacyURL) })
+	tracker := a.trackerCheck()
+	return container.NewVBox(text, policy, tracker), tracker
 }
 
 // trackerCheck is the bug tracker box, as the setting is now.

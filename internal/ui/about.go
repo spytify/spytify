@@ -86,8 +86,9 @@ func (s *aboutScreen) checkNow() {
 const firstRunKey = "first-run-seen"
 
 // maybeShowFirstRun explains, once, what the recording's quality is and
-// whose responsibility the recording is, and shows the Sentry bug
-// tracker's switch, ticked. then runs once it is closed.
+// whose responsibility the recording is, and shows what the Sentry bug
+// tracker sends, the link to the privacy policy and its switch, ticked.
+// then runs once it is closed.
 func (a *App) maybeShowFirstRun(then func()) {
 	prefs := a.fa.Preferences()
 	if prefs.Bool(firstRunKey) {
@@ -99,13 +100,17 @@ func (a *App) maybeShowFirstRun(then func()) {
 	again := newCheck(lang.DontShowAgain)
 	again.SetChecked(true)
 	box := container.NewVBox(body)
+	size := fyne.NewSize(460, 300)
 	var tracker *check
 	if a.tel.Available() {
-		tracker = a.trackerCheck()
-		box.Add(tracker)
+		var choice fyne.CanvasObject
+		choice, tracker = a.trackerChoice()
+		box.Add(choice)
+		// Its text, its link and its box.
+		size.Height += 140
 	}
 	box.Add(again)
-	showDialog(a.win, lang.BeforeYouRecord, box, lang.OK, "", fyne.NewSize(460, 300), func(bool) {
+	showDialog(a.win, lang.BeforeYouRecord, box, lang.OK, "", size, func(bool) {
 		if again.Checked {
 			prefs.SetBool(firstRunKey, true)
 		}
@@ -115,4 +120,7 @@ func (a *App) maybeShowFirstRun(then func()) {
 		}
 		then()
 	})
+	if tracker != nil {
+		a.win.Canvas().Focus(tracker)
+	}
 }

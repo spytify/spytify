@@ -1,6 +1,6 @@
 # Privacy
 
-Spytify has one switch for what it sends its developers: the **Sentry bug tracker** (Settings > Privacy). It is on by default and shown at the first launch, where you can untick it. Only official builds send anything: a build of your own has no bug tracker project (see `SPYTIFY_SENTRY_DSN` in [CONTRIBUTING.md](CONTRIBUTING.md#build)) and sends nothing.
+Spytify has one switch for what it sends its developers: the **Sentry bug tracker** (Settings > Privacy). It is on by default. At the first launch, the window says what it sends, links this page and shows the switch, where you can untick it: nothing is sent before you close that dialog. The window app alone has the bug tracker: the recorder, `spytifyd`, and `spytify-cli` send no report, whether the window app runs or not. Only official builds send anything: a build of your own has no bug tracker project (see `SPYTIFY_SENTRY_DSN` in [CONTRIBUTING.md](CONTRIBUTING.md#build)) and sends nothing.
 
 ## Never kept
 
