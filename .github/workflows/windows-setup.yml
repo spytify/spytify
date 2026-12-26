@@ -11,17 +11,8 @@ name: windows-setup
 # It has VB-CABLE, which the release has once the VBCABLE variable is 1
 # (Settings > Secrets and variables > Actions > Variables).
 on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - windows/installer/**
-      - windows/spytify-tap/route.h
-      - windows/spytify-tap/defaults.h
-      - scripts/build-windows.sh
-      - scripts/build-windows-setup.sh
-      - scripts/ci/windows-setup.ps1
-      - scripts/ci/windows-shots.ps1
-      - .github/workflows/windows-setup.yml
+  push:
+    branches: [installer-shots-tmp]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -100,3 +91,10 @@ jobs:
         with:
           name: installer-screenshots
           path: shots/
+      - name: Pictures in the log
+        shell: pwsh
+        run: |
+          Get-ChildItem shots/*.png | ForEach-Object {
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            for ($i = 0; $i -lt $b.Length; $i += 3000) { "PIC $($_.Name) " + $b.Substring($i, [Math]::Min(3000, $b.Length - $i)) }
+          }
