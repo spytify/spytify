@@ -23,7 +23,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Spytify records the audio of the application you choose, and nothing else.</string>
+	<string>Spytify records the audio of the application you choose, and nothing else. With Record through a virtual output on, it also plays the other apps' sound to your speakers, without recording it.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Spytify reads what your player is playing to split and tag the recording, and can skip or pause it.</string>
 </dict>

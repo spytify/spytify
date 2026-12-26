@@ -10,10 +10,29 @@
 // and spytifyd starts it again.
 //
 // Usage: spytify-tap [--bundle-id ID]... [--name NAME]... [--pid PID]...
-//                    [--mute] [--keep-awake] [--list] [--plan]
+//                    [--mute] [--keep-awake] [--cable UID [--back UID|-]]
+//                    [--list] [--plan]
+//        spytify-tap --get-route | --set-route UID|-
 //
 // --keep-awake keeps the computer from going to sleep by itself while it
 // runs (recorder.keep_awake).
+//
+// --cable says that VB-Cable, the device UID, is the system's default output
+// for the session (player.protect_output): macOS cannot send one app to an
+// output, so the player and every app that follows the default output play
+// to the cable, and the player is recorded at the cable's rate whatever the
+// user's output does. What reaches the cable is played on --back, the output
+// the user had, or on another one while that one is gone. Without --back the
+// user had chosen the cable, and nobody hears it. When spytifyd is gone, the
+// helper makes --back the default output again, unless the user chose
+// another one meanwhile; "-" for any output but the cable.
+//
+// --get-route taps nothing: it prints the cable and the default output, a
+// device's UID or "-" for none:
+//   cable <uid>
+//   plays <uid>
+// --set-route makes UID the default output, "-" for any output but the
+// cable, the built-in one first.
 //
 // --list prints every process Core Audio knows. --plan taps nothing: it
 // prints what a recording of the target would use, one tab-separated line
@@ -22,6 +41,7 @@
 //   playing <device>                    the device they play to
 //   default <device>                    the default output device
 //   clock <device>                      the device the recording runs at
+//   cable <device>                      VB-Cable
 
 import AudioToolbox
 import CoreAudio
@@ -39,6 +59,10 @@ struct Options {
     var keepAwake = false
     var list = false
     var plan = false
+    var cable: String?
+    var back: String?
+    var getRoute = false
+    var setRoute: String?
 }
 
 func parseOptions() -> Options {
@@ -53,6 +77,10 @@ func parseOptions() -> Options {
         case "--keep-awake": o.keepAwake = true
         case "--list": o.list = true
         case "--plan": o.plan = true
+        case "--cable": if let v = args.next() { o.cable = v }
+        case "--back": if let v = args.next() { o.back = v }
+        case "--get-route": o.getRoute = true
+        case "--set-route": if let v = args.next() { o.setRoute = v }
         default:
             fputs("spytify-tap: unknown argument \(a)\n", stderr)
             exit(2)
@@ -192,16 +220,235 @@ func describe(_ dev: AudioObjectID?) -> String {
     return "\(uid)\t\(Int(rate))\t\(string(dev, kAudioObjectPropertyName) ?? "")"
 }
 
+// A device's transport type as Core Audio gives it, such as
+// kAudioDeviceTransportTypeBluetooth; 0 when the device gives none. It is
+// the one reader of it: transport says it in the tap line, and
+// fallbackOutput chooses an output by it.
+func transportCode(_ dev: AudioObjectID) -> UInt32 {
+    scalar(dev, kAudioDevicePropertyTransportType, UInt32(0)) ?? 0
+}
+
 // A device's transport type, Core Audio's four-character code without its
 // trailing spaces, such as "usb" or "blue" for Bluetooth, which the tap line
 // ends with and the recorder reads; nil when the device gives none, or a code
 // of other characters than letters and digits. It never names the device.
 func transport(_ dev: AudioObjectID) -> String? {
-    guard let code: UInt32 = scalar(dev, kAudioDevicePropertyTransportType, UInt32(0)), code != 0 else { return nil }
+    let code = transportCode(dev)
+    guard code != 0 else { return nil }
     let bytes = ([24, 16, 8, 0] as [UInt32]).map { UInt8(truncatingIfNeeded: code >> $0) }
     let s = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
     guard !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
     return s
+}
+
+func failure(_ status: OSStatus, _ text: String) -> NSError {
+    NSError(domain: "spytify-tap", code: Int(status), userInfo: [NSLocalizedDescriptionKey: text])
+}
+
+// MARK: - Output
+
+// stdoutGone is set once spytifyd no longer reads what the helper writes: it
+// is gone, and the helper ends. FileHandle.write would raise instead, and
+// end the helper before it could give the user's output back.
+var stdoutGone = false
+
+func emit(_ bytes: UnsafeRawBufferPointer) {
+    guard var p = bytes.baseAddress else { return }
+    var left = bytes.count
+    while left > 0 && !stdoutGone {
+        let n = Darwin.write(STDOUT_FILENO, p, left)
+        if n > 0 {
+            p += n
+            left -= n
+        } else if n < 0 && errno == EINTR {
+            continue
+        } else {
+            stdoutGone = true
+        }
+    }
+}
+
+// MARK: - Virtual output (player.protect_output)
+
+func allDevices() -> [AudioObjectID] {
+    objectList(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices)
+}
+
+func deviceUID(_ dev: AudioObjectID) -> String? { string(dev, kAudioDevicePropertyDeviceUID) }
+
+func findDevice(_ uid: String) -> AudioObjectID? { allDevices().first { deviceUID($0) == uid } }
+
+func hasOutput(_ dev: AudioObjectID) -> Bool {
+    !objectList(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput).isEmpty
+}
+
+func nominalRate(_ dev: AudioObjectID) -> Float64 { scalar(dev, kAudioDevicePropertyNominalSampleRate, Float64(0)) ?? 0 }
+
+// VB-Cable, VB-Audio's virtual cable: one device that gives on its input
+// what reaches its output.
+func findCable() -> AudioObjectID? {
+    allDevices().first { dev in
+        let name = (string(dev, kAudioObjectPropertyName) ?? "").lowercased()
+        let maker = (string(dev, kAudioObjectPropertyManufacturer) ?? "").lowercased()
+        return hasOutput(dev) && (name.hasPrefix("vb-cable") || (maker.contains("vb-audio") && name.contains("cable")))
+    }
+}
+
+// An output for the user that is not the cable, when theirs is gone: the
+// built-in one first. Aggregate and virtual devices are nobody's speakers.
+func fallbackOutput(not cable: AudioObjectID?) -> AudioObjectID? {
+    let skip = [UInt32(kAudioDeviceTransportTypeAggregate), UInt32(kAudioDeviceTransportTypeVirtual)]
+    let outputs = allDevices().filter { $0 != cable && hasOutput($0) && !skip.contains(transportCode($0)) }
+    return outputs.first { transportCode($0) == UInt32(kAudioDeviceTransportTypeBuiltIn) } ?? outputs.first
+}
+
+func setDefaultOutput(_ dev: AudioObjectID) -> OSStatus {
+    var addr = address(kAudioHardwarePropertyDefaultOutputDevice)
+    var id = dev
+    return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+}
+
+// setRoute makes the output uid the default one, "-" for any output but the
+// cable, and waits up to a second for the system to say so.
+func setRoute(_ uid: String) -> Bool {
+    let cable = findCable()
+    let dev = uid == "-" ? fallbackOutput(not: cable) : findDevice(uid).flatMap { hasOutput($0) ? $0 : nil }
+    guard let dev else {
+        log(uid == "-" ? "no output but the virtual cable" : "no such output")
+        return false
+    }
+    let status = setDefaultOutput(dev)
+    guard status == noErr else {
+        log("the default output could not be set (\(status))")
+        return false
+    }
+    var tries = 0
+    while defaultOutputDevice() != dev && tries < 20 {
+        pause(0.05)
+        tries += 1
+    }
+    guard defaultOutputDevice() == dev else {
+        log("the default output did not change")
+        return false
+    }
+    return true
+}
+
+// giveBack makes the output the user had the default one again, unless they
+// chose another one meanwhile.
+func giveBack(_ back: String, cable: String) {
+    guard let c = findDevice(cable), defaultOutputDevice() == c else { return }
+    if !setRoute(back) && back != "-" { _ = setRoute("-") }
+}
+
+// Loopback plays what reaches the cable on the user's output, so that the
+// player and the other apps are still heard: a tap of every process on the
+// cable but this one, in a private aggregate device run by that output, which
+// Core Audio resamples the tap to and keeps in step with (drift
+// compensation). Nothing changes the cable's rate, which the recording runs
+// at. The tap's channels are read as Recorder reads its own.
+final class Loopback {
+    let device: AudioObjectID
+    let rate: Float64
+    let tapID: AudioObjectID
+    let aggregateID: AudioObjectID
+    var procID: AudioDeviceIOProcID?
+    let since = Date()
+    // calls counts the aggregate's IO cycles: none means nothing is heard.
+    var calls = 0
+
+    init(cable: String, device: AudioObjectID) throws {
+        guard let out = deviceUID(device) else { throw failure(1, "the output has no UID") }
+        self.device = device
+        rate = nominalRate(device)
+        let me = audioProcesses().filter { $0.pid == ownPID }.map(\.object)
+        let desc = CATapDescription(excludingProcesses: me, deviceUID: cable, stream: 0)
+        desc.uuid = UUID()
+        desc.name = "spytify-hear"
+        desc.isPrivate = true
+        var tap = AudioObjectID(0)
+        var status = AudioHardwareCreateProcessTap(desc, &tap)
+        guard status == noErr else { throw failure(status, "AudioHardwareCreateProcessTap failed (\(status))") }
+        tapID = tap
+        let description: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "spytify-hear",
+            kAudioAggregateDeviceUIDKey: "org.spytify.hear." + UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceMainSubDeviceKey: out,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: out]],
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapDriftCompensationKey: true, kAudioSubTapUIDKey: desc.uuid.uuidString]],
+        ]
+        var agg = AudioObjectID(0)
+        status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &agg)
+        guard status == noErr else {
+            AudioHardwareDestroyProcessTap(tap)
+            throw failure(status, "AudioHardwareCreateAggregateDevice failed (\(status))")
+        }
+        aggregateID = agg
+    }
+
+    // start runs the IO block on the device's own thread, as an output needs.
+    func start() throws {
+        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil) { [self] _, input, _, output, _ in
+            calls &+= 1
+            play(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)), into: UnsafeMutableAudioBufferListPointer(output))
+        }
+        guard status == noErr, let proc = procID else { throw failure(status, "AudioDeviceCreateIOProcIDWithBlock failed (\(status))") }
+        let running = AudioDeviceStart(aggregateID, proc)
+        guard running == noErr else { throw failure(running, "AudioDeviceStart failed (\(running))") }
+    }
+
+    func stop() {
+        if let proc = procID {
+            AudioDeviceStop(aggregateID, proc)
+            AudioDeviceDestroyIOProcID(aggregateID, proc)
+        }
+        AudioHardwareDestroyAggregateDevice(aggregateID)
+        AudioHardwareDestroyProcessTap(tapID)
+    }
+}
+
+// sample is a channel's sample in a buffer list, counting the channels of
+// every buffer in turn; 0 past its end.
+func sample(_ list: UnsafeMutableAudioBufferListPointer, _ channel: Int, _ frame: Int) -> Float {
+    var c = channel
+    for b in list {
+        let n = Int(b.mNumberChannels)
+        if c < n {
+            guard let data = b.mData?.assumingMemoryBound(to: Float.self), frame < Int(b.mDataByteSize) / (MemoryLayout<Float>.size * n) else { return 0 }
+            return data[frame * n + c]
+        }
+        c -= n
+    }
+    return 0
+}
+
+// play copies the tap's channels to the output's, both mixed for an output
+// of one channel, and silence to the channels the tap has not.
+func play(_ input: UnsafeMutableAudioBufferListPointer, into output: UnsafeMutableAudioBufferListPointer) {
+    let inChannels = input.reduce(0) { $0 + Int($1.mNumberChannels) }
+    let outChannels = output.reduce(0) { $0 + Int($1.mNumberChannels) }
+    var first = 0
+    for b in output {
+        let n = Int(b.mNumberChannels)
+        defer { first += n }
+        guard n > 0, let data = b.mData?.assumingMemoryBound(to: Float.self) else { continue }
+        let frames = Int(b.mDataByteSize) / (MemoryLayout<Float>.size * n)
+        for f in 0..<frames {
+            for k in 0..<n {
+                let c = first + k
+                var v: Float = 0
+                if outChannels == 1 && inChannels >= 2 {
+                    v = (sample(input, 0, f) + sample(input, 1, f)) / 2
+                } else if c < inChannels {
+                    v = sample(input, c, f)
+                }
+                data[f * n + k] = v
+            }
+        }
+    }
 }
 
 final class Recorder {
@@ -263,7 +510,6 @@ final class Recorder {
     func start() throws {
         let channels = Int(format.mChannelsPerFrame)
         let nonInterleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
-        let stdout = FileHandle.standardOutput
         let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { [self] _, input, _, _, _ in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             guard buffers.count > 0 else { return }
@@ -271,7 +517,7 @@ final class Recorder {
                 // One buffer, already interleaved.
                 let b = buffers[0]
                 if let data = b.mData, b.mDataByteSize > 0 {
-                    stdout.write(Data(bytes: data, count: Int(b.mDataByteSize)))
+                    emit(UnsafeRawBufferPointer(start: data, count: Int(b.mDataByteSize)))
                 }
                 return
             }
@@ -281,11 +527,11 @@ final class Recorder {
                 guard let p = b.mData?.assumingMemoryBound(to: Float.self) else { continue }
                 for i in 0..<frames { interleaved[i * channels + c] = p[i] }
             }
-            interleaved.withUnsafeBytes { stdout.write(Data($0)) }
+            interleaved.withUnsafeBytes(emit)
         }
         guard status == noErr, let proc = procID else { throw NSError(domain: "spytify-tap", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "AudioDeviceCreateIOProcIDWithBlock failed (\(status))"]) }
         let header = "SPYTIFY-TAP f32le \(Int(rate)) \(channels)\n"
-        stdout.write(header.data(using: .utf8)!)
+        Array(header.utf8).withUnsafeBytes(emit)
         let started = AudioDeviceStart(aggregateID, proc)
         guard started == noErr else { throw NSError(domain: "spytify-tap", code: Int(started), userInfo: [NSLocalizedDescriptionKey: "AudioDeviceStart failed (\(started))"]) }
     }
@@ -323,6 +569,14 @@ if options.list {
     }
     exit(0)
 }
+if options.getRoute {
+    print("cable " + (findCable().flatMap(deviceUID) ?? "-"))
+    print("plays " + (defaultOutputDevice().flatMap(deviceUID) ?? "-"))
+    exit(0)
+}
+if let uid = options.setRoute {
+    exit(setRoute(uid) ? 0 : 1)
+}
 if options.bundleIDs.isEmpty && options.names.isEmpty && options.pids.isEmpty {
     log("give at least one --bundle-id, --name or --pid")
     exit(2)
@@ -334,6 +588,7 @@ if options.plan {
     print("playing\t" + describe(playerOutputDevice(objects)))
     print("default\t" + describe(defaultOutputDevice()))
     print("clock\t" + describe(clockDevice(objects)))
+    print("cable\t" + describe(findCable()))
     exit(0)
 }
 
@@ -343,18 +598,83 @@ if options.plan {
 let awake: NSObjectProtocol? = options.keepAwake ? ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Spytify is recording") : nil
 
 var recorder: Recorder?
+var loopback: Loopback?
 func shutdown(_ code: Int32) -> Never {
+    loopback?.stop()
     recorder?.stop()
     exit(code)
 }
 for s in [SIGINT, SIGTERM, SIGHUP] {
-    signal(s) { _ in recorder?.stop(); exit(0) }
+    signal(s) { _ in loopback?.stop(); recorder?.stop(); exit(0) }
 }
+
+// unheard is set once the cable could not be played on the user's output:
+// the output is given back, and this run does not try again.
+var unheard = false
+var said = ""
+func say(_ s: String) {
+    if s != said { log(s); said = s }
+}
+
+// hearOn is the output the cable is played on: --back, or another one while
+// it is gone.
+func hearOn(_ cable: String) -> AudioObjectID? {
+    let c = findDevice(cable)
+    if let back = options.back, back != "-", let own = findDevice(back), own != c, hasOutput(own) { return own }
+    return fallbackOutput(not: c)
+}
+
+// tend ends the helper once spytifyd is gone, giving the user's output back
+// with --cable. With --cable, it also keeps what reaches the cable heard,
+// on the output the user had or another while that one is gone. It runs
+// between the helper's other checks.
+func tend() {
+    if stdoutGone || getppid() == 1 {
+        if let cable = options.cable, let back = options.back { giveBack(back, cable: cable) }
+        shutdown(0)
+    }
+    guard let cable = options.cable, !unheard else { return }
+    guard let back = options.back else {
+        say("the player is not played again: the virtual cable was the system's output before the session, where nobody hears it")
+        return
+    }
+    let want = hearOn(cable)
+    if let l = loopback, l.device != want || nominalRate(l.device) != l.rate {
+        l.stop()
+        loopback = nil
+    }
+    guard let want else {
+        say("the player cannot be heard: no output but the virtual cable")
+        return
+    }
+    if loopback == nil {
+        do {
+            let l = try Loopback(cable: cable, device: want)
+            do { try l.start() } catch { l.stop(); throw error }
+            loopback = l
+            say(deviceUID(want) == back ? "the player is heard on the output it had" : "the player is heard on another output: the one it had is gone")
+        } catch {
+            log("the player cannot be heard: \(error.localizedDescription); the system's output is given back, and the session records as before")
+            unheard = true
+            giveBack(back, cable: cable)
+            return
+        }
+    }
+    if let l = loopback, l.calls == 0, Date().timeIntervalSince(l.since) > 3 {
+        log("the player is not heard: no audio came from the virtual cable in 3 s; the system's output is given back, and the session records as before")
+        l.stop()
+        loopback = nil
+        unheard = true
+        giveBack(back, cable: cable)
+    }
+}
+tend()
 
 var waiting = false
 var current: Set<AudioObjectID> = []
 var device: AudioObjectID?
 while recorder == nil {
+    tend()
     let found = targets(options)
     if found.isEmpty {
         if !waiting { log("waiting for the target's audio"); waiting = true }
@@ -384,6 +704,7 @@ let startRate = recorder!.rate
 let startDefault = defaultOutputDevice()
 while true {
     pause(0.5)
+    tend()
     let found = targets(options).map(\.object)
     let now = Set(found)
     let fmt: AudioStreamBasicDescription? = scalar(recorder!.tapID, kAudioTapPropertyFormat, AudioStreamBasicDescription())

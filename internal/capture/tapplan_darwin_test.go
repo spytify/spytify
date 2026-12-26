@@ -127,3 +127,44 @@ func TestTapClocksOnThePlayersDevice(t *testing.T) {
 		t.Fatal("the clock is not the default output afplay plays to")
 	}
 }
+
+// spytify-tap reads VB-Cable and the default output, makes no output that
+// does not exist the default one, and keeps the default output it is asked
+// to keep. None of this taps, so it needs no permission. CI's Mac has no
+// VB-Cable: its cable is "-", and the session would record as before.
+func TestTheHelperReadsAndKeepsTheDefaultOutput(t *testing.T) {
+	if !TapSupported(MacOSVersion()) {
+		t.Skip("macOS older than 14.2")
+	}
+	helper := buildTap(t)
+	route := Route{Helper: helper}
+	cable, plays, err := NewRouter().read(route, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("cable %s, default output %s", cable, plays)
+
+	if _, err := routeCmd(helper, 0, "--set-route", "org.spytify.no-such-output"); err == nil {
+		t.Error("an output that does not exist was made the default one")
+	}
+	if _, now, err := NewRouter().read(route, 0); err != nil || now != plays {
+		t.Errorf("the default output moved from %s to %s (%v)", plays, now, err)
+	}
+	if plays != "-" && plays != cable {
+		if _, err := routeCmd(helper, 0, "--set-route", plays); err != nil {
+			t.Errorf("the default output could not be kept: %v", err)
+		}
+		if _, now, err := NewRouter().read(route, 0); err != nil || now != plays {
+			t.Errorf("the default output moved from %s to %s (%v)", plays, now, err)
+		}
+	}
+
+	plan, out := tapPlan(t, helper, "--pid", strconv.Itoa(os.Getpid()))
+	want := cable
+	if want == "-" {
+		want = ""
+	}
+	if got, ok := plan["cable"]; !ok || got != want {
+		t.Errorf("--plan's cable is not %q:\n%s", cable, out)
+	}
+}

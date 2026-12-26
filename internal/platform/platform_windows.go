@@ -5,7 +5,6 @@ package platform
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
@@ -43,27 +42,6 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 		return routed{Helper: c, back: func() { router.Restore(route, pidOf(t)) }}, m, nil
 	}
 	return c, m, nil
-}
-
-// router is the one route there is: a session's, or what a crash left.
-var router = capture.NewRouter()
-
-// routed is a capture that gives the player its own output back when it
-// closes.
-type routed struct {
-	*capture.Helper
-	back func()
-}
-
-func (r routed) Close() error {
-	err := r.Helper.Close()
-	r.back()
-	return err
-}
-
-func (b Backends) route() (capture.Route, bool) {
-	helper, err := capture.FindTapHelper(b.TapHelper)
-	return capture.Route{Helper: helper, State: filepath.Join(b.StateDir, "route.json"), Logf: b.logf}, err == nil && b.StateDir != ""
 }
 
 // pidOf is the player's, 0 when it does not run.
