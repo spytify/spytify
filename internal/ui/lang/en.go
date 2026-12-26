@@ -194,6 +194,16 @@ const (
 	NoTrayIcons     = "This desktop shows no tray icons: closing quits. On GNOME, the AppIndicator and KStatusNotifierItem Support extension adds them."
 )
 
+// VB-CABLE, which one setting needs on Windows, before Spytify installs it.
+const (
+	CableTitle   = "Install VB-CABLE?"
+	CableText    = "Spytify records through VB-CABLE, a virtual sound device by VB-Audio. It is donationware: all contributions are welcome.\n\nWindows will ask for your permission, then to allow its driver."
+	CableSite    = "www.vb-cable.com"
+	CableInstall = "Install"
+	CableNotNow  = "Not now"
+	CableRestart = "VB-CABLE is installed, but Windows does not show it yet. Restart the computer to use it."
+)
+
 // The player the recorder records, in Settings and while the recorder is
 // not running.
 const (

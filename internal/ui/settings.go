@@ -327,7 +327,19 @@ func (s *settingsScreen) newField(d *settings.Def) *field {
 	var under fyne.CanvasObject
 	switch d.Kind {
 	case settings.KindBool:
-		t := newToggle(func(b bool) { s.apply(key, b) })
+		var t *toggle
+		t = newToggle(func(b bool) {
+			if b && !s.rendering && s.offerCable(key, func(ok bool) {
+				if ok {
+					s.apply(key, true)
+				} else {
+					t.SetOn(false)
+				}
+			}) {
+				return
+			}
+			s.apply(key, b)
+		})
 		f.set = func(v any) { b, _ := v.(bool); t.SetOn(b) }
 		f.input = t
 	case settings.KindEnum, settings.KindIntEnum:

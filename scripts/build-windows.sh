@@ -106,6 +106,8 @@ It is donationware: all contributions are welcome.
 These are the files of its package, unchanged:
   $vbcable_url
 NOTE
+  # The app runs this file as an administrator, and none other.
+  ldflags="$ldflags -X github.com/spytify/spytify/internal/cable.setupSum=$(sha256 "$out/vbcable/VBCABLE_Setup_x64.exe")"
 fi
 
 export GOOS=windows GOARCH=amd64
