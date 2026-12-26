@@ -24,8 +24,15 @@ struct Source {
   DWORD pid = 0;
   Output device;
   // routed is the device the player was sent to (route.h), empty for none:
-  // where it will play, while it plays to none.
+  // where it will play, while it plays to none (routedTo).
   std::wstring routed;
+  // waitSession, for --wait-session, ends the recording as soon as the
+  // player's own process has an audio session, one it had by the time this
+  // run started included: spytifyd could not send it to the cable before,
+  // and asks again for the next run. A session of another process of its
+  // tree does not end it: Windows would still give no output for the
+  // player, and the next run would end at once again.
+  bool waitSession = false;
   std::wstring defaultAtStart;
   std::atomic<bool> changed{false};
 };
@@ -41,7 +48,7 @@ static DWORD pickRate(Source &s, DWORD given) {
     std::wstring playing;
     std::vector<std::wstring> sessions;
     treeDevices(devices, processTree(s.pid), playing, sessions);
-    if (playing.empty()) playing = s.routed;
+    if (playing.empty()) playing = routedTo(s.routed, sessions);
     std::wstring id = playerDevice(playing, sessions, byDefault.id);
     if (!id.empty()) deviceOutput(devices, id, player);
     devices->Release();
@@ -82,7 +89,11 @@ static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const s
   Output byDefault, now;
   treeDevices(devices, tree, playing, sessions, &volume);
   active = !playing.empty();
-  if (!active) playing = s.routed;
+  if (s.waitSession && hasSession(devices, s.pid)) {
+    fprintf(stderr, "spytify-tap: process %lu has an audio session now\n", (unsigned long)s.pid);
+    return true;
+  }
+  if (!active) playing = routedTo(s.routed, sessions);
   defaultOutput(devices, byDefault);
   if (moved(playing, s.device.id, byDefault.id, s.defaultAtStart)) {
     fprintf(stderr, "spytify-tap: the output device of process %lu changed\n", (unsigned long)s.pid);

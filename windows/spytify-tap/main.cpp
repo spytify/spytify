@@ -14,12 +14,15 @@
 // player's volume in the Volume Mixer, "volume 0.850", when first read and
 // each time it changes, so spytifyd starts nothing else to read it.
 //
-// Usage: spytify-tap.exe --pid <pid> [--rate <Hz>] [--cable <id> [--back <id|->]]
+// Usage: spytify-tap.exe --pid <pid> [--rate <Hz>] [--cable <id> [--back <id|->] | --wait-session]
 // --rate asks for another rate than the device's. --cable names the virtual
 // cable the player was sent to: nobody hears it there, so what is recorded is
-// also played to the default output (speaker.h). --back is the output the
-// player had: the helper gives it back when spytifyd is gone, crashed or
-// killed, which closes the pipe.
+// also played to the output it had, --back, - for the default one
+// (speaker.h). Without --back, the user had put it on the cable, and it stays
+// unheard. The helper gives --back back when spytifyd is gone, crashed or
+// killed, which closes the pipe. --wait-session ends the run, with status 3,
+// once a player that had no audio session has one: spytifyd sends it to the
+// cable for the next run.
 // Exit status: 0 when spytifyd closes the pipe, 2 for bad arguments, 3 when
 // the process ended, plays to another device, or its device's mix rate
 // changed (spytifyd looks for the player again and starts this again at
@@ -30,8 +33,9 @@
 // in the Volume Mixer, and exits 4 when the tree has no session yet.
 //
 // spytify-tap.exe --pid <pid> --get-route prints the virtual cable and the
-// output chosen for the player in the Volume Mixer; --set-route <id|->
-// chooses it, - for the default (route.h).
+// output chosen for the player in the Volume Mixer, and exits 4 when the
+// player has no audio session yet; --set-route <id|-> chooses it, - for the
+// default (route.h).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -304,13 +308,22 @@ static void treeDevices(IMMDeviceEnumerator *devices, const std::set<DWORD> &tre
   });
 }
 
+// hasSession says whether the process itself, not another of its tree, has
+// an audio session: Windows gives the output of a process that has one
+// (getRoute).
+static bool hasSession(IMMDeviceEnumerator *devices, DWORD pid) {
+  bool found = false;
+  eachSession(devices, std::set<DWORD>{pid}, [&](IMMDevice *, IAudioSessionControl *) { found = true; });
+  return found;
+}
+
 // The output the rate comes from: Source, pickRate and sourceChanged.
 #include "source.h"
 
 // The output Windows' Volume Mixer has for the player: getRoute, setRoute.
 #include "route.h"
 
-// Plays what is recorded to the default output: Speaker.
+// Plays what is recorded to the output the player had: Speaker.
 #include "speaker.h"
 
 // What wakes the follower: Wake, Watched and recheck.
@@ -363,7 +376,7 @@ int wmain(int argc, wchar_t **argv) {
   #include "stderr.inc"
   DWORD pid = 0;
   DWORD given = 0;
-  bool badRate = false, getVolume = false, setVolume = false, askRoute = false;
+  bool badRate = false, getVolume = false, setVolume = false, askRoute = false, waitSession = false;
   const wchar_t *newRoute = nullptr, *cable = nullptr, *back = nullptr;
   float volume = 0;
   for (int i = 1; i < argc; i++) {
@@ -371,6 +384,8 @@ int wmain(int argc, wchar_t **argv) {
       getVolume = true;
     } else if (wcscmp(argv[i], L"--get-route") == 0) {
       askRoute = true;
+    } else if (wcscmp(argv[i], L"--wait-session") == 0) {
+      waitSession = true;
     } else if (i + 1 < argc && wcscmp(argv[i], L"--set-route") == 0) {
       newRoute = argv[++i];
     } else if (i + 1 < argc && wcscmp(argv[i], L"--cable") == 0) {
@@ -388,7 +403,7 @@ int wmain(int argc, wchar_t **argv) {
     }
   }
   if (pid == 0 || badRate || (setVolume && (volume < 0 || volume > 1))) {
-    fprintf(stderr, "usage: spytify-tap.exe --pid <pid> [--rate <Hz>] [--cable <id> [--back <id|->]] | --get-volume | --set-volume <0..1> | --get-route | --set-route <id|->\n");
+    fprintf(stderr, "usage: spytify-tap.exe --pid <pid> [--rate <Hz>] [--cable <id> [--back <id|->] | --wait-session] | --get-volume | --set-volume <0..1> | --get-route | --set-route <id|->\n");
     return 2;
   }
   if (getVolume || setVolume) return sessionVolume(pid, setVolume, volume);
@@ -406,6 +421,7 @@ int wmain(int argc, wchar_t **argv) {
   Source *source = new Source();
   source->pid = pid;
   if (cable) source->routed = cable;
+  source->waitSession = waitSession && !cable;
   const DWORD rate = pickRate(*source, given);
   if (given == 0) CloseHandle(CreateThread(nullptr, 0, followSource, source, 0, nullptr));
 
@@ -466,7 +482,7 @@ int wmain(int argc, wchar_t **argv) {
   // the next run of the helper plays it.
   const bool onCable = cable && _wcsicmp(source->device.id.c_str(), cable) == 0;
   if (cable && !onCable) fprintf(stderr, "spytify-tap: the player still plays to its own output; restart it to move it to the virtual cable\n");
-  Speaker *speaker = onCable ? new Speaker(cable, rate) : nullptr;
+  Speaker *speaker = onCable ? new Speaker(cable, back, rate) : nullptr;
   hr = client->Start();
   if (FAILED(hr)) return fail("IAudioClient::Start", hr);
   QueryPerformanceCounter(&now);

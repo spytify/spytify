@@ -3,12 +3,15 @@
 package capture
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 
@@ -36,10 +39,9 @@ func LoopbackSupported(build uint32) bool { return build >= 19041 }
 // player's process tree with WASAPI process loopback, at the mix rate of the
 // device it plays to, and exits with status 3 when that process ends or
 // that device changes, so the next run finds the player and the rate again.
-// cable, when given, sends the player to a virtual cable before each run and
-// returns its id, "" for none, and the output the helper gives back if
-// spytifyd dies.
-func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), cable func(pid int) (to, own string), logf func(format string, args ...any)) (*Helper, error) {
+// cable, when given, sends the player to a virtual cable before each run
+// (Router.Engage), and says how the helper plays it and gives it back.
+func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), cable func(pid int) Engaged, logf func(format string, args ...any)) (*Helper, error) {
 	helper, err := FindTapHelper(helperPath)
 	if err != nil {
 		return nil, err
@@ -51,12 +53,7 @@ func NewWindows(helperPath string, find func(target.Target) (target.Process, boo
 		}
 		a := []string{"--pid", strconv.Itoa(p.PID)}
 		if cable != nil {
-			if id, own := cable(p.PID); id != "" {
-				a = append(a, "--cable", id)
-				if own != "" {
-					a = append(a, "--back", own)
-				}
-			}
+			a = append(a, cable(p.PID).Args()...)
 		}
 		return a, true
 	}
@@ -64,10 +61,6 @@ func NewWindows(helperPath string, find func(target.Target) (target.Process, boo
 }
 
 func stopHelper(p *os.Process) error { return p.Kill() }
-
-// ErrNoSession means the player has not opened an audio session yet: it
-// has played nothing since it started.
-var ErrNoSession = errors.New("the player has no audio session yet")
 
 // SessionVolume reads the volume of the audio sessions of pid's process
 // tree: the player's slider in the Volume Mixer, from 0 to 1.
@@ -88,14 +81,24 @@ func SetSessionVolume(helper string, pid int, v float64) error {
 // NewRouter returns a Router that asks Windows through the capture helper.
 func NewRouter() *Router { return &Router{run: helperCmd} }
 
-// helperCmd runs the helper once for pid and returns what it prints.
+// helperTimeout is how long a run of helperCmd may take: it answers in a
+// tenth of a second, and a session waits for it before it records.
+var helperTimeout = 5 * time.Second
+
+// helperCmd runs the helper once for pid and returns what it prints. One
+// that takes longer than helperTimeout is ended.
 func helperCmd(helper string, pid int, args ...string) (string, error) {
-	cmd := proc.Command(helper, append([]string{"--pid", strconv.Itoa(pid)}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, helper, append([]string{"--pid", strconv.Itoa(pid)}, args...)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var ee *exec.ExitError
 	switch {
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("%s %s gave no answer in %v", filepath.Base(helper), args[0], helperTimeout)
 	case errors.As(err, &ee) && ee.ExitCode() == 4:
 		return "", ErrNoSession
 	case err != nil:

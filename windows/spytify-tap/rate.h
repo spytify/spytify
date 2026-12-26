@@ -1,5 +1,6 @@
 // The rate spytify-tap.exe records at, and when it must start again at
-// another. Nothing here calls Windows, so this computer's C++ compiler tests
+// another; the output that plays again what goes to the virtual cable.
+// Nothing here calls Windows, so this computer's C++ compiler tests
 // it (internal/capture/taprate_test.go).
 //
 // Windows converts the player's audio to the mix rate of the output device
@@ -11,6 +12,7 @@
 
 #pragma once
 
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -44,6 +46,43 @@ inline std::wstring playerDevice(const std::wstring &playing, const std::vector<
     if (id == byDefault) return id;
   }
   return sessions.empty() ? std::wstring() : sessions.front();
+}
+
+// sameId says whether two endpoint ids name the same device: Windows writes
+// their hex digits in either case.
+inline bool sameId(const std::wstring &a, const std::wstring &b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    if (std::towlower(a[i]) != std::towlower(b[i])) return false;
+  }
+  return true;
+}
+
+// routedTo is where a player that plays to no device will play, for
+// playerDevice: the device it was sent to (route.h, empty for none) when it
+// has no audio session yet, or has one there. A paused player whose
+// sessions are all on another device still has the stream it opened there,
+// and plays there again: empty leaves it to its sessions.
+inline std::wstring routedTo(const std::wstring &routed, const std::vector<std::wstring> &sessions) {
+  if (routed.empty() || sessions.empty()) return routed;
+  for (const std::wstring &id : sessions) {
+    if (sameId(id, routed)) return routed;
+  }
+  return std::wstring();
+}
+
+// hearOn is the output that plays again what the player plays to the
+// virtual cable (speaker.h): the one it had, own, an endpoint id or "-" for
+// the default output, byDefault. An own output that is gone (there false)
+// gives the default one, where Windows would play the player. Empty when
+// nothing is played again: the user had put the player on the cable (own
+// empty, or the cable itself), so nobody heard it, or the output to play to
+// is the cable.
+inline std::wstring hearOn(const std::wstring &own, bool there, const std::wstring &cable, const std::wstring &byDefault) {
+  if (own.empty() || sameId(own, cable)) return std::wstring();
+  const std::wstring &to = own != L"-" && there ? own : byDefault;
+  if (sameId(to, cable)) return std::wstring();
+  return to;
 }
 
 // moved says whether the player left the device the rate came from: it plays

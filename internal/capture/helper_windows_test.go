@@ -35,7 +35,8 @@ func TestMain(m *testing.M) {
 //   - burst: its header and 10 s of silence at once, then nothing;
 //   - says: its first run fails, its second sees the player end, its
 //     third says the rate it records at and streams;
-//   - last-lines: writes 300 lines on stderr as it exits 1.
+//   - last-lines: writes 300 lines on stderr as it exits 1;
+//   - hang: answers nothing for 30 s.
 //
 // says and last-lines count their runs in the file SPYTIFY_FAKE_TAP_RUNS.
 func fakeTap(mode string) int {
@@ -93,6 +94,9 @@ func fakeTap(mode string) int {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+	case "hang":
+		time.Sleep(30 * time.Second)
+		return 0
 	case "burst":
 		os.Stdout.WriteString(header)
 		if _, err := os.Stdout.Write(make([]byte, 1000*len(chunk))); err != nil {
@@ -400,5 +404,30 @@ func TestTheHelpersLastLinesAreKept(t *testing.T) {
 		if last, want := lines[len(lines)-1], fmt.Sprintf("run %d line 300", run); last != want {
 			t.Fatalf("run %d ended: its last line kept is %q, want %q", run, last, want)
 		}
+	}
+}
+
+// A run of the helper that never answers is ended: a session waits for the
+// player's route before it records, and its end for the output given back.
+func TestAHelperThatGivesNoAnswerIsEnded(t *testing.T) {
+	t.Setenv("SPYTIFY_FAKE_TAP", "hang")
+	defer func(d time.Duration) { helperTimeout = d }(helperTimeout)
+	helperTimeout = 300 * time.Millisecond
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() {
+		_, err := helperCmd(os.Args[0], 1, "--get-route")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "gave no answer") {
+			t.Errorf("a helper that gave no answer: %v", err)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("ended after %v", d)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting for the helper after 20 s")
 	}
 }
