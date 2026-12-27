@@ -15,12 +15,19 @@ const (
 )
 
 // WAVWriter streams PCM to a WAV file and fixes the header sizes on Close.
+// It holds up to wavBuffer bytes before it writes them. What a failed
+// write did not put in the file stays held, for the same file opened
+// again (Reopen).
 type WAVWriter struct {
 	f      File
-	w      *bufio.Writer
+	buf    []byte
 	format Format
 	frames int64
+	// put is how many bytes the file took, its header's included.
+	put int64
 }
+
+const wavBuffer = 1 << 20
 
 // File is what a WAVWriter writes to: an *os.File, or, in tests, one whose
 // writes fail as a full disk's do.
@@ -39,17 +46,15 @@ func CreateWAV(path string, format Format) (*WAVWriter, error) {
 	return NewWAV(f, format)
 }
 
-// NewWAV writes a header for format to f, which the writer then owns.
+// NewWAV starts a WAV of format in f, which the writer then owns. Its
+// header is written with the first frames.
 func NewWAV(f File, format Format) (*WAVWriter, error) {
-	w := &WAVWriter{f: f, w: bufio.NewWriterSize(f, 1<<20), format: format}
-	if err := w.header(0); err != nil {
-		f.Close()
-		return nil, err
-	}
+	w := &WAVWriter{f: f, buf: make([]byte, 0, wavBuffer), format: format}
+	w.buf = append(w.buf, w.header(0)...)
 	return w, nil
 }
 
-func (w *WAVWriter) header(dataBytes uint32) error {
+func (w *WAVWriter) header(dataBytes uint32) []byte {
 	tag := uint16(wavPCM)
 	if w.format.Sample == F32LE {
 		tag = wavFloat
@@ -68,26 +73,60 @@ func (w *WAVWriter) header(dataBytes uint32) error {
 	binary.LittleEndian.PutUint16(h[34:], uint16(w.format.Sample.Bytes()*8))
 	copy(h[36:], "data")
 	binary.LittleEndian.PutUint32(h[40:], dataBytes)
-	_, err := w.w.Write(h)
-	return err
+	return h
 }
 
-// Write appends whole frames.
+// Write appends whole frames. The frames are the writer's even when the
+// file refuses them: they stay held for Reopen.
 func (w *WAVWriter) Write(b []byte) (int, error) {
 	if len(b)%w.format.FrameBytes() != 0 {
 		return 0, fmt.Errorf("pcm: write of %d bytes is not a whole number of %d-byte frames", len(b), w.format.FrameBytes())
 	}
-	n, err := w.w.Write(b)
-	w.frames += int64(n / w.format.FrameBytes())
-	return n, err
+	w.frames += int64(len(b) / w.format.FrameBytes())
+	if len(w.buf)+len(b) <= cap(w.buf) {
+		w.buf = append(w.buf, b...)
+		return len(b), nil
+	}
+	if err := w.flush(); err != nil {
+		w.buf = append(w.buf, b...)
+		return len(b), err
+	}
+	if len(b) < cap(w.buf) {
+		w.buf = append(w.buf, b...)
+		return len(b), nil
+	}
+	n, err := w.f.Write(b)
+	w.put += int64(n)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		w.buf = append(w.buf, b[n:]...)
+	}
+	return len(b), err
+}
+
+// flush writes what is held; what the file does not take stays held.
+func (w *WAVWriter) flush() error {
+	if len(w.buf) == 0 {
+		return nil
+	}
+	n, err := w.f.Write(w.buf)
+	w.put += int64(n)
+	if err == nil && n < len(w.buf) {
+		err = io.ErrShortWrite
+	}
+	w.buf = w.buf[:copy(w.buf, w.buf[n:])]
+	return err
 }
 
 // Path is the file being written.
 func (w *WAVWriter) Path() string { return w.f.Name() }
 
-// Close flushes and patches the RIFF and data sizes.
+// Close flushes and patches the RIFF and data sizes. After a failed Close,
+// Reopen and Close again finish the same file.
 func (w *WAVWriter) Close() error {
-	if err := w.w.Flush(); err != nil {
+	if err := w.flush(); err != nil {
 		w.f.Close()
 		return err
 	}
@@ -96,16 +135,45 @@ func (w *WAVWriter) Close() error {
 		w.f.Close()
 		return err
 	}
-	w.w.Reset(w.f)
-	if err := w.header(data); err != nil {
-		w.f.Close()
-		return err
-	}
-	if err := w.w.Flush(); err != nil {
+	if _, err := w.f.Write(w.header(data)); err != nil {
 		w.f.Close()
 		return err
 	}
 	return w.f.Close()
+}
+
+// Reopen goes on in f, the writer's file opened again once its handle
+// broke, as a share that dropped or a drive that was dismounted leaves it
+// while the file itself is back: what the file took stays, and what it did
+// not is written now. A file that holds less than it took is refused and
+// closed, and the writer keeps its old one. Either way, f is the writer's.
+func (w *WAVWriter) Reopen(f File) error {
+	if err := w.resume(f); err != nil {
+		f.Close()
+		return err
+	}
+	_ = w.f.Close()
+	w.f = f
+	return w.flush()
+}
+
+// resume puts f where the writer stopped in it.
+func (w *WAVWriter) resume(f File) error {
+	end, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	if end < w.put {
+		return fmt.Errorf("pcm: %s holds %d bytes of the %d written to it", f.Name(), end, w.put)
+	}
+	if t, ok := f.(interface{ Truncate(int64) error }); ok && end > w.put {
+		// A write that failed may have left part of itself.
+		if err := t.Truncate(w.put); err != nil {
+			return err
+		}
+	}
+	_, err = f.Seek(w.put, io.SeekStart)
+	return err
 }
 
 // ReadWAV loads a 16-bit PCM or 32-bit float WAV file.
