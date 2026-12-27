@@ -469,12 +469,15 @@ type PlayerOutput struct {
 	Default bool `json:"default,omitempty"`
 	// Kind is what the output is, on Windows: speakers, line, headphones,
 	// headset, handset, microphone, digital, spdif, display (HDMI or
-	// DisplayPort), network or unknown.
+	// DisplayPort), network or unknown. On macOS, only display, for an
+	// HDMI or DisplayPort output.
 	Kind string `json:"kind,omitempty"`
-	// Bus is how the output's device is connected, on Windows: bluetooth,
+	// Bus is how the output's device is connected. On Windows: bluetooth,
 	// usb, or the name of the bus Windows gives, in lower case, such as
 	// hdaudio (a sound card or a graphics card's HDMI), root or swd (a
-	// virtual device such as VB-Cable).
+	// virtual device such as VB-Cable). On macOS, its transport type:
+	// bluetooth, usb, hdmi, displayport, airplay, builtin, virtual (such as
+	// VB-Cable), aggregate or thunderbolt.
 	Bus string `json:"bus,omitempty"`
 }
 
@@ -488,6 +491,9 @@ const (
 	OutputBusUSB         = "usb"
 	OutputBusRoot        = "root"
 	OutputBusSoftware    = "swd"
+	OutputBusHDMI        = "hdmi"
+	OutputBusDisplayPort = "displayport"
+	OutputBusAirPlay     = "airplay"
 )
 
 // LogLevel is a log line's level.

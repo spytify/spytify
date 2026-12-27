@@ -74,12 +74,24 @@ const (
 // CanVanish says whether the player's output device, nil when not known,
 // can disappear while it plays, on goos: a Bluetooth or USB device, which
 // goes when it is turned off, out of range or unplugged, or a screen's HDMI
-// or DisplayPort output, which goes when the screen sleeps. Never a virtual
-// device, on Windows' root or software bus, such as VB-Cable, nor a sound
-// card's speakers, line out or headphone jack. Windows alone says an
-// output's kind and bus.
+// or DisplayPort output, which goes when the screen sleeps, and on macOS an
+// AirPlay receiver, which goes when it sleeps or leaves the network. Never
+// a virtual device, on Windows' root or software bus, such as VB-Cable, nor
+// a sound card's speakers, line out or headphone jack. On macOS, never a
+// virtual, built-in or aggregate device either, nor a Thunderbolt one: an
+// audio interface or a dock, which stays on the desk. Windows and macOS
+// alone say an output's bus.
 func CanVanish(o *proto.PlayerOutput, goos string) bool {
-	if goos != "windows" || o == nil {
+	switch {
+	case o == nil:
+		return false
+	case goos == "darwin":
+		switch o.Bus {
+		case proto.OutputBusBluetooth, proto.OutputBusUSB, proto.OutputBusHDMI, proto.OutputBusDisplayPort, proto.OutputBusAirPlay:
+			return true
+		}
+		return false
+	case goos != "windows":
 		return false
 	}
 	switch o.Bus {
@@ -95,6 +107,9 @@ func CanVanish(o *proto.PlayerOutput, goos string) bool {
 // (CanVanish): what it is and when it goes, which the advice to use a
 // virtual device, lang.KeepRecordingAlways, and a link to one follow.
 func VanishText(o proto.PlayerOutput, player string) string {
+	if o.Bus == proto.OutputBusAirPlay {
+		return fmt.Sprintf(lang.CanVanishAirPlay, player, o.Name)
+	}
 	if o.Bus != proto.OutputBusBluetooth && o.Bus != proto.OutputBusUSB {
 		return fmt.Sprintf(lang.CanVanishDisplay, player, o.Name)
 	}

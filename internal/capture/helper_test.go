@@ -24,6 +24,9 @@ func TestTheHelpersLinesLoseTheDevicesName(t *testing.T) {
 		// The output's kind and bus name no device: they stay.
 		"the output is a headset, active, over USB":                         "the output is a headset, active, over USB",
 		"the output is a display (HDMI or DisplayPort), active, on HDAUDIO": "the output is a display (HDMI or DisplayPort), active, on HDAUDIO",
+		// Nor does macOS's transport type, which ends the tap line.
+		"tapping player[101] on Jo's AirPods at 48000 Hz (tap reports 48000 Hz), transport blue":               "tapping player[101] on a device at 48000 Hz (tap reports 48000 Hz), transport blue",
+		"tapping player[101] on LG UltraFine, transport usb at 48000 Hz (tap reports 48000 Hz), transport usb": "tapping player[101] on a device at 48000 Hz (tap reports 48000 Hz), transport usb",
 	} {
 		if got := deviceless(line); got != want {
 			t.Errorf("deviceless(%q) = %q, want %q", line, got, want)
@@ -45,6 +48,13 @@ func TestTheHelpersOutputLine(t *testing.T) {
 		"recording 4242 at 32000 Hz, as --rate asks":                                                 {},
 		"recording 4242 at 48000 Hz, the mix rate of ":                                               {},
 		"tapping player[101] on no output device at 48000 Hz (tap reports 48000 Hz)":                 {},
+		// macOS's tap line ends with the device's transport type, which
+		// says its bus, and a display's kind.
+		"tapping player[101], player Helper[102] on Jo's AirPods at 24000 Hz (tap reports 24000 Hz), transport blue": {Name: "Jo's AirPods", Rate: 24000, Bus: "bluetooth"},
+		"tapping player[101] on LG UltraFine at 48000 Hz (tap reports 48000 Hz), transport dprt":                     {Name: "LG UltraFine", Rate: 48000, Kind: "display", Bus: "displayport"},
+		"tapping player[101] on Studio, transport usb at 44100 Hz (tap reports 44100 Hz), transport bltn":            {Name: "Studio, transport usb", Rate: 44100, Bus: "builtin"},
+		"tapping player[101] on Firewire Box at 48000 Hz (tap reports 48000 Hz), transport 1394":                     {Name: "Firewire Box", Rate: 48000},
+		"tapping player[101] on no output device at 48000 Hz (tap reports 48000 Hz), transport usb":                  {},
 	} {
 		if got, ok := outputLine(line); !ok || got != want {
 			t.Errorf("outputLine(%q) = %+v, %v; want %+v", line, got, ok, want)
@@ -53,6 +63,25 @@ func TestTheHelpersOutputLine(t *testing.T) {
 	for _, line := range []string{"volume 0.850", "the output is headphones, active", "Headset (Hands-Free) now mixes at 16000 Hz", "process 4242 has no audio session yet"} {
 		if o, ok := outputLine(line); ok {
 			t.Errorf("outputLine(%q) = %+v, want no output said", line, o)
+		}
+	}
+}
+
+// The macOS helper says Core Audio's transport type, its four-character
+// code without trailing spaces: Bluetooth (classic or LE), USB, HDMI,
+// DisplayPort, AirPlay, built-in, virtual, aggregate (made by hand or by
+// macOS) and Thunderbolt are each a bus, HDMI and DisplayPort a display
+// too. Any other type, such as PCI, FireWire or AVB, says no bus.
+func TestTheMacHelpersTransportTypes(t *testing.T) {
+	for code, want := range map[string][2]string{
+		"blue": {"", "bluetooth"}, "blea": {"", "bluetooth"}, "usb": {"", "usb"}, "hdmi": {"display", "hdmi"},
+		"dprt": {"display", "displayport"}, "airp": {"", "airplay"}, "bltn": {"", "builtin"}, "virt": {"", "virtual"},
+		"grup": {"", "aggregate"}, "fgrp": {"", "aggregate"}, "thun": {"", "thunderbolt"},
+		"pci": {}, "1394": {}, "eavb": {}, "ccwd": {}, "USB": {}, "Blue": {},
+	} {
+		o, ok := outputLine("tapping player[1] on Device at 48000 Hz (tap reports 48000 Hz), transport " + code)
+		if !ok || o.Name != "Device" || o.Kind != want[0] || o.Bus != want[1] {
+			t.Errorf("transport %q: %+v, %v; want kind %q, bus %q", code, o, ok, want[0], want[1])
 		}
 	}
 }

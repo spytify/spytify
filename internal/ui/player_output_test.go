@@ -599,6 +599,19 @@ var (
 	realtekOutput = &proto.PlayerOutput{Name: "Speakers (Realtek(R) Audio)", Rate: 48000, Kind: "speakers", Bus: "hdaudio"}
 )
 
+// Outputs as the macOS recorder says them, by their transport type: AirPods,
+// an AirPlay receiver and a screen's DisplayPort output can disappear;
+// BlackHole, a virtual device, the Mac's own speakers and a Thunderbolt
+// audio interface never do.
+var (
+	macAirPods     = &proto.PlayerOutput{Name: "Jo's AirPods Pro", Rate: 48000, Bus: "bluetooth"}
+	macAirPlay     = &proto.PlayerOutput{Name: "Living Room", Rate: 44100, Bus: "airplay"}
+	macScreen      = &proto.PlayerOutput{Name: "LG UltraFine", Rate: 48000, Kind: "display", Bus: "displayport"}
+	macVirtual     = &proto.PlayerOutput{Name: "BlackHole 2ch", Rate: 48000, Bus: "virtual"}
+	macSpeakers    = &proto.PlayerOutput{Name: "MacBook Pro Speakers", Rate: 48000, Bus: "builtin"}
+	macThunderbolt = &proto.PlayerOutput{Name: "Apollo Twin X", Rate: 48000, Bus: "thunderbolt"}
+)
+
 // On Windows, Diagnostics advises against an output that can disappear:
 // the player output row says what it is and when it goes, then offers a
 // virtual device with a link to VB-Cable's site, in the picture's blur.
@@ -653,9 +666,58 @@ func TestDiagnosticsAdviseAgainstAnOutputThatCanDisappear(t *testing.T) {
 	}
 }
 
+// On macOS too, Diagnostics advises against an output that can disappear,
+// a Bluetooth device, an AirPlay receiver or a screen, with the same link
+// to VB-Cable's site, which has a Mac version, in the picture's blur. The
+// Record tab says nothing of it.
+func TestDiagnosticsAdviseAgainstAMacOutputThatCanDisappear(t *testing.T) {
+	opened := fakeBrowser(t)
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "darwin"
+	// No warning: the checks fit the dialog, so the picture shows every row.
+	in := info()
+	in.Warnings = nil
+	m.SetInfo(in)
+	a.win.Resize(fyne.NewSize(920, 900))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	r := a.screens[tabRecord].(*recordScreen)
+	for _, c := range []struct {
+		o        *proto.PlayerOutput
+		found    string
+		snapshot string
+	}{
+		{macAirPods, `Player plays to "Jo's AirPods Pro", a Bluetooth device, which goes away when it turns off or goes out of range.`, "diagnostics-output-macos-bluetooth"},
+		{macAirPlay, `Player plays to "Living Room", an AirPlay receiver, which goes away when it sleeps or leaves the network.`, ""},
+		{macScreen, `Player plays to "LG UltraFine", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`, ""},
+	} {
+		m.Apply(playsTo(t, c.o))
+		a.render()
+		if r.outputRow.Visible() {
+			t.Fatalf("%s: the Record tab says %q", c.o.Name, r.outputAlert.String())
+		}
+		all := texts(diagnostics(t, a))
+		if !contains(all, lang.CheckOutputCanVanish) || !contains(all, c.found) || !contains(all, lang.KeepRecordingAlways+" ") || contains(all, lang.ShowAgain) {
+			t.Fatalf("%s: diagnostics %q", c.o.Name, all)
+		}
+		l := a.screens[tabLogs].(*logsScreen)
+		if img := a.picture(); img == nil || !covered(a, img, l.outputDetail) {
+			t.Fatalf("%s: the player output's detail shows in the picture", c.o.Name)
+		}
+		if c.snapshot != "" {
+			snapshot(t, a, c.snapshot)
+		}
+		tapLink(t, overlay(t, a), lang.VBCable)
+		tapButton(t, overlay(t, a), lang.Close)
+	}
+	if want := slices.Repeat([]string{vbCableURL}, 3); !slices.Equal(*opened, want) {
+		t.Errorf("the browser opened %q, want %q", *opened, want)
+	}
+}
+
 // VB-Cable, a virtual device, and a sound card's speakers never disappear:
-// Diagnostics says them among the checks that pass. Nor does any output on
-// macOS or Linux, whose recorders say no kind or bus.
+// Diagnostics says them among the checks that pass. Nor do a Mac's virtual
+// device such as BlackHole, its own speakers or a Thunderbolt audio
+// interface, nor any output on Linux, whose recorder says no bus.
 func TestDiagnosticsLeaveOutputsThatStayAlone(t *testing.T) {
 	for _, c := range []struct {
 		goos string
@@ -664,7 +726,9 @@ func TestDiagnosticsLeaveOutputsThatStayAlone(t *testing.T) {
 	}{
 		{"windows", cable, "CABLE Input (VB-Audio Virtual Cable) · 48 kHz"},
 		{"windows", realtekOutput, "Speakers (Realtek(R) Audio) · 48 kHz"},
-		{"darwin", usbHeadset, "Headset Earphone (Arctis Pro Wireless Chat) · 48 kHz"},
+		{"darwin", macVirtual, "BlackHole 2ch · 48 kHz"},
+		{"darwin", macSpeakers, "MacBook Pro Speakers · 48 kHz"},
+		{"darwin", macThunderbolt, "Apollo Twin X · 48 kHz"},
 		{"linux", btHeadphones, "Headphones (Bose QC45) · 48 kHz"},
 	} {
 		a, m := connectedTestApp(t, defaults())

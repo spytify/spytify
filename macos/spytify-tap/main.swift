@@ -192,6 +192,18 @@ func describe(_ dev: AudioObjectID?) -> String {
     return "\(uid)\t\(Int(rate))\t\(string(dev, kAudioObjectPropertyName) ?? "")"
 }
 
+// A device's transport type, Core Audio's four-character code without its
+// trailing spaces, such as "usb" or "blue" for Bluetooth, which the tap line
+// ends with and the recorder reads; nil when the device gives none, or a code
+// of other characters than letters and digits. It never names the device.
+func transport(_ dev: AudioObjectID) -> String? {
+    guard let code: UInt32 = scalar(dev, kAudioDevicePropertyTransportType, UInt32(0)), code != 0 else { return nil }
+    let bytes = ([24, 16, 8, 0] as [UInt32]).map { UInt8(truncatingIfNeeded: code >> $0) }
+    let s = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+    guard !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+    return s
+}
+
 final class Recorder {
     let tapID: AudioObjectID
     let aggregateID: AudioObjectID
@@ -357,7 +369,8 @@ while recorder == nil {
         try r.start()
         recorder = r
         let on = device.flatMap { string($0, kAudioObjectPropertyName) } ?? "no output device"
-        log("tapping " + found.map { "\($0.name)[\($0.pid)]" }.joined(separator: ", ") + " on \(on) at \(Int(r.rate)) Hz (tap reports \(Int(r.format.mSampleRate)) Hz)")
+        let over = device.flatMap { transport($0) }.map { ", transport \($0)" } ?? ""
+        log("tapping " + found.map { "\($0.name)[\($0.pid)]" }.joined(separator: ", ") + " on \(on) at \(Int(r.rate)) Hz (tap reports \(Int(r.format.mSampleRate)) Hz)\(over)")
     } catch {
         log("\(error.localizedDescription)")
         shutdown(1)

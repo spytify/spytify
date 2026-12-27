@@ -427,18 +427,31 @@ func volumeLine(line string) (float64, bool) {
 // The lines that say the output a recording comes from: Windows' "recording
 // 4242 at 48000 Hz, the mix rate of <device>", which ends ", the default
 // output" while the player has no audio session, and macOS's "tapping
-// player[101] on <device> at 48000 Hz (tap reports 48000 Hz)". Windows says
+// player[101] on <device> at 48000 Hz (tap reports 48000 Hz)", which ends
+// ", transport blue" when the device gives its transport type. Windows says
 // "recording 4242 at 48000 Hz: no output device gives its mix rate" when
 // none does.
 var (
 	outputRateLine = regexp.MustCompile(`^recording \d+ at (\d+) Hz, the mix rate of (.*?)(, the default output)?$`)
-	outputTapLine  = regexp.MustCompile(`^tapping .*?\] on (.*) at (\d+) Hz \(tap reports \d+ Hz\)$`)
+	outputTapLine  = regexp.MustCompile(`^tapping .*?\] on (.*) at (\d+) Hz \(tap reports \d+ Hz\)(?:, transport ([A-Za-z0-9]{1,4}))?$`)
 )
+
+// macTransports are the kind and bus, as proto.PlayerOutput has them, of
+// the transport types the macOS helper says: Core Audio's four-character
+// codes (kAudioDeviceTransportType…) without their trailing spaces. A
+// screen's HDMI or DisplayPort output is a display too. Any other type says
+// no bus.
+var macTransports = map[string]struct{ kind, bus string }{
+	"blue": {"", "bluetooth"}, "blea": {"", "bluetooth"}, "usb": {"", "usb"},
+	"hdmi": {"display", "hdmi"}, "dprt": {"display", "displayport"}, "airp": {"", "airplay"},
+	"bltn": {"", "builtin"}, "virt": {"", "virtual"}, "grup": {"", "aggregate"}, "fgrp": {"", "aggregate"},
+	"thun": {"", "thunderbolt"},
+}
 
 // outputLine reads the output device a helper's line says it records from,
 // the zero Output for none known; false when the line says nothing of one.
 func outputLine(line string) (Output, bool) {
-	name, rate, byDefault := "", "", false
+	name, rate, byDefault, transport := "", "", false, ""
 	switch m := outputRateLine.FindStringSubmatch(line); {
 	case m != nil:
 		name, rate, byDefault = m[2], m[1], m[3] != ""
@@ -452,13 +465,14 @@ func outputLine(line string) (Output, bool) {
 		if m[1] == "no output device" {
 			return Output{}, true
 		}
-		name, rate = m[1], m[2]
+		name, rate, transport = m[1], m[2], m[3]
 	}
 	hz, err := strconv.Atoi(rate)
 	if err != nil || hz <= 0 || name == "" {
 		return Output{}, true
 	}
-	return Output{Name: name, Rate: hz, Default: byDefault}, true
+	t := macTransports[transport]
+	return Output{Name: name, Rate: hz, Default: byDefault, Kind: t.kind, Bus: t.bus}, true
 }
 
 // outputKindLine is the line the Windows helper says after its mix rate
@@ -486,8 +500,9 @@ func outputKind(line string) (kind, bus string, ok bool) {
 }
 
 // outputReader follows the output device a running helper says it records
-// from, line after line: a mix rate or tap line says the device, and the
-// line after it, on Windows, its kind and bus.
+// from, line after line: a mix rate or tap line says the device, the tap
+// line its bus too, and the line after a mix rate line, on Windows, its kind
+// and bus.
 type outputReader struct{ last Output }
 
 // line gives the output device line says, or completes, and true; false
@@ -506,11 +521,11 @@ func (r *outputReader) line(line string) (Output, bool) {
 }
 
 // The helper names the output device in these lines: Windows' mix rate
-// lines, macOS's tap line.
+// lines, macOS's tap line, whose transport type stays.
 var (
 	mixRateLine = regexp.MustCompile(`^(recording \d+ at \d+ Hz, the mix rate of ).*?(, the default output)?$`)
 	mixesLine   = regexp.MustCompile(`^.* (now mixes at \d+ Hz)$`)
-	tapLine     = regexp.MustCompile(`^(tapping .*?\]) on .* (at \d+ Hz \(tap reports \d+ Hz\))$`)
+	tapLine     = regexp.MustCompile(`^(tapping .*?\]) on .* (at \d+ Hz \(tap reports \d+ Hz\)(?:, transport [A-Za-z0-9]{1,4})?)$`)
 )
 
 // deviceless is a helper's stderr line with the output device's name, which
