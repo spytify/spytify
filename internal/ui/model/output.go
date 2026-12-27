@@ -83,16 +83,19 @@ func OutputAlertOf(o *proto.PlayerOutput, silent bool, goos string) OutputAlert 
 // AlertText is what the Record tab and Diagnostics say of alert: what was
 // found, then the advice that a link to a virtual device ends. playedTo is
 // the output the player last played to, "" when none is known: the alert
-// for no output names it, else the default output o.
+// for no output names it, else the default output o. It then says to bring
+// the player back to this computer, as it may play on another device of
+// the account (#802): nothing read tells that from an output asleep.
 func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string) (found, advice string) {
 	switch alert {
 	case OutputLowRate:
 		return LowRateText(o, player), lang.VirtualDevice
 	case OutputNone:
+		found = fmt.Sprintf(lang.NoOutputDefault, player, o.Name)
 		if playedTo != "" && playedTo != o.Name {
-			return fmt.Sprintf(lang.NoOutputPlayedTo, player, playedTo), lang.KeepRecording
+			found = fmt.Sprintf(lang.NoOutputPlayedTo, player, playedTo)
 		}
-		return fmt.Sprintf(lang.NoOutputDefault, player, o.Name), lang.KeepRecording
+		return found + " " + fmt.Sprintf(lang.OtherDevice, player), lang.KeepRecording
 	}
 	return "", ""
 }

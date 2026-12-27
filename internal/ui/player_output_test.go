@@ -225,8 +225,13 @@ func noOutput(t *testing.T, a *App, m *model.Model, goos string) {
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	m.Apply(playsTo(t, arctis))
 	m.Apply(playsTo(t, speakers))
+	heard := proto.Check{ID: proto.CheckPlayerHeard, Name: "player heard", Detail: "only silence from the capture while the player played"}
 	in := m.Snapshot().Info
-	in.Checks = append(slices.Clone(in.Checks), proto.Check{ID: proto.CheckPlayerHeard, Name: "player heard", Detail: "only silence from the capture while the player played"})
+	in.Checks = append(slices.Clone(in.Checks), heard)
+	if goos == "windows" {
+		// A Windows recorder's checks, as the pictures show them.
+		in = windowsInfo(heard)
+	}
 	m.SetInfo(in)
 	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureSilent, Msg: "only silence from the capture for 10s while the player plays"}))
 	a.render()
@@ -253,14 +258,16 @@ func tapLink(t *testing.T, o fyne.CanvasObject, text string) {
 // On Windows, while only silence is heard and the player plays to no
 // output that is on, the Record tab says so in place of the line of only
 // silence: it names the output the player played to, which may be asleep,
-// and offers a virtual device, which never sleeps. It goes when sound
-// comes back.
+// says to bring the player back if it plays on another device, as on the
+// account's phone (#802), and offers a virtual device, which never sleeps.
+// It goes when sound comes back.
 func TestNoOutputSaysWhereThePlayerPlayed(t *testing.T) {
 	a, m := connectedTestApp(t, defaults())
 	feedSession(t, m)
 	noOutput(t, a, m, "windows")
 	r := a.screens[tabRecord].(*recordScreen)
 	want := `Spytify hears nothing: Player plays to no output that is on. "Arctis Pro Wireless Game", where it played, may be asleep or disconnected. ` +
+		`If Player says it plays on another device, such as your phone or a TV, choose this computer in its list of devices. ` +
 		`To keep recording when an output sleeps, use a virtual device like VB-Cable.`
 	if !r.outputRow.Visible() || r.outputAlert.String() != want {
 		t.Fatalf("the alert shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
@@ -422,25 +429,34 @@ func alertWidth(r *recordScreen, w float32) {
 }
 
 // A last line with no room left for Don't show this again leaves it under
-// the text, at the right.
+// the text, at the right: for the low rate, and for no output, which says
+// three sentences before its link.
 func TestDontShowAgainGoesUnderAFullLastLine(t *testing.T) {
-	a, r := alertAt(t, alerts["low rate"], 920)
-	narrowest, widest, margin := alertWidths(a, r)
-	// The width at which the last line ends nearest the text's right.
-	best, fullest := float32(0), float32(math.MaxFloat32)
-	for w := narrowest; w <= widest; w += 3 {
-		alertWidth(r, w)
-		_, ink := lastLine(a, r.outputAlert)
-		at := a.fa.Driver().AbsolutePositionForObject(r.outputAlert)
-		if free := at.X + r.outputAlert.Size().Width - ink; free < fullest {
-			best, fullest = w, free
+	for name, c := range map[string]struct {
+		alert func(*testing.T, *App, *model.Model)
+		shot  string
+	}{
+		"low rate":  {alerts["low rate"], "player-output-dont-show-below"},
+		"no output": {func(t *testing.T, a *App, m *model.Model) { noOutput(t, a, m, "windows") }, "player-no-output-dont-show-below"},
+	} {
+		a, r := alertAt(t, c.alert, 920)
+		narrowest, widest, margin := alertWidths(a, r)
+		// The width at which the last line ends nearest the text's right.
+		best, fullest := float32(0), float32(math.MaxFloat32)
+		for w := narrowest; w <= widest; w += 3 {
+			alertWidth(r, w)
+			_, ink := lastLine(a, r.outputAlert)
+			at := a.fa.Driver().AbsolutePositionForObject(r.outputAlert)
+			if free := at.X + r.outputAlert.Size().Width - ink; free < fullest {
+				best, fullest = w, free
+			}
 		}
+		resizeTo(a, best+margin)
+		if endsTheText(t, a, r.outputAlert, r.dontShow) {
+			t.Errorf("%s: at %v wide, the last line has %v left, and the link is on it", name, best+margin, fullest)
+		}
+		snapshot(t, a, c.shot)
 	}
-	resizeTo(a, best+margin)
-	if endsTheText(t, a, r.outputAlert, r.dontShow) {
-		t.Errorf("at %v wide, the last line has %v left, and the link is on it", best+margin, fullest)
-	}
-	snapshot(t, a, "player-output-dont-show-below")
 }
 
 // From the window's narrowest to wide, Don't show this again never

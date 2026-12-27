@@ -229,6 +229,25 @@ func TestOnlySilenceLeadsToThePlayerHeardCheck(t *testing.T) {
 	}
 }
 
+// A failing player heard check says first, in Diagnostics, to check that
+// the player plays on this computer: once the computer slept, the player
+// can carry on on the account's phone or TV and still show the track here
+// (#802). Then its own volume.
+func TestThePlayerHeardCheckSaysThisComputerFirst(t *testing.T) {
+	a, m := connectedTestApp(t, defaults())
+	m.SetInfo(windowsInfo(proto.Check{ID: proto.CheckPlayerHeard, Name: "player heard", Detail: "only silence from the capture while the player played"}))
+	a.render()
+	why := model.WarningText(proto.ErrorEvent{Code: proto.ErrorCaptureSilent}, runtime.GOOS)
+	all := texts(diagnostics(t, a))
+	if !contains(all, "player not heard") || !contains(all, why) {
+		t.Fatalf("diagnostics without the failing player heard check and its reason %q: %q", why, all)
+	}
+	if here, volume := strings.Index(why, "plays on this computer, not on another device"), strings.Index(why, "not muted in its own volume"); here < 0 || volume < here {
+		t.Errorf("the player heard check says %q: want this computer, then the player's volume", why)
+	}
+	snapshot(t, a, "diagnostics-player-not-heard")
+}
+
 // windowsInfo is a Windows recorder's info, ending with check.
 func windowsInfo(check proto.Check) proto.CoreInfoResult {
 	in := info()

@@ -111,19 +111,21 @@ func TestNoOutputIsSaidOnlyOnWindowsWhileOnlySilenceIsHeard(t *testing.T) {
 }
 
 // No output names the output the player last played to, which went, or
-// the default one when it played to none before; either says to use a
-// virtual device.
+// the default one when it played to none before. Either then says to bring
+// the player back from another device, as it may play on the account's
+// phone (#802), and to use a virtual device.
 func TestNoOutputNamesWhereThePlayerPlayed(t *testing.T) {
+	const other = ` If Player says it plays on another device, such as your phone or a TV, choose this computer in its list of devices.`
 	def := proto.PlayerOutput{Name: "Speakers", Rate: 48000, Default: true}
 	found, advice := AlertText(OutputNone, def, "Arctis Pro Wireless Game", "Player")
-	if want := `Spytify hears nothing: Player plays to no output that is on. "Arctis Pro Wireless Game", where it played, may be asleep or disconnected.`; found != want {
+	if want := `Spytify hears nothing: Player plays to no output that is on. "Arctis Pro Wireless Game", where it played, may be asleep or disconnected.` + other; found != want {
 		t.Errorf("found %q, want %q", found, want)
 	}
 	if advice != lang.KeepRecording {
 		t.Errorf("advice %q", advice)
 	}
 	for _, playedTo := range []string{"", "Speakers"} {
-		if found, _ := AlertText(OutputNone, def, playedTo, "Player"); found != `Spytify hears nothing: Player plays to no output that is on, not even "Speakers", the default one.` {
+		if found, _ := AlertText(OutputNone, def, playedTo, "Player"); found != `Spytify hears nothing: Player plays to no output that is on, not even "Speakers", the default one.`+other {
 			t.Errorf("played to %q: found %q", playedTo, found)
 		}
 	}

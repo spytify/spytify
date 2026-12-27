@@ -80,19 +80,21 @@ func TestAFailedPlayerHeardCheckSaysTheSilenceWarning(t *testing.T) {
 	}
 }
 
-// The silence warning says to check the player's own volume first, then
-// the system's: its mixer, or on macOS the System Audio Recording
-// permission.
-func TestTheSilenceWarningSaysThePlayersVolumeFirst(t *testing.T) {
+// The silence warning says first, on every system, to check that the
+// player plays on this computer, as it may carry on on the account's phone
+// (#802); then its own volume; then the system's: its mixer, or on macOS
+// the System Audio Recording permission.
+func TestTheSilenceWarningSaysThisComputerThenThePlayersVolume(t *testing.T) {
 	for goos, then := range map[string]string{
 		"darwin":  "Screen & System Audio Recording",
 		"windows": "Volume mixer",
 		"linux":   "sound settings",
 	} {
 		w := WarningText(proto.ErrorEvent{Code: proto.ErrorCaptureSilent}, goos)
-		volume := strings.Index(w, "the player is not muted in its own volume")
-		if volume < 0 || !strings.Contains(w[volume:], then) {
-			t.Errorf("%s: %q, want the player's own volume, then %q", goos, w, then)
+		here := strings.Index(w, "Check that the player plays on this computer, not on another device such as your phone or a TV,")
+		volume := strings.Index(w, "not muted in its own volume")
+		if here < 0 || volume < here || !strings.Contains(w[volume:], then) {
+			t.Errorf("%s: %q, want this computer, then the player's own volume, then %q", goos, w, then)
 		}
 	}
 }
