@@ -4,8 +4,36 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"sync"
+
+	"github.com/getsentry/sentry-go"
+
+	"github.com/spytify/spytify/internal/crash"
 )
+
+// computerFacts is the system's version and the computer's model, under
+// the keys of Sentry's os and device contexts (crash.Computer); tests
+// replace it.
+var computerFacts = crash.Computer
+
+// systemContexts puts facts named os.* and device.*, such as os.version
+// and device.model, in Sentry's os and device contexts; the others are
+// left out.
+func systemContexts(facts map[string]string) map[string]sentry.Context {
+	out := map[string]sentry.Context{}
+	for k, v := range facts {
+		name, key, _ := strings.Cut(k, ".")
+		if key == "" || (name != "os" && name != "device") {
+			continue
+		}
+		if out[name] == nil {
+			out[name] = sentry.Context{}
+		}
+		out[name][key] = v
+	}
+	return out
+}
 
 var computer struct {
 	mu   sync.Mutex

@@ -179,9 +179,22 @@ func crashEvent(cr Crash) *sentry.Event {
 		ev.Threads = append(ev.Threads, sentry.Thread{ID: s.id, Name: s.name, Stacktrace: &sentry.Stacktrace{Frames: s.frames}, Crashed: i == 0, Current: i == 0})
 	}
 	ev.Exception = []sentry.Exception{ex}
+	// The system's version and the computer's model are the ones the run
+	// that crashed wrote with its vitals, or none: never the ones the app
+	// runs on now, as the system may have been updated since.
+	system := systemContexts(cr.Vitals)
+	for _, name := range []string{"os", "device"} {
+		if system[name] == nil {
+			system[name] = sentry.Context{}
+		}
+		ev.Contexts[name] = system[name]
+	}
 	if len(cr.Vitals) > 0 {
 		vitals := sentry.Context{}
 		for k, v := range cr.Vitals {
+			if strings.HasPrefix(k, "os.") || strings.HasPrefix(k, "device.") {
+				continue
+			}
 			vitals[k] = v
 			// Where the program ran from (place.Program) is a tag too: an
 			// issue's crashes count by kind of drive.

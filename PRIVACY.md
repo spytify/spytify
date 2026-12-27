@@ -15,7 +15,7 @@ On Sentry's side, the project is set to:
 - mask user names in file paths;
 - run the default scrubbers.
 
-Your computer is known only by a code made from its machine ID for Spytify alone: the same after a reinstall, and of no use to any other app. Spytify reads the machine ID only once the switch is on and its choice was shown, never before. Reports also carry the system, the version and the country.
+Your computer is known only by a code made from its machine ID for Spytify alone: the same after a reinstall, and of no use to any other app. Spytify reads the machine ID only once the switch is on and its choice was shown, never before. Reports also carry the system, Spytify's version and the country. On macOS, they also carry the system's version and build, such as 15.1.1 (24B91), and the Mac's model and chip, such as Mac14,2 and Apple M2: the kind of Mac, never which one, with no names or folders. A crash carries the ones it ran on.
 
 ## Sent while the switch is on
 

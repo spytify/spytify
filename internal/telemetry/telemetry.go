@@ -186,6 +186,12 @@ func (c *Client) newHub() (*sentry.Hub, error) {
 	}
 	scope := sentry.NewScope()
 	scope.SetUser(computerUser())
+	// Every report says the system's version and the computer's model, so
+	// that an issue's computers can be told apart by them; Sentry adds the
+	// system's name and the processor's architecture.
+	for name, facts := range systemContexts(computerFacts()) {
+		scope.SetContext(name, facts)
+	}
 	return sentry.NewHub(cl, scope), nil
 }
 
