@@ -608,6 +608,17 @@ func TestDiagnosticsAdviseAgainstAnOutputThatCanDisappear(t *testing.T) {
 	opened := fakeBrowser(t)
 	a, m := connectedTestApp(t, defaults())
 	a.goos = "windows"
+	// A Windows recorder's helper, and no warning: the checks fit the
+	// dialog, so the pictures show every row.
+	in := info()
+	in.Platform = "windows/amd64"
+	for i, c := range in.Checks {
+		if c.ID == proto.CheckHelper {
+			in.Checks[i].Detail, in.Checks[i].Args = `C:\Users\listener\Spytify\spytify-tap.exe`, []string{`C:\Users\listener\Spytify\spytify-tap.exe`}
+		}
+	}
+	in.Warnings = nil
+	m.SetInfo(in)
 	a.win.Resize(fyne.NewSize(920, 900))
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	r := a.screens[tabRecord].(*recordScreen)
