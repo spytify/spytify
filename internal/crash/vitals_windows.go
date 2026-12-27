@@ -46,7 +46,7 @@ type performanceInformation struct {
 // osVitals are the process's private bytes (what Task Manager calls its
 // commit size), working set, handles, threads, and GDI and USER objects,
 // then the system's commit charge and its limit, physical memory, and
-// handles.
+// handles, and the space left on the drive Windows is on.
 func osVitals() []vital {
 	// They all exist from Windows 7 on; Call would panic without one.
 	for _, p := range []*windows.LazyProc{getProcessMemoryInfo, getProcessHandleCount, getPerformanceInfo, getGuiResources} {
@@ -82,7 +82,31 @@ func osVitals() []vital {
 			vital{"system.handles", uint64(pi.handleCount)},
 		)
 	}
+	if free, ok := systemDriveFree(); ok {
+		v = append(v, vital{driveFree, free})
+	}
 	return v
+}
+
+// systemDriveFree is the space left on the drive Windows is on, where the
+// page file is unless it was moved. A page file Windows manages grows
+// there as the commit charge nears its limit, and cannot once the drive is
+// full: memory then runs out (ERROR_COMMITMENT_LIMIT) short of the page
+// file's maximum.
+func systemDriveFree() (uint64, bool) {
+	dir, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return 0, false
+	}
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return 0, false
+	}
+	var avail, total, free uint64
+	if windows.GetDiskFreeSpaceEx(p, &avail, &total, &free) != nil {
+		return 0, false
+	}
+	return free, true
 }
 
 // threads counts the process's threads, the runtime's and those the

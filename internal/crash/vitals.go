@@ -91,10 +91,14 @@ func writeVitals(file string, started, now time.Time, extra func() map[string]st
 	return nil
 }
 
-// goVitals are the runtime's own counts, read from runtime/metrics.
+// goVitals are the runtime's own counts, read from runtime/metrics. The
+// heap's objects count the garbage not collected yet, up to as much again
+// as what is kept; what the last collection kept tells a program that holds
+// its memory from one that only churns it.
 var goVitals = []struct{ key, metric string }{
 	{"go.total_bytes", "/memory/classes/total:bytes"},
 	{"go.heap_bytes", "/memory/classes/heap/objects:bytes"},
+	{"go.heap_live_bytes", "/gc/heap/live:bytes"},
 	{"go.goroutines", "/sched/goroutines:goroutines"},
 	{"go.gc_cycles", "/gc/cycles/total:gc-cycles"},
 }
@@ -141,12 +145,16 @@ func ReadVitals(path string) map[string]string {
 	return out
 }
 
+// driveFree is the vital of the space left on the drive Windows is on,
+// which only a crash's vitals give.
+const driveFree = "system.drive_free_bytes"
+
 // System is the computer's memory and handles now, under the vitals' keys:
 // how much it had left when a program could not get its own.
 func System() map[string]string {
 	facts := map[string]string{}
 	for _, v := range osVitals() {
-		if strings.HasPrefix(v.key, "system.") {
+		if strings.HasPrefix(v.key, "system.") && v.key != driveFree {
 			facts[v.key] = strconv.FormatUint(v.value, 10)
 		}
 	}

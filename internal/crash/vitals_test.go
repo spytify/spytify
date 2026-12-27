@@ -18,12 +18,12 @@ func TestVitalsAreWritten(t *testing.T) {
 	if err := writeVitals(VitalsOf(path), now.Add(-90*time.Second), now, nil); err != nil {
 		t.Fatal(err)
 	}
-	keys := []string{"written_at", "uptime_s", "go.total_bytes", "go.heap_bytes", "go.goroutines", "go.gc_cycles"}
+	keys := []string{"written_at", "uptime_s", "go.total_bytes", "go.heap_bytes", "go.heap_live_bytes", "go.goroutines", "go.gc_cycles"}
 	switch runtime.GOOS {
 	case "windows":
 		keys = append(keys, "process.private_bytes", "process.working_set_bytes", "process.handles", "process.threads",
 			"process.gdi_objects", "process.user_objects", "system.commit_bytes", "system.commit_limit_bytes",
-			"system.physical_bytes", "system.physical_available_bytes", "system.handles")
+			"system.physical_bytes", "system.physical_available_bytes", "system.handles", "system.drive_free_bytes")
 	case "linux":
 		keys = append(keys, "process.rss_bytes", "process.threads", "process.fds", "system.physical_bytes",
 			"system.physical_available_bytes", "system.commit_limit_bytes", "system.commit_bytes")
@@ -140,6 +140,10 @@ func TestSystemSaysTheComputersMemoryOnly(t *testing.T) {
 	facts := System()
 	if _, ok := facts["system.physical_bytes"]; !ok {
 		t.Errorf("no system.physical_bytes in %v", facts)
+	}
+	// The space on the drive is a crash's: it tells why memory ran out.
+	if _, ok := facts[driveFree]; ok {
+		t.Errorf("%s in %v", driveFree, facts)
 	}
 	for k, v := range facts {
 		if !strings.HasPrefix(k, "system.") {
