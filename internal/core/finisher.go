@@ -153,18 +153,23 @@ func newFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(str
 // makeFinisher is a finisher that nothing takes the tasks of yet.
 func makeFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(string, any), log *Logger) *finisher {
 	f := &finisher{
-		values:  values,
-		ffmpeg:  ff,
-		emit:    emit,
-		log:     log,
-		queue:   make(chan *task, 256),
-		tasks:   map[string]*task{},
-		tally:   &tally{},
-		records: openRecords(values().Path(settings.OutputDir)),
+		values: values,
+		ffmpeg: ff,
+		emit:   emit,
+		log:    log,
+		queue:  make(chan *task, 256),
+		tasks:  map[string]*task{},
+		tally:  &tally{},
 	}
+	SlowStep(log, "records", readingRecords, func() { f.records = openRecords(values().Path(settings.OutputDir)) })
 	f.idle = sync.NewCond(&f.mu)
 	return f
 }
+
+// readingRecords says the "records" step in words: the output folder's
+// list of the tracks recorded there, read as the recorder starts and as a
+// session begins.
+const readingRecords = "reading the list of tracks recorded to the output folder"
 
 // flawed is a take saved with a mark, a pause fade, a low volume or a mute:
 // it does not make its track recorded, which can still be recorded clean.
@@ -174,7 +179,7 @@ func (j finishJob) flawed() bool { return j.pauseFade || j.lowVolume || j.muted 
 // the index of the output folder as it is now: the session may record to
 // another folder than the last. It returns the counters.
 func (f *finisher) begin() *tally {
-	f.records.reopen(f.values().Path(settings.OutputDir))
+	SlowStep(f.log, "records", readingRecords, func() { f.records.reopen(f.values().Path(settings.OutputDir)) })
 	t := &tally{}
 	f.mu.Lock()
 	f.tally = t

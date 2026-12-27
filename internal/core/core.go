@@ -138,7 +138,9 @@ func New(o Options) *Core {
 	}
 	c.keep = &keeper{emit: c.emit}
 	c.endingWait = 5 * time.Second
-	c.ffmpeg, c.ffErr = encode.Find(o.Env.FFmpeg)
+	SlowStep(o.Log, "ffmpeg-probe", "running ffmpeg to read its version", func() {
+		c.ffmpeg, c.ffErr = encode.Find(o.Env.FFmpeg)
+	})
 	o.Log.SetEmitter(c.emit)
 	c.fin = c.newFinisher()
 	return c
@@ -224,7 +226,9 @@ func (c *Core) Startup() {
 		c.log.Infof("ffmpeg %s (%s)", c.ffmpeg.Path, c.ffmpeg.Version)
 	}
 	c.recoverCrash()
-	c.sweepTemp(time.Now())
+	SlowStep(c.log, "temp-sweep", "looking for temporary files an earlier run left in the output folder", func() {
+		c.sweepTemp(time.Now())
+	})
 }
 
 // staleTemp is how long a temp file stays untouched before a new run
@@ -451,7 +455,10 @@ func (c *Core) Info() proto.CoreInfoResult {
 		add(proto.CheckFFmpeg, "ffmpeg found", true, c.ffmpeg.Version)
 		if preset, ok := encode.PresetFor(v.String(settings.EncodeFormat)); ok && preset.Encoder != "" && preset.Encoder != "flac" {
 			name := "encoder " + preset.Encoder
-			if has, err := c.ffmpeg.HasEncoder(preset.Encoder); err != nil {
+			var has bool
+			var err error
+			SlowStep(c.log, "encoders", "running ffmpeg to list its encoders", func() { has, err = c.ffmpeg.HasEncoder(preset.Encoder) })
+			if err != nil {
 				// Not an encoder the build lacks: ffmpeg did not run (#972).
 				why := "not_run"
 				if errors.Is(err, encode.ErrBlocked) {
@@ -464,15 +471,21 @@ func (c *Core) Info() proto.CoreInfoResult {
 			}
 		}
 	}
-	info.Checks = append(info.Checks, c.backends.Probe(t)...)
+	SlowStep(c.log, "backend-probe", "checking what recording needs on this system", func() {
+		info.Checks = append(info.Checks, c.backends.Probe(t)...)
+	})
 	var silent map[string]string
 	if f := c.silent.Load(); f != nil {
 		silent = *f
 	}
 	info.Checks = append(info.Checks, playerHeardCheck(silent))
 	dir := v.Path(settings.OutputDir)
-	err := outputWritable(dir)
-	facts := outputFacts(dir, err, v.String(settings.OutputDir) == settings.Defaults().String(settings.OutputDir))
+	var err error
+	var facts map[string]string
+	SlowStep(c.log, "output-check", "checking that the output folder can be written to", func() {
+		err = outputWritable(dir)
+		facts = outputFacts(dir, err, v.String(settings.OutputDir) == settings.Defaults().String(settings.OutputDir))
+	})
 	if err != nil {
 		check := proto.Check{ID: proto.CheckOutputWritable, Name: "output folder writable", Detail: err.Error(), Facts: facts}
 		if denied(err) {
@@ -1031,10 +1044,17 @@ func (c *Core) recoverCrash() {
 	if _, ok := c.find(c.env.Target); !ok {
 		return
 	}
-	if _, np, err := c.backends.New(c.env.Target); err == nil {
-		if err := np.SetVolume(m.Volume); err == nil {
-			c.log.Infof("restored the player volume to %.0f%% after an unclean stop", m.Volume*100)
-			os.Remove(c.markerPath())
+	SlowStep(c.log, "crash-recovery", "restoring the player volume an unclean stop left raised", func() {
+		_, np, err := c.backends.New(c.env.Target)
+		if err == nil {
+			err = np.SetVolume(m.Volume)
 		}
-	}
+		if err != nil {
+			// The marker stays for the next start, which tries again.
+			c.log.Infof("could not restore the player volume to %.0f%% after an unclean stop: %v", m.Volume*100, err)
+			return
+		}
+		c.log.Infof("restored the player volume to %.0f%% after an unclean stop", m.Volume*100)
+		os.Remove(c.markerPath())
+	})
 }

@@ -63,6 +63,11 @@ type Start struct {
 	// ExeBytes is its size.
 	Found    string
 	ExeBytes int64
+	// Beside is, for a spytifyd found nowhere, which other programs of the
+	// download are next to the app (shipped): none of them is the app
+	// copied out alone, all of them is spytifyd alone gone, as an
+	// antivirus that removed it leaves things.
+	Beside []string
 	// InTemp is the app run from inside the temporary folder.
 	InTemp bool
 	// Started is spytifyd launched; Exited, that it stopped since, with
@@ -339,6 +344,25 @@ func findDaemon(exe string) (string, string, error) {
 	return "", "none", ErrNoDaemon
 }
 
+// shipped are the programs the download puts next to the app, but for
+// spytifyd; ffmpeg only in the downloads that carry it.
+var shipped = []string{"spytify-cli", "spytify-tap", "ffmpeg"}
+
+// besideApp is which of shipped are next to the program exe, in their
+// order.
+func besideApp(exe string) []string {
+	if exe == "" {
+		return nil
+	}
+	var found []string
+	for _, name := range shipped {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(exe), name+exeSuffix)); err == nil {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
 // inTempDir says whether dir is in the temporary folder, where Windows'
 // Explorer and Linux archive managers unpack a program started from
 // inside an archive.
@@ -376,6 +400,8 @@ func (l *Link) StartDaemon() error {
 	path, found, err := findDaemon(exe)
 	st.note(func(f *Start) { f.Found, f.InTemp = found, inTemp })
 	if err != nil {
+		beside := besideApp(exe)
+		st.note(func(f *Start) { f.Beside = beside })
 		return err
 	}
 	if fi, err := os.Stat(path); err == nil {

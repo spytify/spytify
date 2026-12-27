@@ -142,8 +142,10 @@ func run() int {
 	}
 
 	srv := bus.NewServer(c.Handle, log.Infof)
-	if err := srv.ListenUnix(env.SocketPath); err != nil {
-		log.Errorf("socket %s: %v", env.SocketPath, err)
+	var listenErr error
+	core.SlowStep(log, "socket", "opening the socket the window connects to", func() { listenErr = srv.ListenUnix(env.SocketPath) })
+	if listenErr != nil {
+		log.Errorf("socket %s: %v", env.SocketPath, listenErr)
 		return 1
 	}
 	if *listen != "" {

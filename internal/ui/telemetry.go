@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,9 +68,13 @@ func (a *App) launchReady(s model.State) {
 // found and saw.
 func (a *App) launchFailed(err error) {
 	kind := startErrorKind(err)
-	a.logLaunch(map[string]any{"ready": false, "start_error": kind, "software_opengl": a.opts.SoftwareOpenGL})
 	start := a.link.EndStart()
 	waited := time.Since(start.At)
+	attrs := map[string]any{"ready": false, "start_error": kind, "software_opengl": a.opts.SoftwareOpenGL}
+	for k, v := range launchStartFacts(start, waited) {
+		attrs[k] = v
+	}
+	a.logLaunch(attrs)
 	// Not on the toolkit's goroutine, which this is: the report waits for
 	// the window's picture, taken there.
 	a.reports.Go(func() { a.tel.ProblemWith("recorder_start", kind, a.startFacts(start, waited)) })
@@ -117,6 +123,12 @@ func (a *App) startFacts(s link.Start, waited time.Duration) map[string]string {
 	if s.Started {
 		facts["start.stderr"] = lastLines(s.Stderr, 5, 1000)
 	}
+	if steps := slowSteps(s.Stderr); steps != "" {
+		facts["start.slow_steps"] = steps
+	}
+	if s.Found == "none" {
+		facts["start.beside"] = besideText(s.Beside)
+	}
 	if s.DialErr != "" {
 		facts["start.dial_error"] = s.DialErr
 	}
@@ -124,6 +136,65 @@ func (a *App) startFacts(s link.Start, waited time.Duration) map[string]string {
 		facts["start.log_tail"] = lastLines(tail, 20, 2000)
 	}
 	return facts
+}
+
+// launchStartFacts are the facts of a failed start that hold no text of
+// their own, for the launch log: every computer sends it, where one in ten
+// sends the problem's details (startFacts). They are nil when no start was
+// made.
+func launchStartFacts(s link.Start, waited time.Duration) map[string]any {
+	if s.At.IsZero() {
+		return nil
+	}
+	facts := map[string]any{
+		"start.found":         s.Found,
+		"start.in_temp":       s.InTemp,
+		"start.started":       s.Started,
+		"start.exited":        s.Exited,
+		"start.socket_exists": s.SocketExists,
+		"start.waited_ms":     waited.Milliseconds(),
+	}
+	if s.Exited {
+		facts["start.exit_code"] = s.ExitCode
+	}
+	if s.Errno != 0 {
+		facts["start.errno"] = int64(s.Errno)
+	}
+	if steps := slowSteps(s.Stderr); steps != "" {
+		facts["start.slow_steps"] = steps
+	}
+	if s.Found == "none" {
+		facts["start.beside"] = besideText(s.Beside)
+	}
+	return facts
+}
+
+// slowStepLine is the line of a recorder still in a step of its start or
+// of core.info after a few seconds (core.SlowStep), whose id it holds: a
+// line of its own whose message starts so, which no line that names a
+// track does.
+var slowStepLine = regexp.MustCompile(`(?m)^\S+ info +still in ([a-z][a-z-]{0,30}) after [0-9][0-9.a-zµ]*: `)
+
+// slowSteps are the steps the recorder said it was still in, in order and
+// each once, such as "records,temp-sweep": what a start that did not answer
+// waited on. The ids are the recorder's own, never a name or a path.
+func slowSteps(stderr string) string {
+	var steps []string
+	for _, m := range slowStepLine.FindAllStringSubmatch(stderr, -1) {
+		if !slices.Contains(steps, m[1]) {
+			steps = append(steps, m[1])
+		}
+	}
+	return strings.Join(steps, ",")
+}
+
+// besideText is which other programs of the download were next to the app,
+// "none" for none of them.
+func besideText(beside []string) string {
+	if len(beside) == 0 {
+		return "none"
+	}
+	return strings.Join(beside, ",")
 }
 
 // logSince is what spytifyd's log holds from the line written at since on,
