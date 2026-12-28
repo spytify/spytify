@@ -16,6 +16,7 @@ import (
 	"github.com/saltosystems/winrt-go/windows/foundation"
 	"golang.org/x/sys/windows"
 
+	"github.com/spytify/spytify/internal/fake"
 	"github.com/spytify/spytify/internal/meta"
 )
 
@@ -110,8 +111,8 @@ type mediaSession struct {
 	mu       sync.RWMutex // read by the senders, written by close
 	inClosed bool
 
-	b   behavior
-	rep *reporter
+	b   fake.Behavior
+	rep *fake.Reporter
 
 	player, smtc, smtc2, display, timeline *ole.IUnknown
 	buttons, seeks                         *foundation.TypedEventHandler
@@ -121,12 +122,12 @@ type mediaSession struct {
 // openSession publishes the media session, stopped with nothing to play,
 // at once or b.SessionLagMs later, and hands the buttons pressed to
 // control.
-func openSession(b behavior, control func(string) error) (*mediaSession, error) {
+func openSession(b fake.Behavior, control func(string) error) (*mediaSession, error) {
 	start := time.Now()
 	s := &mediaSession{
 		calls: make(chan func()), cmds: make(chan string, 64), stopped: make(chan struct{}),
 		in: make(chan func(time.Time), 256), driven: make(chan struct{}),
-		b: b, rep: newReporter(b, start),
+		b: b, rep: fake.NewReporter(b, start),
 	}
 	started := make(chan error)
 	go s.run(started)
@@ -253,10 +254,10 @@ func (s *mediaSession) open() error {
 			return
 		}
 		switch s.b.Restart {
-		case restartEcho:
+		case fake.RestartEcho:
 			fmt.Printf("%s fakeplayer: a seek to 0, told and not made\n", time.Now().Format("15:04:05.000"))
-			s.send(func(now time.Time) { s.rep.echo(now) }, false)
-		case restartRefuse:
+			s.send(func(now time.Time) { s.rep.Echo(now) }, false)
+		case fake.RestartRefuse:
 			fmt.Printf("%s fakeplayer: a seek to 0, refused\n", time.Now().Format("15:04:05.000"))
 		default:
 			s.command("restart")
@@ -304,7 +305,7 @@ func (s *mediaSession) command(cmd string) {
 
 // update hands the reporter what the player made heard now.
 func (s *mediaSession) update(ev meta.Event) {
-	s.send(func(now time.Time) { s.rep.heard(ev, now) }, true)
+	s.send(func(now time.Time) { s.rep.Heard(ev, now) }, true)
 }
 
 // playAgain tells the session the player plays, after it said paused while
@@ -312,8 +313,8 @@ func (s *mediaSession) update(ev meta.Event) {
 // the track did not change meanwhile.
 func (s *mediaSession) playAgain(ran time.Duration) {
 	s.send(func(now time.Time) {
-		pos := s.rep.truth.positionMs(now) + ran.Milliseconds()
-		s.rep.heard(meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: pos}, now)
+		pos := s.rep.PositionMs(now) + ran.Milliseconds()
+		s.rep.Heard(meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: pos}, now)
 	}, true)
 }
 
@@ -344,7 +345,7 @@ func (s *mediaSession) drive(open bool, openAt time.Time) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
-		wake := s.rep.next()
+		wake := s.rep.Next()
 		if !open && !openAt.IsZero() && (wake.IsZero() || openAt.Before(wake)) {
 			wake = openAt
 		}
@@ -375,10 +376,10 @@ func (s *mediaSession) drive(open bool, openAt time.Time) {
 				// it is told: it is told where the player is now.
 				now = time.Now()
 				fmt.Printf("%s fakeplayer: the media session is published\n", now.Format("15:04:05.000"))
-				s.publishAll(s.rep.snapshot(now))
+				s.publishAll(s.rep.Snapshot(now))
 			}
 		}
-		if reports := s.rep.take(now); open {
+		if reports := s.rep.Take(now); open {
 			s.publishAll(reports)
 		}
 		if done {
@@ -388,7 +389,7 @@ func (s *mediaSession) drive(open bool, openAt time.Time) {
 }
 
 // publishAll tells the session reports, and prints each.
-func (s *mediaSession) publishAll(reports []sessionReport) {
+func (s *mediaSession) publishAll(reports []fake.SessionReport) {
 	if len(reports) == 0 {
 		return
 	}
@@ -402,13 +403,13 @@ func (s *mediaSession) publishAll(reports []sessionReport) {
 	})
 	at := time.Now().Format("15:04:05.000")
 	for _, r := range reports {
-		switch r.kind {
-		case reportDisplay:
-			fmt.Printf("%s   session: %q\n", at, r.track.Title)
-		case reportTimeline:
-			fmt.Printf("%s   session: at %d of %d ms\n", at, r.positionMs, r.lengthMs)
-		case reportStatus:
-			fmt.Printf("%s   session: %s\n", at, r.status)
+		switch r.Kind {
+		case fake.ReportDisplay:
+			fmt.Printf("%s   session: %q\n", at, r.Track.Title)
+		case fake.ReportTimeline:
+			fmt.Printf("%s   session: at %d of %d ms\n", at, r.PositionMs, r.LengthMs)
+		case fake.ReportStatus:
+			fmt.Printf("%s   session: %s\n", at, r.Status)
 		}
 	}
 	if err != nil {
@@ -416,17 +417,17 @@ func (s *mediaSession) publishAll(reports []sessionReport) {
 	}
 }
 
-func (s *mediaSession) publish(r sessionReport) error {
+func (s *mediaSession) publish(r fake.SessionReport) error {
 	if s.smtc == nil {
 		return nil
 	}
-	switch r.kind {
-	case reportDisplay:
-		return s.setDisplay(r.track)
-	case reportTimeline:
-		return s.setTimeline(r.positionMs, r.lengthMs)
-	case reportStatus:
-		return s.setStatus(r.status)
+	switch r.Kind {
+	case fake.ReportDisplay:
+		return s.setDisplay(r.Track)
+	case fake.ReportTimeline:
+		return s.setTimeline(r.PositionMs, r.LengthMs)
+	case fake.ReportStatus:
+		return s.setStatus(r.Status)
 	}
 	return nil
 }

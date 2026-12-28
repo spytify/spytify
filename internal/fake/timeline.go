@@ -41,6 +41,15 @@ type Timeline struct {
 	// Variants run the same timeline again with other settings and
 	// expectations, such as each recorder.duplicates policy.
 	Variants []Variant `json:"variants"`
+	// Takes, when set, is how many takes the session must announce: a
+	// player that is heard to start an item over more often than it did
+	// makes more takes than items.
+	Takes *int `json:"takes"`
+
+	// session is the "media_session" block, nil without one: the player
+	// tells its media session what it plays as the block says, and the
+	// recorder hears it through the Windows watch (sessionSink).
+	session *Behavior
 
 	dir string
 }
@@ -89,6 +98,11 @@ type Item struct {
 	// volume and the Volume Mixer slider does not move (#927).
 	MuteAtMs int64 `json:"mute_at_ms"`
 	MuteMs   int64 `json:"mute_ms"`
+	// StallMs holds the player at the item's start this long before it
+	// plays it: it names the item and says it plays, at 0:00, and plays
+	// zeros. Its media session keeps dating its reports at 0:00 meanwhile,
+	// as the player did with an ad that took 90 s to come.
+	StallMs int64 `json:"stall_ms"`
 	// Art is the item's cover, relative to the timeline, or "none". Left
 	// empty, a track gets one of the covers in ../covers, picked from the
 	// timeline's seed; an ad gets none.
@@ -140,6 +154,13 @@ func Load(path string) (*Timeline, error) {
 	if err := json.Unmarshal(b, &tl); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	session, ok, err := parseBehavior(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if ok {
+		tl.session = &session
+	}
 	// Absolute, so an item's art, relative to the timeline, makes a file
 	// URL that reaches it whatever the working folder.
 	dir, err := filepath.Abs(filepath.Dir(path))
@@ -184,6 +205,9 @@ func (tl *Timeline) validate() error {
 		}
 		if it.MuteAtMs < 0 || it.MuteMs < 0 {
 			return fmt.Errorf("item %d: mute_at_ms and mute_ms cannot be negative", i)
+		}
+		if it.StallMs < 0 {
+			return fmt.Errorf("item %d: stall_ms cannot be negative", i)
 		}
 		if it.ID == "" {
 			kind := "track"
