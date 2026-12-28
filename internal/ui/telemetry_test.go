@@ -92,14 +92,94 @@ func TestARecorderThatDidNotStartLeavesWhatItsStartSaw(t *testing.T) {
 	if problem["start.found"] != "none" || problem["start.started"] != "false" || problem["start.socket_exists"] != "false" || problem["start.waited_ms"] == nil {
 		t.Errorf("problem %v", problem)
 	}
+	if problem["start.beside"] != "none" {
+		t.Errorf("beside %v", problem["start.beside"])
+	}
 	tail, _ := problem["start.log_tail"].(string)
 	if !strings.Contains(tail, "player not set") || strings.Contains(tail, "Neon Harbor") {
 		t.Errorf("log tail %q", tail)
+	}
+	// The launch log, which every computer sends, says as much, but for
+	// what the recorder wrote. The window got ready before: its launch log
+	// came first.
+	var launch map[string]string
+	eventually(t, "no launch log of the failed start", func() bool {
+		for _, l := range srv.Logs() {
+			if l.Body == "launch" && l.Attrs["ready"] == "false" {
+				launch = l.Attrs
+				return true
+			}
+		}
+		return false
+	})
+	for k, want := range map[string]string{"start.found": "none", "start.started": "false", "start.exited": "false", "start.socket_exists": "false", "start.beside": "none"} {
+		if launch[k] != want {
+			t.Errorf("launch %s = %q, want %q", k, launch[k], want)
+		}
+	}
+	if launch["start.waited_ms"] == "" || launch["start.in_temp"] == "" {
+		t.Errorf("launch %v", launch)
+	}
+	for _, k := range []string{"start.errno", "start.exit_code", "start.slow_steps", "start.stderr", "start.log_tail"} {
+		if _, ok := launch[k]; ok {
+			t.Errorf("launch has %s: %v", k, launch)
+		}
 	}
 	for k, v := range problem {
 		if s, _ := v.(string); strings.Contains(s, a.opts.StateDir) {
 			t.Errorf("%s holds a path: %q", k, s)
 		}
+	}
+}
+
+// A recorder that started but did not answer names, in the launch log and
+// the problem, the steps it said it was still in, each once and in order:
+// what it waited on (SPYTIFY-6). A line that only holds those words, as a
+// track's title can, is not one of them.
+func TestARecorderThatDidNotAnswerNamesTheStepItWaitedOn(t *testing.T) {
+	a, _, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
+	ts := time.Now().Format(time.RFC3339Nano)
+	stderr := strings.Join([]string{
+		ts + " info  target: the player",
+		ts + " info  still in records after 3s: reading the list of tracks recorded to the output folder",
+		ts + " info  records took 18.2s: reading the list of tracks recorded to the output folder",
+		ts + " info  saved still in love after midnight: 4m0s",
+		ts + " info  still in temp-sweep after 3s: looking for temporary files an earlier run left in the output folder",
+		ts + " info  still in records after 3s: reading the list of tracks recorded to the output folder",
+	}, "\r\n") + "\r\n"
+	s := link.Start{At: time.Now(), Found: "next to the app", ExeBytes: 9 << 20, Started: true, Stderr: stderr}
+	launch := launchStartFacts(s, 16515*time.Millisecond)
+	for k, want := range map[string]any{
+		"start.found": "next to the app", "start.in_temp": false, "start.started": true, "start.exited": false,
+		"start.socket_exists": false, "start.waited_ms": int64(16515), "start.slow_steps": "records,temp-sweep",
+	} {
+		if launch[k] != want {
+			t.Errorf("launch %s = %#v, want %#v", k, launch[k], want)
+		}
+	}
+	for _, k := range []string{"start.errno", "start.exit_code", "start.beside"} {
+		if _, ok := launch[k]; ok {
+			t.Errorf("launch has %s: %v", k, launch)
+		}
+	}
+	if got := a.startFacts(s, 16515*time.Millisecond)["start.slow_steps"]; got != "records,temp-sweep" {
+		t.Errorf("problem slow steps %q", got)
+	}
+	// A start Windows refused says its error code; one that stopped, how.
+	launch = launchStartFacts(link.Start{At: time.Now(), Found: "next to the app", Errno: 4551}, time.Second)
+	if launch["start.errno"] != int64(4551) || launch["start.slow_steps"] != nil {
+		t.Errorf("refused %v", launch)
+	}
+	launch = launchStartFacts(link.Start{At: time.Now(), Found: "next to the app", Started: true, Exited: true, ExitCode: 3}, time.Second)
+	if launch["start.exit_code"] != 3 {
+		t.Errorf("stopped %v", launch)
+	}
+	launch = launchStartFacts(link.Start{At: time.Now(), Found: "none", Beside: []string{"spytify-cli", "spytify-tap"}}, time.Second)
+	if launch["start.beside"] != "spytify-cli,spytify-tap" {
+		t.Errorf("missing %v", launch)
+	}
+	if launchStartFacts(link.Start{}, 0) != nil {
+		t.Error("facts of a start never made")
 	}
 }
 

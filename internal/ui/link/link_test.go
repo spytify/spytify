@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -170,6 +171,28 @@ func TestFindDaemonTellsAnArchiveFromAMissingRecorder(t *testing.T) {
 	}
 	if p, found, err := findDaemon(filepath.Join(app, ui)); err != nil || p != daemon || found != "next to the app" {
 		t.Errorf("next to the app: %q found %q, %v", p, found, err)
+	}
+}
+
+// A recorder found nowhere notes which other programs of the download are
+// next to the app: none is the app copied out alone, all of them is the
+// recorder alone gone, as an antivirus that removed it leaves things.
+func TestAMissingRecorderNotesWhatIsBesideTheApp(t *testing.T) {
+	dir := t.TempDir()
+	ui := filepath.Join(dir, "Spytify"+exeSuffix)
+	if got := besideApp(ui); len(got) != 0 {
+		t.Errorf("alone: %q", got)
+	}
+	for _, name := range []string{"spytify-tap", "spytify-cli", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name+exeSuffix), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := besideApp(ui); !slices.Equal(got, []string{"spytify-cli", "spytify-tap"}) {
+		t.Errorf("beside: %q", got)
+	}
+	if got := besideApp(""); got != nil {
+		t.Errorf("no app: %q", got)
 	}
 }
 
