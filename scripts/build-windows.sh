@@ -52,17 +52,29 @@ trap 'rm -rf "$tmp" cmd/{spytify-ui,spytifyd,spytify-cli}/rsrc_windows_amd64.sys
 go build -o "$tmp/" ./internal/tools/genico ./internal/tools/checkexe ./internal/tools/noexports
 "$tmp/genico" -o "$tmp/spytify.ico" assets/logo256px.png
 IFS=. read -r major minor patch <<<"${version%%[-+]*}"
+# MSYS2's windres, on Windows itself, has no prefix.
+windres=x86_64-w64-mingw32-windres
+command -v "$windres" >/dev/null || windres=windres
 # windres passes -D to the preprocessor through a shell: the quotes of a
-# string are escaped.
-x86_64-w64-mingw32-windres -O coff -I "$tmp" -I windows \
+# string are escaped. On Windows, where that shell is cmd.exe, a value so
+# escaped that holds a space reaches the preprocessor split at its spaces.
+"$windres" -O coff -I "$tmp" -I windows \
   -D VERSION_MAJOR="$major" -D VERSION_MINOR="$minor" -D VERSION_PATCH="$patch" \
   -D "VERSION=\\\"$version\\\"" \
   -o cmd/spytify-ui/rsrc_windows_amd64.syso windows/spytify.rc
+# The helpers' descriptions have spaces: each helper's values are defined
+# in an .rc file of its own, which includes windows/helper.rc.
 helper() { # file name, description, object
-  x86_64-w64-mingw32-windres -O coff -I windows \
-    -D VERSION_MAJOR="$major" -D VERSION_MINOR="$minor" -D VERSION_PATCH="$patch" \
-    -D "VERSION=\\\"$version\\\"" -D "NAME=\\\"$1\\\"" -D "DESCRIPTION=\\\"$2\\\"" \
-    -o "$3" windows/helper.rc
+  cat >"$tmp/${1%.exe}.rc" <<RC
+#define VERSION_MAJOR $major
+#define VERSION_MINOR $minor
+#define VERSION_PATCH $patch
+#define VERSION "$version"
+#define NAME "$1"
+#define DESCRIPTION "$2"
+#include "helper.rc"
+RC
+  "$windres" -O coff -I windows -o "$3" "$tmp/${1%.exe}.rc"
 }
 helper spytifyd.exe "Spytify recorder" cmd/spytifyd/rsrc_windows_amd64.syso
 helper spytify-cli.exe "Spytify command line" cmd/spytify-cli/rsrc_windows_amd64.syso

@@ -1,8 +1,8 @@
 // The version information and manifest of spytifyd.exe, spytify-cli.exe
 // and spytify-tap.exe, which scripts/build-windows.sh compiles with windres
-// once for each. Besides spytify.rc's VERSION options, -D gives NAME, the
-// file name, and DESCRIPTION. No icon: only the app has one, so it is the
-// one to open in the folder.
+// once for each, from an .rc file that defines spytify.rc's VERSION values,
+// NAME, the file name, and DESCRIPTION, then includes this one. No icon:
+// only the app has one, so it is the one to open in the folder.
 #include <winver.h>
 
 1 24 "helper.manifest"
