@@ -2,7 +2,8 @@
 // (Windows 10 version 2004 and later) and writes, like the macOS helper,
 // a header line "SPYTIFY-TAP f32le <rate> <channels>" then interleaved
 // 32-bit float frames to stdout. It records at the mix rate of the output
-// device the process plays to, so Windows resamples nothing twice (rate.h).
+// device the process plays to, so Windows resamples nothing twice, in
+// stereo, or in mono from an output that mixes one channel (rate.h).
 //
 // The stream follows the clock: when the player renders nothing, Windows
 // delivers no packets, so silence is written in their place, and each packet
@@ -407,12 +408,12 @@ int wmain(int argc, wchar_t **argv) {
   if (FAILED(completion->result)) return fail("process loopback activation", completion->result);
   IAudioClient *client = completion->client;
 
-  // Process loopback has no mix format of its own: ask for float stereo at
-  // rate and let Windows convert, which resamples nothing at the device's
-  // mix rate.
+  // Process loopback has no mix format of its own: ask for float at rate,
+  // in stereo, or in mono from an output that mixes one channel, and let
+  // Windows convert, which resamples nothing at the device's mix rate.
   WAVEFORMATEX format = {};
   format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
-  format.nChannels = 2;
+  format.nChannels = static_cast<WORD>(recordChannels(source->device.channels));
   format.nSamplesPerSec = rate;
   format.wBitsPerSample = 32;
   format.nBlockAlign = format.nChannels * format.wBitsPerSample / 8;

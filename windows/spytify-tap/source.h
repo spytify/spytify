@@ -28,7 +28,8 @@ struct Source {
 };
 
 // pickRate chooses the rate to record at and the device it comes from
-// (rate.h), and says which on stderr.
+// (rate.h), and says which on stderr, and that it records in mono when that
+// device mixes one channel (recordChannels).
 static DWORD pickRate(Source &s, DWORD given) {
   Output player, byDefault;
   IMMDeviceEnumerator *devices = nullptr;
@@ -67,12 +68,14 @@ static DWORD pickRate(Source &s, DWORD given) {
     fprintf(stderr, "spytify-tap: the output is %s, %s%s%s\n", kindText(s.device.kind), stateText(s.device.state), bus.empty() ? "" : ", ",
             bus.c_str());
   }
+  if (recordChannels(s.device.channels) == 1) fprintf(stderr, "spytify-tap: the output mixes one channel: recording in mono\n");
   return rate.hz;
 }
 
 // sourceChanged says whether the recording must start again at another
-// rate: the player left the device the rate comes from, or that device is
-// gone or mixes at another rate now. active says whether the player has an
+// rate or in other channels: the player left the device the rate comes
+// from, or that device is gone, mixes at another rate now, or mixes one
+// channel where it mixed more, or the reverse. active says whether the player has an
 // active audio session, volume its volume (treeDevices). tree is the
 // player's process tree.
 static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const std::set<DWORD> &tree, bool &active,
@@ -94,6 +97,10 @@ static bool sourceChanged(IMMDeviceEnumerator *devices, const Source &s, const s
   }
   if (now.rate != s.device.rate) {
     fprintf(stderr, "spytify-tap: %s now mixes at %lu Hz\n", s.device.name.c_str(), (unsigned long)now.rate);
+    return true;
+  }
+  if (recordChannels(now.channels) != recordChannels(s.device.channels)) {
+    fprintf(stderr, "spytify-tap: the output now mixes %u channel%s\n", now.channels, now.channels == 1 ? "" : "s");
     return true;
   }
   return false;
