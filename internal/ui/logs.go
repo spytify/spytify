@@ -261,7 +261,7 @@ func (l *logsScreen) renderChecks(s model.State) {
 	// output check's detail the output and whether its alert is hidden.
 	on, _ := l.app.privacy(trackerKey).(bool)
 	redraw := fmt.Sprint(state, on, lastOutput(s), s.Target.Output == nil, s.PlayedTo,
-		l.app.outputAlertHidden(model.OutputLowRate), l.app.outputAlertHidden(model.OutputNone))
+		l.app.outputAlertHidden(model.OutputLowRate), l.app.outputAlertHidden(model.OutputNone), l.app.outputAlertHidden(model.OutputMono))
 	if redraw == l.lastState {
 		return
 	}

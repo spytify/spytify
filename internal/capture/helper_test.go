@@ -149,6 +149,39 @@ func TestTheHelpersOutputGainsItsKindAndBus(t *testing.T) {
 	}
 }
 
+// The Windows helper says, after its kind, when the output mixes one
+// channel, which it then records in mono (#1081): the output is mono until
+// a recording that starts again says another, or the same in stereo. One
+// channel said of no known output, as with --rate, says nothing, nor does
+// the line that starts the recording again.
+func TestTheHelpersOutputSaysWhenItMixesOneChannel(t *testing.T) {
+	var r outputReader
+	type step struct {
+		line string
+		want Output
+		ok   bool
+	}
+	chat := Output{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb"}
+	mono := chat
+	mono.Mono = true
+	for i, s := range []step{
+		{"the output mixes one channel: recording in mono", Output{}, false},
+		{"recording 1 at 32000 Hz, as --rate asks", Output{}, true},
+		{"the output mixes one channel: recording in mono", Output{}, false},
+		{"recording 1 at 48000 Hz, the mix rate of Headset Earphone (Arctis Pro Wireless Chat)", Output{Name: chat.Name, Rate: 48000}, true},
+		{"the output is a headset, active, over USB", chat, true},
+		{"the output mixes one channel: recording in mono", mono, true},
+		{"volume 0.850", Output{}, false},
+		{"the output now mixes 2 channels", Output{}, false},
+		{"recording 1 at 48000 Hz, the mix rate of Headset Earphone (Arctis Pro Wireless Chat)", Output{Name: chat.Name, Rate: 48000}, true},
+		{"the output is a headset, active, over USB", chat, true},
+	} {
+		if got, ok := r.line(s.line); got != s.want || ok != s.ok {
+			t.Errorf("line %d, %q: %+v, %v; want %+v, %v", i, s.line, got, ok, s.want, s.ok)
+		}
+	}
+}
+
 // The Windows helper says the player's Volume Mixer slider as "volume
 // 0.850"; another line, or a value out of 0..1, is not one.
 func TestTheHelpersVolumeLine(t *testing.T) {

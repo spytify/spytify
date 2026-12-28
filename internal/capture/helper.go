@@ -499,22 +499,33 @@ func outputKind(line string) (kind, bus string, ok bool) {
 	return outputKinds[m[1]], strings.ToLower(m[2] + m[3]), true
 }
 
+// monoLine is the line the Windows helper says after the output's kind when
+// the output mixes one channel, from which it records in mono.
+const monoLine = "the output mixes one channel: recording in mono"
+
 // outputReader follows the output device a running helper says it records
 // from, line after line: a mix rate or tap line says the device, the tap
-// line its bus too, and the line after a mix rate line, on Windows, its kind
-// and bus.
+// line its bus too, and the lines after a mix rate line, on Windows, its
+// kind and bus, then whether it mixes one channel.
 type outputReader struct{ last Output }
 
 // line gives the output device line says, or completes, and true; false
-// when the line says nothing of one. A kind and bus said of no known
-// output say nothing.
+// when the line says nothing of one. A kind and bus, or one channel, said
+// of no known output say nothing.
 func (r *outputReader) line(line string) (Output, bool) {
 	if o, ok := outputLine(line); ok {
 		r.last = o
 		return o, true
 	}
-	if kind, bus, ok := outputKind(line); ok && r.last.Name != "" {
+	if r.last.Name == "" {
+		return Output{}, false
+	}
+	if kind, bus, ok := outputKind(line); ok {
 		r.last.Kind, r.last.Bus = kind, bus
+		return r.last, true
+	}
+	if line == monoLine {
+		r.last.Mono = true
 		return r.last, true
 	}
 	return Output{}, false

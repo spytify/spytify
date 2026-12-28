@@ -521,12 +521,12 @@ func (r *recordScreen) render(s model.State) {
 	r.idle.Hide()
 	r.session.Show()
 
-	// An output device below 44.1 kHz, or, on Windows, no output while only
-	// silence is heard, is said by name, with what to do, as long as it
-	// lasts, in place of the recorder's warning of a capture in low quality
-	// or of only silence. Not on Linux, which keeps those warnings. Once
-	// the user chose not to see that kind again, neither shows here:
-	// Diagnostics still says it.
+	// An output device below 44.1 kHz, or, on Windows, one that mixes one
+	// channel, or no output while only silence is heard, is said by name,
+	// with what to do, as long as it lasts, in place of the recorder's
+	// warning of a capture in low quality or of only silence. Not on Linux,
+	// which keeps those warnings. Once the user chose not to see that kind
+	// again, neither shows here: Diagnostics still says it.
 	alert := model.OutputFine
 	if !gone && s.Recording() && playerRunning(s) {
 		alert = r.app.sessionOutputAlert(s)
@@ -540,7 +540,7 @@ func (r *recordScreen) render(s model.State) {
 	// Only silence is said in a line: why, and what to do, is the player
 	// heard check's in the diagnostics. A recorder gone no longer warns.
 	warns := !gone && s.LastError != nil && s.LastError.Msg != "" && s.Recording() &&
-		!(alert == model.OutputLowRate && s.LastError.Code == proto.ErrorCaptureLowQuality) &&
+		!((alert == model.OutputLowRate || alert == model.OutputMono) && s.LastError.Code == proto.ErrorCaptureLowQuality) &&
 		!(alert == model.OutputNone && s.LastError.Code == proto.ErrorCaptureSilent)
 	silent := warns && s.LastError.Code == proto.ErrorCaptureSilent
 	switch {

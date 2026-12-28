@@ -329,6 +329,9 @@
         "kind": {
           "type": "string"
         },
+        "mono": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
