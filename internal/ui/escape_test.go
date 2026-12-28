@@ -99,6 +99,19 @@ func TestEscapeClosesEveryModal(t *testing.T) {
 		}, func() bool { return closed && prefs.Bool(privacySeenKey) })
 	})
 
+	t.Run("update", func(t *testing.T) {
+		possible := updatePossible
+		t.Cleanup(func() { updatePossible = possible })
+		updatePossible = func() bool { return true }
+		a, _ := connectedTestApp(t, defaults())
+		a.offer, a.offerAsked = release{tag: "2.1.0", page: "https://x/2.1.0"}, true
+		prefs := a.fa.Preferences()
+		closesOnEscapeEverywhere(t, a, "the update question", func() {
+			prefs.SetString(updateLaterKey, "")
+			a.askUpdate()
+		}, func() bool { return prefs.String(updateLaterKey) == "2.1.0" })
+	})
+
 	t.Run("crash", func(t *testing.T) {
 		srv := fakesentry.New(t)
 		a, m := privacyApp(t, srv, false)

@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/spytify/spytify/internal/ui/link"
 	"github.com/spytify/spytify/internal/ui/model"
 	"github.com/spytify/spytify/internal/ui/opengl"
+	"github.com/spytify/spytify/internal/update"
 )
 
 func main() {
@@ -55,7 +57,16 @@ func main() {
 	// Opened again while it runs, Spytify shows the window it has, hidden
 	// to the tray or not, rather than starting a second app. Should the
 	// socket fail, the app runs all the same.
-	inst, err := instance.Claim(strings.TrimSuffix(env.SocketPath, ".sock") + "-ui.sock")
+	socket := strings.TrimSuffix(env.SocketPath, ".sock") + "-ui.sock"
+	inst, err := instance.Claim(socket)
+	// After an update, the version it replaced may still be closing.
+	if dir := folder(); update.Pending(dir) {
+		for end := time.Now().Add(20 * time.Second); errors.Is(err, instance.ErrRunning) && time.Now().Before(end); {
+			time.Sleep(200 * time.Millisecond)
+			inst, err = instance.Claim(socket)
+		}
+		go cleanUpdate(dir)
+	}
 	if errors.Is(err, instance.ErrRunning) {
 		return
 	}
@@ -108,6 +119,26 @@ func main() {
 		}
 	}()
 	w.ShowAndRun()
+}
+
+// folder is the one the app runs from.
+func folder() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
+}
+
+// cleanUpdate removes the version an update replaced, once its last program
+// closed.
+func cleanUpdate(dir string) {
+	for range 30 {
+		if update.Clean(dir) == nil {
+			return
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // savedSettings are the settings of config.toml, which the app needs

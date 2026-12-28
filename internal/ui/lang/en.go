@@ -195,6 +195,21 @@ const (
 	NoTrayIcons     = "This desktop shows no tray icons: closing quits. On GNOME, the AppIndicator and KStatusNotifierItem Support extension adds them."
 )
 
+// A newer release, asked about while nothing records. The app updates itself
+// where it can, and otherwise opens the download page. The title names no
+// version: the question's is a link to the release's page.
+const (
+	UpdateTitle    = "New version available"
+	UpdateSelf     = "Do you want to update to the latest version %s now?"
+	UpdateByHand   = "You have %s. The download page has the new version and what changed."
+	UpdateNow      = "Update"
+	UpdateDownload = "Open the page"
+	UpdateLater    = "Later"
+	Updating       = "Updating…"
+	UpdateBusy     = "a recording began: the update waits until it is over"
+	UpdateRecorder = "the recorder did not close: nothing was changed"
+)
+
 // VB-CABLE, which Record through a virtual output needs on Windows, when
 // Windows shows none as it is turned on. Spytify never installs it:
 // CableSite links to VB-Audio's site.
