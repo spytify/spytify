@@ -359,7 +359,7 @@ const (
 // 44.1 kHz, on Windows and macOS, the Record tab says LowRateOutput, which
 // takes the player, the device and its rate, then VirtualDevice, and then
 // VBCable, a link to its site. On Windows, an output that mixes one channel
-// is MonoOutput, which takes the player and the device, then StereoOutput
+// is MonoOutput, which takes the player and the device, then AnotherOutput
 // and VBCable. On Windows, while only silence is heard and
 // the player plays to no output that is on, it says NoOutputPlayedTo, which
 // takes the player and the output it last played to, or NoOutputDefault,
@@ -378,8 +378,8 @@ const (
 	PlayerOutputLast    = "%s, in the last session"
 	LowRateOutput       = "%s audio goes through \"%s\" at %s instead of 44.1 kHz."
 	VirtualDevice       = "To have lossless output audio, use a virtual device like"
-	MonoOutput          = "%s plays to \"%s\", an output of one channel: tracks are recorded in mono, and a sound on one side of the stereo can be lost."
-	StereoOutput        = "To record in stereo, play to a stereo output or use a virtual device like"
+	MonoOutput          = "%s audio goes through \"%s\" in mono instead of stereo: a sound on one side alone can be lost."
+	AnotherOutput       = "Use another output device, or for lossless sound use"
 	VBCable             = "VB-Cable"
 	NoOutputPlayedTo    = "Spytify hears nothing: %s plays to no output that is on. \"%s\", where it played, may be asleep or disconnected."
 	NoOutputDefault     = "Spytify hears nothing: %s plays to no output that is on, not even \"%s\", the default one."

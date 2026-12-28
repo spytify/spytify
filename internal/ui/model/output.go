@@ -51,15 +51,16 @@ func LowRateText(o proto.PlayerOutput, player string) string {
 // one channel on goos, which the Record tab's banner then says: the
 // recorder records it in mono, and a sound on one side of the stereo can be
 // lost, as from a USB headset's chat output, which gives the recording its
-// left channel alone (#1081). Windows alone says it; never on Linux, as
+// left channel alone (#1081, #1082). Windows alone says it; never on Linux, as
 // LowRate.
 func Mono(o *proto.PlayerOutput, goos string) bool {
-	return goos != "linux" && o != nil && o.Mono
+	return goos != "linux" && o != nil && o.Channels == 1
 }
 
 // MonoText is the Record tab's banner for an output device that mixes one
-// channel: what it found, which the advice to play to a stereo output or a
-// virtual device, lang.StereoOutput, and a link to one follow.
+// channel: what it found, which the advice to play to another output or,
+// for lossless sound, to a virtual device, lang.AnotherOutput, and a link
+// to one follow.
 func MonoText(o proto.PlayerOutput, player string) string {
 	return fmt.Sprintf(lang.MonoOutput, player, o.Name)
 }
@@ -175,7 +176,7 @@ func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string)
 	case OutputLowRate:
 		return LowRateText(o, player), lang.VirtualDevice
 	case OutputMono:
-		return MonoText(o, player), lang.StereoOutput
+		return MonoText(o, player), lang.AnotherOutput
 	case OutputNone:
 		found = fmt.Sprintf(lang.NoOutputDefault, player, o.Name)
 		if playedTo != "" && playedTo != o.Name {

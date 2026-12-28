@@ -24,6 +24,9 @@ func TestTheHelpersLinesLoseTheDevicesName(t *testing.T) {
 		// The output's kind and bus name no device: they stay.
 		"the output is a headset, active, over USB":                         "the output is a headset, active, over USB",
 		"the output is a display (HDMI or DisplayPort), active, on HDAUDIO": "the output is a display (HDMI or DisplayPort), active, on HDAUDIO",
+		// Nor do the channels it mixes.
+		"the output mixes 1 channel: recording in mono":    "the output mixes 1 channel: recording in mono",
+		"the output mixes 2 channels: recording in stereo": "the output mixes 2 channels: recording in stereo",
 		// Nor does macOS's transport type, which ends the tap line.
 		"tapping player[101] on Jo's AirPods at 48000 Hz (tap reports 48000 Hz), transport blue":               "tapping player[101] on a device at 48000 Hz (tap reports 48000 Hz), transport blue",
 		"tapping player[101] on LG UltraFine, transport usb at 48000 Hz (tap reports 48000 Hz), transport usb": "tapping player[101] on a device at 48000 Hz (tap reports 48000 Hz), transport usb",
@@ -149,12 +152,12 @@ func TestTheHelpersOutputGainsItsKindAndBus(t *testing.T) {
 	}
 }
 
-// The Windows helper says, after its kind, when the output mixes one
-// channel, which it then records in mono (#1081): the output is mono until
-// a recording that starts again says another, or the same in stereo. One
-// channel said of no known output, as with --rate, says nothing, nor does
-// the line that starts the recording again.
-func TestTheHelpersOutputSaysWhenItMixesOneChannel(t *testing.T) {
+// The Windows helper says, after its kind, how many channels the output
+// mixes, and whether it records them in mono, from an output of one, or in
+// stereo (#1082): the output has them until a recording that starts again
+// says another. Channels said of no known output, as with --rate, say
+// nothing, nor does the line that starts the recording again.
+func TestTheHelpersOutputSaysTheChannelsItMixes(t *testing.T) {
 	var r outputReader
 	type step struct {
 		line string
@@ -163,18 +166,23 @@ func TestTheHelpersOutputSaysWhenItMixesOneChannel(t *testing.T) {
 	}
 	chat := Output{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb"}
 	mono := chat
-	mono.Mono = true
+	mono.Channels = 1
+	game := Output{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000, Kind: "headphones", Bus: "usb"}
+	stereo := game
+	stereo.Channels = 2
 	for i, s := range []step{
-		{"the output mixes one channel: recording in mono", Output{}, false},
+		{"the output mixes 1 channel: recording in mono", Output{}, false},
 		{"recording 1 at 32000 Hz, as --rate asks", Output{}, true},
-		{"the output mixes one channel: recording in mono", Output{}, false},
+		{"the output mixes 1 channel: recording in mono", Output{}, false},
 		{"recording 1 at 48000 Hz, the mix rate of Headset Earphone (Arctis Pro Wireless Chat)", Output{Name: chat.Name, Rate: 48000}, true},
 		{"the output is a headset, active, over USB", chat, true},
-		{"the output mixes one channel: recording in mono", mono, true},
+		{"the output mixes 1 channel: recording in mono", mono, true},
 		{"volume 0.850", Output{}, false},
 		{"the output now mixes 2 channels", Output{}, false},
-		{"recording 1 at 48000 Hz, the mix rate of Headset Earphone (Arctis Pro Wireless Chat)", Output{Name: chat.Name, Rate: 48000}, true},
-		{"the output is a headset, active, over USB", chat, true},
+		{"recording 1 at 48000 Hz, the mix rate of Headphones (Arctis Pro Wireless Game)", Output{Name: game.Name, Rate: 48000}, true},
+		{"the output is headphones, active, over USB", game, true},
+		{"the output mixes 2 channels: recording in stereo", stereo, true},
+		{"the output mixes one channel", Output{}, false},
 	} {
 		if got, ok := r.line(s.line); got != s.want || ok != s.ok {
 			t.Errorf("line %d, %q: %+v, %v; want %+v, %v", i, s.line, got, ok, s.want, s.ok)

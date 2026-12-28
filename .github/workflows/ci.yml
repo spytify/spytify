@@ -382,6 +382,9 @@ jobs:
           # the output's kind, state and bus, which Windows gives for
           # Scream's output too.
           grep -E "the output is .+, active, (over (USB|Bluetooth)|on [A-Za-z0-9_]+)$" tap.err
+          # Then the channels it mixes, two for Scream's output, recorded in
+          # stereo.
+          grep -F "the output mixes 2 channels: recording in stereo" tap.err
           grep -F "process $pid plays to its output" tap.err
           grep -F "sound from process $pid" tap.err
           grep -E "spytify-tap: volume [01]\.[0-9]{3}" tap.err

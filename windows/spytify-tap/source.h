@@ -28,8 +28,9 @@ struct Source {
 };
 
 // pickRate chooses the rate to record at and the device it comes from
-// (rate.h), and says which on stderr, and that it records in mono when that
-// device mixes one channel (recordChannels).
+// (rate.h), and says which on stderr, then that device's kind and the
+// channels it mixes, and whether it records them in mono or in stereo
+// (recordChannels), never with its name.
 static DWORD pickRate(Source &s, DWORD given) {
   Output player, byDefault;
   IMMDeviceEnumerator *devices = nullptr;
@@ -68,7 +69,11 @@ static DWORD pickRate(Source &s, DWORD given) {
     fprintf(stderr, "spytify-tap: the output is %s, %s%s%s\n", kindText(s.device.kind), stateText(s.device.state), bus.empty() ? "" : ", ",
             bus.c_str());
   }
-  if (recordChannels(s.device.channels) == 1) fprintf(stderr, "spytify-tap: the output mixes one channel: recording in mono\n");
+  if (s.device.channels > 0) {
+    unsigned n = s.device.channels;
+    fprintf(stderr, "spytify-tap: the output mixes %u channel%s: recording in %s\n", n, n == 1 ? "" : "s",
+            recordChannels(n) == 1 ? "mono" : "stereo");
+  }
   return rate.hz;
 }
 

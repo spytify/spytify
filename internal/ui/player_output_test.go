@@ -775,11 +775,11 @@ func TestSentChecksSayNothingOfAnOutputThatCanDisappear(t *testing.T) {
 }
 
 // usbChat is a USB headset's chat output, which mixes one channel: the
-// Windows recorder records the player in mono from it (#1081).
-var usbChat = &proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Mono: true}
+// Windows recorder records the player in mono from it (#1081, #1082).
+var usbChat = &proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
 
 // monoSaid is the Record tab's banner for usbChat.
-const monoSaid = `Player plays to "Headset Earphone (Arctis Pro Wireless Chat)", an output of one channel: tracks are recorded in mono, and a sound on one side of the stereo can be lost.`
+const monoSaid = `Player audio goes through "Headset Earphone (Arctis Pro Wireless Chat)" in mono instead of stereo: a sound on one side alone can be lost.`
 
 // monoWarned is a Windows recorder's session whose player plays to usbChat:
 // its next track is recorded in mono, which the recorder warns of as a
@@ -798,10 +798,10 @@ func monoWarned(t *testing.T, m *model.Model) {
 
 // On Windows, an output that mixes one channel is said on the Record tab
 // by name: the track is recorded in mono, which the card says, and a sound
-// on one side of the stereo can be lost. The banner offers a stereo output
-// or a virtual device, with a link to VB-Cable's site, in place of the
-// warning of a capture in low quality, and goes once the player plays to a
-// stereo output.
+// on one side of the stereo can be lost. The banner offers another output,
+// or a virtual device for lossless sound, with a link to VB-Cable's site,
+// in place of the warning of a capture in low quality, and goes once the
+// player plays to a stereo output.
 func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	opened := fakeBrowser(t)
 	a, m := connectedTestApp(t, defaults())
@@ -810,7 +810,7 @@ func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	monoWarned(t, m)
 	a.render()
 	r := a.screens[tabRecord].(*recordScreen)
-	want := monoSaid + " To record in stereo, play to a stereo output or use a virtual device like VB-Cable."
+	want := monoSaid + " Use another output device, or for lossless sound use VB-Cable."
 	if !r.outputRow.Visible() || r.outputAlert.String() != want {
 		t.Fatalf("the banner shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
 	}
@@ -865,7 +865,7 @@ func TestDiagnosticsSayAMonoOutput(t *testing.T) {
 		t.Error("the choice is not kept for a mono output alone")
 	}
 	all := texts(diagnostics(t, a))
-	if !contains(all, lang.CheckMonoOutput) || !contains(all, monoSaid) || !contains(all, lang.StereoOutput+" ") || !contains(all, lang.ShowAgain) {
+	if !contains(all, lang.CheckMonoOutput) || !contains(all, monoSaid) || !contains(all, lang.AnotherOutput+" ") || !contains(all, lang.ShowAgain) {
 		t.Fatalf("diagnostics without the mono output and %q: %q", lang.ShowAgain, all)
 	}
 	l := a.screens[tabLogs].(*logsScreen)

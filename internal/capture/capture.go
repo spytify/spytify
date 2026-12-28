@@ -55,16 +55,17 @@ type Healther interface {
 // when the player had no audio session yet: the output is the system's
 // default one, where it most likely plays. Kind and Bus, which the Windows
 // and macOS helpers say, are what it is and how it is connected, as
-// proto.PlayerOutput has them. Mono, which the Windows helper says, is set
-// when the output mixes one channel: the helper records in mono from it.
+// proto.PlayerOutput has them. Channels, which the Windows helper says, is
+// how many channels the output mixes, 0 when not said: the helper records
+// in mono from an output of one, else in stereo.
 // The zero Output is one not known.
 type Output struct {
-	Name    string
-	Rate    int
-	Default bool
-	Kind    string
-	Bus     string
-	Mono    bool
+	Name     string
+	Rate     int
+	Default  bool
+	Kind     string
+	Bus      string
+	Channels int
 }
 
 // Outputter is a capture that says the output device the player plays to

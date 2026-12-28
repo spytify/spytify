@@ -323,14 +323,14 @@
         "bus": {
           "type": "string"
         },
+        "channels": {
+          "type": "integer"
+        },
         "default": {
           "type": "boolean"
         },
         "kind": {
           "type": "string"
-        },
-        "mono": {
-          "type": "boolean"
         },
         "name": {
           "type": "string"

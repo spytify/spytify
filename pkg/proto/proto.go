@@ -479,11 +479,12 @@ type PlayerOutput struct {
 	// bluetooth, usb, hdmi, displayport, airplay, builtin, virtual (such as
 	// VB-Cable), aggregate or thunderbolt.
 	Bus string `json:"bus,omitempty"`
-	// Mono is set, on Windows, when the output mixes one channel: what the
-	// player plays to it is recorded in mono, and a sound on one side of
-	// the stereo can be lost, as the left channel alone reaches the
-	// recording from an output whose format names no speaker.
-	Mono bool `json:"mono,omitempty"`
+	// Channels is, on Windows, how many channels the output mixes, 0 when
+	// not known. What the player plays to an output of one is recorded in
+	// mono, and a sound on one side of the stereo can be lost: from an
+	// output whose format names no speaker, Windows keeps the left channel
+	// alone.
+	Channels int `json:"channels,omitempty"`
 }
 
 // Some of PlayerOutput's kinds and buses.
