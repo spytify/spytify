@@ -163,7 +163,7 @@ func (s *Session) write(c *segment, from, to int64) {
 		}
 	}
 	if c.w != nil {
-		if _, err := c.w.Write(data); err != nil {
+		if _, err := c.w.Write(data); err != nil && !s.reopen(c, err) {
 			s.dropWriter(c)
 			c.reason = proto.SkipIncomplete
 			if !s.outOfRoom(err) {
@@ -321,6 +321,33 @@ func createTake(path string, f pcm.Format) (*pcm.WAVWriter, error) {
 		return nil, err
 	}
 	return pcm.NewWAV(file, f)
+}
+
+// reopenTake opens a take's temp file again, as it is, to go on writing
+// to it; tests replace it with one that fails.
+var reopenTake = func(path string) (pcm.File, error) {
+	return os.OpenFile(path, os.O_WRONLY, 0)
+}
+
+// reopen opens a take's temp file again once a write to it failed, and
+// goes on with it. A share that dropped, or a drive that slept or was
+// dismounted, during a long pause breaks the file held open over it, while
+// the folder is back once the computer wakes and the file holds what was
+// written before the pause (#1010). A full disk is not tried again, nor a
+// file that lost part of what it took. It tells whether the take goes on.
+func (s *Session) reopen(c *segment, err error) bool {
+	if noRoom(err) {
+		return false
+	}
+	f, rerr := reopenTake(c.w.Path())
+	if rerr == nil {
+		if rerr = c.w.Reopen(f); rerr == nil {
+			s.deps.log.Infof("%q: its temp file stopped taking writes (%v); it was opened again and the take goes on", c.info.Title, err)
+			return true
+		}
+	}
+	s.deps.log.Infof("%q: its temp file stopped taking writes and cannot be opened again: %v", c.info.Title, rerr)
+	return false
 }
 
 // reportDiskFull says the output disk has free bytes left, too few for a
@@ -485,7 +512,11 @@ func (s *Session) closeSegment(c *segment, end int64) {
 		return
 	}
 	path := c.w.Path()
-	if err := c.w.Close(); err != nil {
+	err := c.w.Close()
+	if err != nil && s.reopen(c, err) {
+		err = c.w.Close()
+	}
+	if err != nil {
 		// The end of a take, still held in memory, did not fit on the
 		// disk: the file misses it, and nothing more can be recorded.
 		if s.outOfRoom(err) {

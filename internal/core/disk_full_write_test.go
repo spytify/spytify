@@ -99,10 +99,16 @@ func TestAWriteTheDiskHasNoRoomForStopsTheRecording(t *testing.T) {
 	}
 }
 
-// Other write errors leave the recording going as before: the take is lost
-// and the next one is recorded, the output folder still there.
+// Other write errors leave the recording going as before: a take whose
+// file cannot be opened again is lost and the next one is recorded, the
+// output folder still there.
 func TestAWriteErrorWithRoomLeftDoesNotStopTheRecording(t *testing.T) {
 	var takes atomic.Int32
+	oldReopen := reopenTake
+	reopenTake = func(path string) (pcm.File, error) {
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.New("the file cannot be opened again")}
+	}
+	t.Cleanup(func() { reopenTake = oldReopen })
 	old := openTake
 	openTake = func(path string) (pcm.File, error) {
 		f, err := old(path)
