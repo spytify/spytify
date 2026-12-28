@@ -56,6 +56,8 @@ func CheckName(c proto.Check) string {
 		name = lang.CheckFFmpegBlocked
 	case c.ID == CheckPlayerOutput && OutputCheckAlert(c) == OutputNone:
 		name = lang.CheckNoOutput
+	case c.ID == CheckPlayerOutput && OutputCheckAlert(c) == OutputCanVanish:
+		name = lang.CheckOutputCanVanish
 	}
 	return name
 }

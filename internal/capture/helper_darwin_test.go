@@ -66,7 +66,7 @@ echo run >> "` + runs + `"
 n=$(wc -l < "` + runs + `")
 if [ "$n" -eq 1 ]; then echo 'spytify-tap: first try' >&2; exit 1; fi
 if [ "$n" -eq 2 ]; then echo 'spytify-tap: target processes or output format changed' >&2; exit 3; fi
-echo 'spytify-tap: tapping player[1] on My Speakers at 48000 Hz (tap reports 48000 Hz)' >&2
+echo 'spytify-tap: tapping player[1] on My Speakers at 48000 Hz (tap reports 48000 Hz), transport usb' >&2
 printf 'SPYTIFY-TAP f32le 48000 2\n'
 exec cat /dev/zero
 `
@@ -84,7 +84,7 @@ exec cat /dev/zero
 		"capture.last_exits":         "1,3",
 		"capture.header":             "yes",
 		"capture.waiting_for_player": "no",
-		"capture.stderr":             "first try\ntarget processes or output format changed\ntapping player[1] on a device at 48000 Hz (tap reports 48000 Hz)",
+		"capture.stderr":             "first try\ntarget processes or output format changed\ntapping player[1] on a device at 48000 Hz (tap reports 48000 Hz), transport usb",
 	}
 	deadline := time.After(10 * time.Second)
 	for {

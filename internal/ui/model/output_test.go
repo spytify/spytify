@@ -147,12 +147,20 @@ func TestThePlayerOutputCheckNamesNoDevice(t *testing.T) {
 		ok     bool
 		alert  OutputAlert
 		name   string
+		goos   string
 	}{
-		{proto.PlayerOutput{Name: "Arctis Pro Wireless Game", Rate: 48000}, false, true, OutputFine, lang.CheckPlayerOutput},
-		{proto.PlayerOutput{Name: "Headset (Hands-Free)", Rate: 16000}, false, false, OutputLowRate, lang.CheckLowRateOutput},
-		{proto.PlayerOutput{Name: "Speakers (Realtek)", Rate: 48000, Default: true}, true, false, OutputNone, lang.CheckNoOutput},
+		{proto.PlayerOutput{Name: "Arctis Pro Wireless Game", Rate: 48000}, false, true, OutputFine, lang.CheckPlayerOutput, "windows"},
+		{proto.PlayerOutput{Name: "Headset (Hands-Free)", Rate: 16000}, false, false, OutputLowRate, lang.CheckLowRateOutput, "windows"},
+		{proto.PlayerOutput{Name: "Speakers (Realtek)", Rate: 48000, Default: true}, true, false, OutputNone, lang.CheckNoOutput, "windows"},
+		{proto.PlayerOutput{Name: "Arctis Pro Wireless Chat", Rate: 48000, Kind: "headset", Bus: "usb"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "windows"},
+		{proto.PlayerOutput{Name: "Bose QC45", Rate: 48000, Kind: "headphones", Bus: "bluetooth"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "windows"},
+		{proto.PlayerOutput{Name: "LG ULTRAGEAR", Rate: 48000, Kind: "display", Bus: "hdaudio"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "windows"},
+		{proto.PlayerOutput{Name: "Jo's AirPods Pro", Rate: 48000, Bus: "bluetooth"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "darwin"},
+		{proto.PlayerOutput{Name: "Living Room", Rate: 44100, Bus: "airplay"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "darwin"},
+		{proto.PlayerOutput{Name: "LG UltraFine", Rate: 48000, Kind: "display", Bus: "displayport"}, false, false, OutputCanVanish, lang.CheckOutputCanVanish, "darwin"},
+		{proto.PlayerOutput{Name: "MacBook Pro Speakers", Rate: 48000, Bus: "builtin"}, false, true, OutputFine, lang.CheckPlayerOutput, "darwin"},
 	} {
-		check, ok := OutputCheck(&c.o, c.silent, "windows")
+		check, ok := OutputCheck(&c.o, c.silent, c.goos)
 		if !ok || check.ID != CheckPlayerOutput || check.OK != c.ok || !check.Advice || OutputCheckAlert(check) != c.alert || CheckName(check) != c.name {
 			t.Errorf("%+v: check %+v, alert %v, named %q", c.o, check, OutputCheckAlert(check), CheckName(check))
 		}
@@ -161,6 +169,145 @@ func TestThePlayerOutputCheckNamesNoDevice(t *testing.T) {
 			if strings.Contains(said, word) {
 				t.Errorf("the check says %q of the device %q: %+v", word, c.o.Name, check)
 			}
+		}
+	}
+}
+
+// On Windows, Diagnostics advises against an output that can disappear: a
+// USB or Bluetooth device, or a screen's output on any bus but a virtual
+// one. Never a virtual device such as VB-Cable, on the root or software
+// bus, whatever its kind, nor a sound card's speakers, line out or
+// headphone jack, nor an output whose kind and bus are not known. Linux
+// says neither.
+func TestOnlyAnOutputThatCanDisappearGetsTheAdvice(t *testing.T) {
+	for _, c := range []struct {
+		kind, bus string
+		want      bool
+	}{
+		{"headset", "usb", true},
+		{"headphones", "usb", true},
+		{"speakers", "usb", true},
+		{"unknown", "usb", true},
+		{"headphones", "bluetooth", true},
+		{"headset", "bluetooth", true},
+		{"display", "hdaudio", true},
+		{"display", "intelaudio", true},
+		{"display", "", true},
+		{"display", "usb", true},
+		{"display", "root", false},
+		{"display", "swd", false},
+		{"speakers", "root", false},
+		{"line", "swd", false},
+		{"speakers", "hdaudio", false},
+		{"line", "hdaudio", false},
+		{"headphones", "hdaudio", false},
+		{"speakers", "intelaudio", false},
+		{"digital", "hdaudio", false},
+		{"", "", false},
+	} {
+		o := &proto.PlayerOutput{Name: "Output", Rate: 48000, Kind: c.kind, Bus: c.bus}
+		if got := CanVanish(o, "windows"); got != c.want {
+			t.Errorf("CanVanish(%s on %q) = %v, want %v", c.kind, c.bus, got, c.want)
+		}
+		if CanVanish(o, "linux") {
+			t.Errorf("linux: CanVanish(%s on %q)", c.kind, c.bus)
+		}
+	}
+	if CanVanish(nil, "windows") || CanVanish(nil, "darwin") {
+		t.Error("an output not known can disappear")
+	}
+}
+
+// On macOS, Diagnostics advises against an output that can disappear by its
+// transport type alone: a Bluetooth, USB, HDMI or DisplayPort device, or an
+// AirPlay receiver. Never a virtual device such as VB-Cable or BlackHole,
+// the Mac's own speakers, an aggregate device or a Thunderbolt one, nor an
+// output whose transport is not known. Linux says no bus.
+func TestOnlyAMacOutputThatCanDisappearGetsTheAdvice(t *testing.T) {
+	for _, c := range []struct {
+		kind, bus string
+		want      bool
+	}{
+		{"", "bluetooth", true},
+		{"", "usb", true},
+		{"display", "hdmi", true},
+		{"display", "displayport", true},
+		{"", "hdmi", true},
+		{"", "airplay", true},
+		{"", "builtin", false},
+		{"", "virtual", false},
+		{"", "aggregate", false},
+		{"", "thunderbolt", false},
+		{"display", "", false},
+		{"display", "thunderbolt", false},
+		{"", "hdaudio", false},
+		{"", "", false},
+	} {
+		o := &proto.PlayerOutput{Name: "Output", Rate: 48000, Kind: c.kind, Bus: c.bus}
+		if got := CanVanish(o, "darwin"); got != c.want {
+			t.Errorf("CanVanish(%q on %q) = %v, want %v", c.kind, c.bus, got, c.want)
+		}
+		if CanVanish(o, "linux") {
+			t.Errorf("linux: CanVanish(%q on %q)", c.kind, c.bus)
+		}
+	}
+}
+
+// The advice says what the output is and when it goes, by its kind and
+// bus, then offers a virtual device.
+func TestTheAdviceSaysWhenTheOutputGoes(t *testing.T) {
+	for o, want := range map[proto.PlayerOutput]string{
+		{Name: "Arctis Pro Wireless Chat", Kind: "headset", Bus: "usb"}:    `Player plays to "Arctis Pro Wireless Chat", a USB headset, which goes away when it is unplugged or turned off.`,
+		{Name: "Arctis Pro Wireless Game", Kind: "headphones", Bus: "usb"}: `Player plays to "Arctis Pro Wireless Game", USB headphones, which go away when they are unplugged or turned off.`,
+		{Name: "Desk Pods", Kind: "speakers", Bus: "usb"}:                  `Player plays to "Desk Pods", USB speakers, which go away when they are unplugged or turned off.`,
+		{Name: "Dock", Kind: "digital", Bus: "usb"}:                        `Player plays to "Dock", a USB device, which goes away when it is unplugged or turned off.`,
+		{Name: "Bose QC45", Kind: "headphones", Bus: "bluetooth"}:          `Player plays to "Bose QC45", Bluetooth headphones, which go away when they turn off or go out of range.`,
+		{Name: "Bose QC45 Hands-Free", Kind: "headset", Bus: "bluetooth"}:  `Player plays to "Bose QC45 Hands-Free", a Bluetooth headset, which goes away when it turns off or goes out of range.`,
+		{Name: "Soundbar", Kind: "speakers", Bus: "bluetooth"}:             `Player plays to "Soundbar", Bluetooth speakers, which go away when they turn off or go out of range.`,
+		{Name: "LG ULTRAGEAR", Kind: "display", Bus: "hdaudio"}:            `Player plays to "LG ULTRAGEAR", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`,
+		// macOS says the bus alone, and display for a screen.
+		{Name: "Jo's AirPods Pro", Bus: "bluetooth"}:                `Player plays to "Jo's AirPods Pro", a Bluetooth device, which goes away when it turns off or goes out of range.`,
+		{Name: "USB Audio CODEC", Bus: "usb"}:                       `Player plays to "USB Audio CODEC", a USB device, which goes away when it is unplugged or turned off.`,
+		{Name: "DELL U2723QE", Kind: "display", Bus: "hdmi"}:        `Player plays to "DELL U2723QE", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`,
+		{Name: "LG UltraFine", Kind: "display", Bus: "displayport"}: `Player plays to "LG UltraFine", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`,
+		{Name: "Living Room", Bus: "airplay"}:                       `Player plays to "Living Room", an AirPlay receiver, which goes away when it sleeps or leaves the network.`,
+	} {
+		found, advice := AlertText(OutputCanVanish, o, "", "Player")
+		if found != want || advice != lang.KeepRecordingAlways {
+			t.Errorf("%+v: %q, %q; want %q", o, found, advice, want)
+		}
+	}
+	if lang.KeepRecordingAlways+" "+lang.VBCable+"." != "To keep recording, use a virtual device like VB-Cable." {
+		t.Errorf("the advice reads %q", lang.KeepRecordingAlways+" "+lang.VBCable+".")
+	}
+}
+
+// An output that can disappear is said in Diagnostics only, after what is
+// more urgent: no output while only silence is heard, then a low rate. The
+// Record tab's alert never says it.
+func TestAnOutputThatCanDisappearComesLast(t *testing.T) {
+	for _, c := range []struct {
+		o      proto.PlayerOutput
+		silent bool
+		want   OutputAlert
+		goos   string
+	}{
+		{proto.PlayerOutput{Name: "Arctis", Rate: 48000, Kind: "headset", Bus: "usb"}, false, OutputCanVanish, "windows"},
+		{proto.PlayerOutput{Name: "Arctis", Rate: 48000, Kind: "headset", Bus: "usb"}, true, OutputCanVanish, "windows"},
+		{proto.PlayerOutput{Name: "Bose", Rate: 16000, Kind: "headset", Bus: "bluetooth"}, false, OutputLowRate, "windows"},
+		{proto.PlayerOutput{Name: "Arctis", Rate: 48000, Default: true, Kind: "headset", Bus: "usb"}, true, OutputNone, "windows"},
+		{proto.PlayerOutput{Name: "Arctis", Rate: 48000, Default: true, Kind: "headset", Bus: "usb"}, false, OutputCanVanish, "windows"},
+		// On macOS, a low rate comes first; no output is never said.
+		{proto.PlayerOutput{Name: "AirPods", Rate: 48000, Bus: "bluetooth"}, false, OutputCanVanish, "darwin"},
+		{proto.PlayerOutput{Name: "AirPods", Rate: 24000, Bus: "bluetooth"}, false, OutputLowRate, "darwin"},
+		{proto.PlayerOutput{Name: "Living Room", Rate: 44100, Default: true, Bus: "airplay"}, true, OutputCanVanish, "darwin"},
+	} {
+		check, _ := OutputCheck(&c.o, c.silent, c.goos)
+		if got := OutputCheckAlert(check); got != c.want {
+			t.Errorf("%+v, silent %v: the check says %v, want %v", c.o, c.silent, got, c.want)
+		}
+		if got := OutputAlertOf(&c.o, c.silent, c.goos); got == OutputCanVanish {
+			t.Errorf("%+v, silent %v: the Record tab says it can disappear", c.o, c.silent)
 		}
 	}
 }

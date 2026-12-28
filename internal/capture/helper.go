@@ -320,6 +320,7 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 	go func() {
 		defer close(logged)
 		sc := bufio.NewScanner(stderr)
+		var outputs outputReader
 		for sc.Scan() {
 			line := strings.TrimPrefix(sc.Text(), "spytify-tap: ")
 			// Not logged nor kept for the health: the slider is reported
@@ -329,7 +330,7 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 				c.volume(v)
 				continue
 			}
-			if o, ok := outputLine(line); ok {
+			if o, ok := outputs.line(line); ok {
 				c.output(o)
 			}
 			c.logf("capture: %s", line)
@@ -426,18 +427,31 @@ func volumeLine(line string) (float64, bool) {
 // The lines that say the output a recording comes from: Windows' "recording
 // 4242 at 48000 Hz, the mix rate of <device>", which ends ", the default
 // output" while the player has no audio session, and macOS's "tapping
-// player[101] on <device> at 48000 Hz (tap reports 48000 Hz)". Windows says
+// player[101] on <device> at 48000 Hz (tap reports 48000 Hz)", which ends
+// ", transport blue" when the device gives its transport type. Windows says
 // "recording 4242 at 48000 Hz: no output device gives its mix rate" when
 // none does.
 var (
 	outputRateLine = regexp.MustCompile(`^recording \d+ at (\d+) Hz, the mix rate of (.*?)(, the default output)?$`)
-	outputTapLine  = regexp.MustCompile(`^tapping .*?\] on (.*) at (\d+) Hz \(tap reports \d+ Hz\)$`)
+	outputTapLine  = regexp.MustCompile(`^tapping .*?\] on (.*) at (\d+) Hz \(tap reports \d+ Hz\)(?:, transport ([A-Za-z0-9]{1,4}))?$`)
 )
+
+// macTransports are the kind and bus, as proto.PlayerOutput has them, of
+// the transport types the macOS helper says: Core Audio's four-character
+// codes (kAudioDeviceTransportType…) without their trailing spaces. A
+// screen's HDMI or DisplayPort output is a display too. Any other type says
+// no bus.
+var macTransports = map[string]struct{ kind, bus string }{
+	"blue": {"", "bluetooth"}, "blea": {"", "bluetooth"}, "usb": {"", "usb"},
+	"hdmi": {"display", "hdmi"}, "dprt": {"display", "displayport"}, "airp": {"", "airplay"},
+	"bltn": {"", "builtin"}, "virt": {"", "virtual"}, "grup": {"", "aggregate"}, "fgrp": {"", "aggregate"},
+	"thun": {"", "thunderbolt"},
+}
 
 // outputLine reads the output device a helper's line says it records from,
 // the zero Output for none known; false when the line says nothing of one.
 func outputLine(line string) (Output, bool) {
-	name, rate, byDefault := "", "", false
+	name, rate, byDefault, transport := "", "", false, ""
 	switch m := outputRateLine.FindStringSubmatch(line); {
 	case m != nil:
 		name, rate, byDefault = m[2], m[1], m[3] != ""
@@ -451,21 +465,67 @@ func outputLine(line string) (Output, bool) {
 		if m[1] == "no output device" {
 			return Output{}, true
 		}
-		name, rate = m[1], m[2]
+		name, rate, transport = m[1], m[2], m[3]
 	}
 	hz, err := strconv.Atoi(rate)
 	if err != nil || hz <= 0 || name == "" {
 		return Output{}, true
 	}
-	return Output{Name: name, Rate: hz, Default: byDefault}, true
+	t := macTransports[transport]
+	return Output{Name: name, Rate: hz, Default: byDefault, Kind: t.kind, Bus: t.bus}, true
+}
+
+// outputKindLine is the line the Windows helper says after its mix rate
+// line: "the output is a headset, active, over USB", with "over Bluetooth",
+// or "on" and the name of another bus, such as "on HDAUDIO", or nothing
+// when Windows gives none. It names no device.
+var outputKindLine = regexp.MustCompile(`^the output is (.+), (?:active|disabled|not present|unplugged|in no known state)(?:, (?:over (USB|Bluetooth)|on (\w+)))?$`)
+
+// outputKinds are the Windows helper's words for an output's kind
+// (EndpointFormFactor), and proto.PlayerOutput's.
+var outputKinds = map[string]string{
+	"a network device": "network", "speakers": "speakers", "a line output": "line", "headphones": "headphones",
+	"a microphone": "microphone", "a headset": "headset", "a handset": "handset", "a digital output": "digital",
+	"an S/PDIF output": "spdif", "a display (HDMI or DisplayPort)": "display", "a device of unknown kind": "unknown",
+}
+
+// outputKind reads the kind and bus of the output a Windows helper's line
+// says, as proto.PlayerOutput has them; false when the line says neither.
+func outputKind(line string) (kind, bus string, ok bool) {
+	m := outputKindLine.FindStringSubmatch(line)
+	if m == nil {
+		return "", "", false
+	}
+	return outputKinds[m[1]], strings.ToLower(m[2] + m[3]), true
+}
+
+// outputReader follows the output device a running helper says it records
+// from, line after line: a mix rate or tap line says the device, the tap
+// line its bus too, and the line after a mix rate line, on Windows, its kind
+// and bus.
+type outputReader struct{ last Output }
+
+// line gives the output device line says, or completes, and true; false
+// when the line says nothing of one. A kind and bus said of no known
+// output say nothing.
+func (r *outputReader) line(line string) (Output, bool) {
+	if o, ok := outputLine(line); ok {
+		r.last = o
+		return o, true
+	}
+	if kind, bus, ok := outputKind(line); ok && r.last.Name != "" {
+		r.last.Kind, r.last.Bus = kind, bus
+		return r.last, true
+	}
+	return Output{}, false
 }
 
 // The helper names the output device in these lines: Windows' mix rate
-// lines, macOS's tap line.
+// lines, macOS's tap line, whose transport type stays.
 var (
 	mixRateLine = regexp.MustCompile(`^(recording \d+ at \d+ Hz, the mix rate of ).*?(, the default output)?$`)
 	mixesLine   = regexp.MustCompile(`^.* (now mixes at \d+ Hz)$`)
-	tapLine     = regexp.MustCompile(`^(tapping .*?\]) on .* (at \d+ Hz \(tap reports \d+ Hz\))$`)
+	tapLine     = regexp.MustCompile(`^(tapping .*?\]) on .* (at \d+ Hz \(tap reports \d+ Hz\)(?:, transport [A-Za-z0-9]{1,4})?)$`)
 )
 
 // deviceless is a helper's stderr line with the output device's name, which

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -65,7 +66,67 @@ const (
 	OutputLowRate
 	// OutputNone is no output while only silence is heard (NoOutput).
 	OutputNone
+	// OutputCanVanish is an output that can disappear (CanVanish), which
+	// Diagnostics alone says: OutputAlertOf, the Record tab's, never is.
+	OutputCanVanish
 )
+
+// CanVanish says whether the player's output device, nil when not known,
+// can disappear while it plays, on goos: a Bluetooth or USB device, which
+// goes when it is turned off, out of range or unplugged, or a screen's HDMI
+// or DisplayPort output, which goes when the screen sleeps, and on macOS an
+// AirPlay receiver, which goes when it sleeps or leaves the network. Never
+// a virtual device, on Windows' root or software bus, such as VB-Cable, nor
+// a sound card's speakers, line out or headphone jack. On macOS, never a
+// virtual, built-in or aggregate device either, nor a Thunderbolt one: an
+// audio interface or a dock, which stays on the desk. Windows and macOS
+// alone say an output's bus.
+func CanVanish(o *proto.PlayerOutput, goos string) bool {
+	switch {
+	case o == nil:
+		return false
+	case goos == "darwin":
+		switch o.Bus {
+		case proto.OutputBusBluetooth, proto.OutputBusUSB, proto.OutputBusHDMI, proto.OutputBusDisplayPort, proto.OutputBusAirPlay:
+			return true
+		}
+		return false
+	case goos != "windows":
+		return false
+	}
+	switch o.Bus {
+	case proto.OutputBusBluetooth, proto.OutputBusUSB:
+		return true
+	case proto.OutputBusRoot, proto.OutputBusSoftware:
+		return false
+	}
+	return o.Kind == proto.OutputKindDisplay
+}
+
+// VanishText is what Diagnostics says of an output that can disappear
+// (CanVanish): what it is and when it goes, which the advice to use a
+// virtual device, lang.KeepRecordingAlways, and a link to one follow.
+func VanishText(o proto.PlayerOutput, player string) string {
+	if o.Bus == proto.OutputBusAirPlay {
+		return fmt.Sprintf(lang.CanVanishAirPlay, player, o.Name)
+	}
+	if o.Bus != proto.OutputBusBluetooth && o.Bus != proto.OutputBusUSB {
+		return fmt.Sprintf(lang.CanVanishDisplay, player, o.Name)
+	}
+	bus, one, many := lang.BusUSB, lang.CanVanishUSB, lang.CanVanishUSBPlural
+	if o.Bus == proto.OutputBusBluetooth {
+		bus, one, many = lang.BusBluetooth, lang.CanVanishBluetooth, lang.CanVanishBluetoothPlural
+	}
+	switch o.Kind {
+	case proto.OutputKindHeadset:
+		return fmt.Sprintf(one, player, o.Name, fmt.Sprintf(lang.VanishingHeadset, bus))
+	case proto.OutputKindHeadphones:
+		return fmt.Sprintf(many, player, o.Name, fmt.Sprintf(lang.VanishingHeadphones, bus))
+	case proto.OutputKindSpeakers:
+		return fmt.Sprintf(many, player, o.Name, fmt.Sprintf(lang.VanishingSpeakers, bus))
+	}
+	return fmt.Sprintf(one, player, o.Name, fmt.Sprintf(lang.VanishingDevice, bus))
+}
 
 // OutputAlertOf is what is wrong with the player's output o, nil when not
 // known, on goos, silent being whether only silence is heard. No output
@@ -96,6 +157,8 @@ func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string)
 			found = fmt.Sprintf(lang.NoOutputPlayedTo, player, playedTo)
 		}
 		return found + " " + fmt.Sprintf(lang.OtherDevice, player), lang.KeepRecording
+	case OutputCanVanish:
+		return VanishText(o, player), lang.KeepRecordingAlways
 	}
 	return "", ""
 }
@@ -105,19 +168,24 @@ func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string)
 const CheckPlayerOutput proto.CheckID = "player_output"
 
 // outputAlertArg is what OutputCheck says went wrong, in its second Arg.
-var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output"}
+var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output", OutputCanVanish: "can_vanish"}
 
 // OutputCheck is the player output check, out of the output the recorder
 // said last, nil for none yet, false then, and whether only silence is
-// heard. It fails as advice: recording works at a lower quality, or the
-// player heard check fails as well. It names no device, as a check may be
-// sent to the developers: the window says the device beside it. Its Args
-// are the output's rate and what went wrong (low_rate, no_output).
+// heard. It fails as advice: recording works at a lower quality, the
+// player heard check fails as well, or recording works until the output
+// disappears. It names no device, as a check may be sent to the
+// developers: the window says the device beside it. Its Args are the
+// output's rate and what went wrong (low_rate, no_output, can_vanish),
+// then, for an output that can disappear, its kind and bus.
 func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, bool) {
 	if o == nil {
 		return proto.Check{}, false
 	}
 	alert := OutputAlertOf(o, silent, goos)
+	if alert == OutputFine && CanVanish(o, goos) {
+		alert = OutputCanVanish
+	}
 	c := proto.Check{ID: CheckPlayerOutput, Name: "player output", OK: alert == OutputFine, Advice: true,
 		Args: []string{strconv.Itoa(o.Rate), outputAlertArg[alert]}}
 	switch alert {
@@ -125,6 +193,9 @@ func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, 
 		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz, under %d Hz", o.Rate, LosslessRate)
 	case OutputNone:
 		c.Detail = "the player plays to no output that is on while only silence is heard"
+	case OutputCanVanish:
+		c.Detail = fmt.Sprintf("the player's output, %s on %s, can disappear", cmp.Or(o.Kind, "unknown"), cmp.Or(o.Bus, "an unknown bus"))
+		c.Args = append(c.Args, o.Kind, o.Bus)
 	default:
 		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz", o.Rate)
 	}

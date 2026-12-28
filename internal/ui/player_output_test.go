@@ -587,3 +587,189 @@ func TestSentChecksSayNothingOfTheOutput(t *testing.T) {
 		t.Errorf("the checks sent leave out the player heard check: %s", ev.Payload)
 	}
 }
+
+// Outputs that can disappear, as the Windows recorder says them: a USB
+// headset, Bluetooth headphones and a screen's HDMI output. cable is
+// VB-Cable, a virtual device, which never disappears.
+var (
+	usbHeadset    = &proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb"}
+	btHeadphones  = &proto.PlayerOutput{Name: "Headphones (Bose QC45)", Rate: 48000, Kind: "headphones", Bus: "bluetooth"}
+	hdmiScreen    = &proto.PlayerOutput{Name: "LG ULTRAGEAR (NVIDIA High Definition Audio)", Rate: 48000, Kind: "display", Bus: "hdaudio"}
+	cable         = &proto.PlayerOutput{Name: "CABLE Input (VB-Audio Virtual Cable)", Rate: 48000, Kind: "speakers", Bus: "root"}
+	realtekOutput = &proto.PlayerOutput{Name: "Speakers (Realtek(R) Audio)", Rate: 48000, Kind: "speakers", Bus: "hdaudio"}
+)
+
+// Outputs as the macOS recorder says them, by their transport type: AirPods,
+// an AirPlay receiver and a screen's DisplayPort output can disappear;
+// BlackHole, a virtual device, the Mac's own speakers and a Thunderbolt
+// audio interface never do.
+var (
+	macAirPods     = &proto.PlayerOutput{Name: "Jo's AirPods Pro", Rate: 48000, Bus: "bluetooth"}
+	macAirPlay     = &proto.PlayerOutput{Name: "Living Room", Rate: 44100, Bus: "airplay"}
+	macScreen      = &proto.PlayerOutput{Name: "LG UltraFine", Rate: 48000, Kind: "display", Bus: "displayport"}
+	macVirtual     = &proto.PlayerOutput{Name: "BlackHole 2ch", Rate: 48000, Bus: "virtual"}
+	macSpeakers    = &proto.PlayerOutput{Name: "MacBook Pro Speakers", Rate: 48000, Bus: "builtin"}
+	macThunderbolt = &proto.PlayerOutput{Name: "Apollo Twin X", Rate: 48000, Bus: "thunderbolt"}
+)
+
+// On Windows, Diagnostics advises against an output that can disappear:
+// the player output row says what it is and when it goes, then offers a
+// virtual device with a link to VB-Cable's site, in the picture's blur.
+// The Record tab says nothing of it, and Diagnostics offers no Show it on
+// the Record tab again: it was never there.
+func TestDiagnosticsAdviseAgainstAnOutputThatCanDisappear(t *testing.T) {
+	opened := fakeBrowser(t)
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
+	// A Windows recorder's helper, and no warning: the checks fit the
+	// dialog, so the pictures show every row.
+	in := info()
+	in.Platform = "windows/amd64"
+	for i, c := range in.Checks {
+		if c.ID == proto.CheckHelper {
+			in.Checks[i].Detail, in.Checks[i].Args = `C:\Users\listener\Spytify\spytify-tap.exe`, []string{`C:\Users\listener\Spytify\spytify-tap.exe`}
+		}
+	}
+	in.Warnings = nil
+	m.SetInfo(in)
+	a.win.Resize(fyne.NewSize(920, 900))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	r := a.screens[tabRecord].(*recordScreen)
+	for _, c := range []struct {
+		o        *proto.PlayerOutput
+		found    string
+		snapshot string
+	}{
+		{usbHeadset, `Player plays to "Headset Earphone (Arctis Pro Wireless Chat)", a USB headset, which goes away when it is unplugged or turned off.`, "diagnostics-output-usb"},
+		{btHeadphones, `Player plays to "Headphones (Bose QC45)", Bluetooth headphones, which go away when they turn off or go out of range.`, "diagnostics-output-bluetooth"},
+		{hdmiScreen, `Player plays to "LG ULTRAGEAR (NVIDIA High Definition Audio)", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`, "diagnostics-output-hdmi"},
+	} {
+		m.Apply(playsTo(t, c.o))
+		a.render()
+		if r.outputRow.Visible() {
+			t.Fatalf("%s: the Record tab says %q", c.o.Name, r.outputAlert.String())
+		}
+		all := texts(diagnostics(t, a))
+		if !contains(all, lang.CheckOutputCanVanish) || !contains(all, c.found) || !contains(all, lang.KeepRecordingAlways+" ") || contains(all, lang.ShowAgain) {
+			t.Fatalf("%s: diagnostics %q", c.o.Name, all)
+		}
+		l := a.screens[tabLogs].(*logsScreen)
+		if img := a.picture(); img == nil || !covered(a, img, l.outputDetail) {
+			t.Fatalf("%s: the player output's detail shows in the picture", c.o.Name)
+		}
+		snapshot(t, a, c.snapshot)
+		tapLink(t, overlay(t, a), lang.VBCable)
+		tapButton(t, overlay(t, a), lang.Close)
+	}
+	if want := slices.Repeat([]string{"https://vb-cable.com"}, 3); !slices.Equal(*opened, want) {
+		t.Errorf("the browser opened %q, want %q", *opened, want)
+	}
+}
+
+// On macOS too, Diagnostics advises against an output that can disappear,
+// a Bluetooth device, an AirPlay receiver or a screen, with the same link
+// to VB-Cable's site, which has a Mac version, in the picture's blur. The
+// Record tab says nothing of it.
+func TestDiagnosticsAdviseAgainstAMacOutputThatCanDisappear(t *testing.T) {
+	opened := fakeBrowser(t)
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "darwin"
+	// No warning: the checks fit the dialog, so the picture shows every row.
+	in := info()
+	in.Warnings = nil
+	m.SetInfo(in)
+	a.win.Resize(fyne.NewSize(920, 900))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	r := a.screens[tabRecord].(*recordScreen)
+	for _, c := range []struct {
+		o        *proto.PlayerOutput
+		found    string
+		snapshot string
+	}{
+		{macAirPods, `Player plays to "Jo's AirPods Pro", a Bluetooth device, which goes away when it turns off or goes out of range.`, "diagnostics-output-macos-bluetooth"},
+		{macAirPlay, `Player plays to "Living Room", an AirPlay receiver, which goes away when it sleeps or leaves the network.`, ""},
+		{macScreen, `Player plays to "LG UltraFine", a screen's HDMI or DisplayPort output, which goes away when the screen sleeps or is unplugged.`, ""},
+	} {
+		m.Apply(playsTo(t, c.o))
+		a.render()
+		if r.outputRow.Visible() {
+			t.Fatalf("%s: the Record tab says %q", c.o.Name, r.outputAlert.String())
+		}
+		all := texts(diagnostics(t, a))
+		if !contains(all, lang.CheckOutputCanVanish) || !contains(all, c.found) || !contains(all, lang.KeepRecordingAlways+" ") || contains(all, lang.ShowAgain) {
+			t.Fatalf("%s: diagnostics %q", c.o.Name, all)
+		}
+		l := a.screens[tabLogs].(*logsScreen)
+		if img := a.picture(); img == nil || !covered(a, img, l.outputDetail) {
+			t.Fatalf("%s: the player output's detail shows in the picture", c.o.Name)
+		}
+		if c.snapshot != "" {
+			snapshot(t, a, c.snapshot)
+		}
+		tapLink(t, overlay(t, a), lang.VBCable)
+		tapButton(t, overlay(t, a), lang.Close)
+	}
+	if want := slices.Repeat([]string{vbCableURL}, 3); !slices.Equal(*opened, want) {
+		t.Errorf("the browser opened %q, want %q", *opened, want)
+	}
+}
+
+// VB-Cable, a virtual device, and a sound card's speakers never disappear:
+// Diagnostics says them among the checks that pass. Nor do a Mac's virtual
+// device such as BlackHole, its own speakers or a Thunderbolt audio
+// interface, nor any output on Linux, whose recorder says no bus.
+func TestDiagnosticsLeaveOutputsThatStayAlone(t *testing.T) {
+	for _, c := range []struct {
+		goos string
+		o    *proto.PlayerOutput
+		said string
+	}{
+		{"windows", cable, "CABLE Input (VB-Audio Virtual Cable) · 48 kHz"},
+		{"windows", realtekOutput, "Speakers (Realtek(R) Audio) · 48 kHz"},
+		{"darwin", macVirtual, "BlackHole 2ch · 48 kHz"},
+		{"darwin", macSpeakers, "MacBook Pro Speakers · 48 kHz"},
+		{"darwin", macThunderbolt, "Apollo Twin X · 48 kHz"},
+		{"linux", btHeadphones, "Headphones (Bose QC45) · 48 kHz"},
+	} {
+		a, m := connectedTestApp(t, defaults())
+		a.goos = c.goos
+		m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+		m.Apply(playsTo(t, c.o))
+		a.render()
+		all := texts(diagnostics(t, a))
+		if !contains(all, lang.CheckPlayerOutput) || !contains(all, c.said) || contains(all, lang.CheckOutputCanVanish) || contains(all, lang.KeepRecordingAlways) {
+			t.Errorf("%s, %s: diagnostics %q", c.goos, c.o.Name, all)
+		}
+	}
+}
+
+// Checks sent to the developers say nothing of an output that can
+// disappear: the player output check is advice, which is never sent, and
+// says no device anyway.
+func TestSentChecksSayNothingOfAnOutputThatCanDisappear(t *testing.T) {
+	srv := fakesentry.New(t)
+	a, m := privacyApp(t, srv, true)
+	connect(t, a, m, true)
+	a.goos = "windows"
+	a.win.Resize(fyne.NewSize(920, 900))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(playsTo(t, usbHeadset))
+	in := m.Snapshot().Info
+	in.Checks = append(slices.Clone(in.Checks), proto.Check{ID: proto.CheckPlayerHeard, Name: "player heard", Detail: "only silence from the capture while the player played"})
+	m.SetInfo(in)
+	a.render()
+	if all := texts(diagnostics(t, a)); !contains(all, lang.CheckOutputCanVanish) {
+		t.Fatalf("diagnostics without the output that can disappear: %q", all)
+	}
+	tapButton(t, overlay(t, a), lang.SendToDevelopers)
+	tapButton(t, overlay(t, a), lang.Send)
+	ev := srv.Wait(t, "event", 1)[0]
+	for _, word := range []string{"Arctis", "Headset Earphone", string(model.CheckPlayerOutput), "can_vanish", "can disappear", "goes away"} {
+		if bytes.Contains(ev.Payload, []byte(word)) {
+			t.Errorf("the checks sent say %q: %s", word, ev.Payload)
+		}
+	}
+	if !bytes.Contains(ev.Payload, []byte("player heard")) {
+		t.Errorf("the checks sent leave out the player heard check: %s", ev.Payload)
+	}
+}

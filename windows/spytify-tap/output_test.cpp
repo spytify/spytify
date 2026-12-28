@@ -30,6 +30,7 @@ static const GUID kMMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D
 static const GUID kIMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
 static const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 static const PROPERTYKEY kFormFactor = {{0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}}, 0};
+static const PROPERTYKEY kEnumeratorName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 24};
 
 #include "rate.h"
 #include "output.h"
@@ -132,10 +133,11 @@ class Client final : public IAudioClient {
 };
 
 // Device is an output device: its id, the name the user gave it, its kind
-// (EndpointFormFactor), or none, its state, and its mix rate, or 0 for one
-// whose audio client cannot be activated, as an unplugged device's.
+// (EndpointFormFactor), or none, the bus it is on (its enumerator's name),
+// or none when empty, its state, and its mix rate, or 0 for one whose audio
+// client cannot be activated, as an unplugged device's.
 struct Device : public IMMDevice {
-  std::wstring id, name;
+  std::wstring id, name, bus;
   bool hasKind = true;
   UINT kind = 1;  // Speakers
   DWORD state = DEVICE_STATE_ACTIVE;
@@ -165,7 +167,7 @@ struct Device : public IMMDevice {
   }
 };
 
-// Props are a Device's properties: its name and its kind.
+// Props are a Device's properties: its name, its kind and its bus.
 class Props final : public IPropertyStore {
  public:
   explicit Props(const Device &d) : d(d) {}
@@ -189,6 +191,9 @@ class Props final : public IPropertyStore {
     } else if (sameKey(key, kFormFactor) && d.hasKind) {
       v->vt = VT_UI4;
       v->ulVal = d.kind;
+    } else if (sameKey(key, kEnumeratorName) && !d.bus.empty()) {
+      v->vt = VT_LPWSTR;
+      v->pwszVal = taskString(d.bus);
     }
     return S_OK;
   }
@@ -285,15 +290,17 @@ static void outputCases() {
     d.id = L"{headphones}";
     d.name = L"My Headphones";
     d.kind = 3;
+    d.bus = L"BTHENUM";
     d.state = DEVICE_STATE_ACTIVE;
     d.rate = 44100;
     Output o;
     HRESULT hr = describe(&d, o);
     std::string why;
-    if (FAILED(hr) || o.id != d.id || o.name != "My Headphones" || o.rate != 44100 || o.kind != 3 || o.state != DEVICE_STATE_ACTIVE)
-      why = format("0x%08lx, id %ls, name %s, rate %lu, kind %u, state %lu; want 0, {headphones}, My Headphones, 44100, 3, 1",
-                   (unsigned long)hr, o.id.c_str(), o.name.c_str(), (unsigned long)o.rate, o.kind, (unsigned long)o.state);
-    report("a device says its id, name, mix rate, kind and state", why);
+    if (FAILED(hr) || o.id != d.id || o.name != "My Headphones" || o.rate != 44100 || o.kind != 3 || o.bus != "BTHENUM" ||
+        o.state != DEVICE_STATE_ACTIVE)
+      why = format("0x%08lx, id %ls, name %s, rate %lu, kind %u, bus %s, state %lu; want 0, {headphones}, My Headphones, 44100, 3, BTHENUM, 1",
+                   (unsigned long)hr, o.id.c_str(), o.name.c_str(), (unsigned long)o.rate, o.kind, o.bus.c_str(), (unsigned long)o.state);
+    report("a device says its id, name, mix rate, kind, bus and state", why);
   }
   {
     Device d;
@@ -305,10 +312,24 @@ static void outputCases() {
     Output o;
     HRESULT hr = describe(&d, o);
     std::string why;
-    if (hr != AUDCLNT_E_DEVICE_INVALIDATED || o.rate != 0 || o.kind != 10 || o.state != DEVICE_STATE_UNPLUGGED)
-      why = format("0x%08lx, rate %lu, kind %u, state %lu; want 0x%08lx, 0, 10, %lu", (unsigned long)hr, (unsigned long)o.rate, o.kind,
-                   (unsigned long)o.state, (unsigned long)AUDCLNT_E_DEVICE_INVALIDATED, (unsigned long)DEVICE_STATE_UNPLUGGED);
-    report("an unplugged device with no kind says its state, no rate and why", why);
+    if (hr != AUDCLNT_E_DEVICE_INVALIDATED || o.rate != 0 || o.kind != 10 || !o.bus.empty() || o.state != DEVICE_STATE_UNPLUGGED)
+      why = format("0x%08lx, rate %lu, kind %u, bus %s, state %lu; want 0x%08lx, 0, 10, none, %lu", (unsigned long)hr, (unsigned long)o.rate,
+                   o.kind, quoted(o.bus).c_str(), (unsigned long)o.state, (unsigned long)AUDCLNT_E_DEVICE_INVALIDATED,
+                   (unsigned long)DEVICE_STATE_UNPLUGGED);
+    report("an unplugged device with no kind and no bus says its state, no rate and why", why);
+  }
+  {
+    // The enumerators Windows gave this repository's test PC (USB,
+    // BTHENUM, BTHHFENUM, HDAUDIO, ROOT), others it may give, and names
+    // that would not fit in the helper's line.
+    std::string got;
+    for (const char *bus : {"USB", "BTHENUM", "BTHHFENUM", "BTHLEDEVICE", "usb", "HDAUDIO", "ROOT", "SWD", "INTELAUDIO", "", "A B,C\n",
+                            ", ", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
+      got += busText(bus) + "|";
+    report("each bus is said in words, Bluetooth and USB by their names and any other by its enumerator's",
+           want("buses", got,
+                "over USB|over Bluetooth|over Bluetooth|over Bluetooth|over USB|on HDAUDIO|on ROOT|on SWD|on INTELAUDIO||on ABC||"
+                "on ABCDEFGHIJKLMNOPQRSTUVWXYZ012345|"));
   }
   {
     std::string got;
@@ -359,6 +380,39 @@ static void sourceCases() {
       why = format("rate %lu from %ls, default at start %ls; want 44100 from {headphones}, {speakers}", (unsigned long)rate,
                    s.device.id.c_str(), s.defaultAtStart.c_str());
     report("a recording takes the mix rate of the output the player plays to, and says its kind and state", why);
+  }
+  {
+    setWorld();
+    world.devices[L"{headphones}"].bus = L"USB";
+    world.devices[L"{headphones}"].kind = 5;
+    Source s;
+    DWORD rate = 0;
+    report("the output's bus is said after its kind and state, never with its name",
+           want("stderr", picked(0, rate, s),
+                "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
+                "spytify-tap: the output is a headset, active, over USB\n"));
+  }
+  {
+    setWorld();
+    world.devices[L"{headphones}"].bus = L"BTHENUM";
+    Source s;
+    DWORD rate = 0;
+    report("a Bluetooth output is said to be over Bluetooth",
+           want("stderr", picked(0, rate, s),
+                "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
+                "spytify-tap: the output is headphones, active, over Bluetooth\n"));
+  }
+  {
+    setWorld();
+    world.devices[L"{speakers}"].bus = L"ROOT";
+    world.playing.clear();
+    world.sessions.clear();
+    Source s;
+    DWORD rate = 0;
+    report("the default output's bus is said by its enumerator's name",
+           want("stderr", picked(0, rate, s),
+                "spytify-tap: recording 4242 at 48000 Hz, the mix rate of Desk Speakers, the default output\n"
+                "spytify-tap: the output is speakers, active, on ROOT\n"));
   }
   {
     setWorld();
