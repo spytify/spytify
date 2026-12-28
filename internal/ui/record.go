@@ -69,6 +69,16 @@ type recordScreen struct {
 	// alertDiagnose leads to the diagnostics, which say why and what to do
 	// when the warning has a check of its own.
 	alertDiagnose *litButton
+	// outputRow is the same alert while the player's output device mixes
+	// below 44.1 kHz, but on Linux, or, on Windows, while the player plays
+	// to no output and nothing is heard (model.OutputAlert): outputAlert
+	// names the device and links to a virtual one, and dontShow keeps that
+	// kind, outputKind, off the Record tab. outputSaid is what it says.
+	outputRow   *fyne.Container
+	outputAlert *widget.RichText
+	dontShow    *widget.Hyperlink
+	outputKind  model.OutputAlert
+	outputSaid  string
 
 	waitRow *fyne.Container
 	waiting *widget.RichText
@@ -228,6 +238,21 @@ func newRecordScreen(a *App) *recordScreen {
 	})
 	r.alertRow = inset(newPanel("", theme.ColorNameError, 0, fyne.NewSize(pad*2, pad*1.5),
 		container.NewBorder(nil, nil, errorIcon, container.NewCenter(container.NewHBox(r.alertVolume.lit, r.alertDiagnose.lit)), container.NewVBox(layout.NewSpacer(), r.alert, layout.NewSpacer()))))
+	// It names the output device, which is the user's: the window's
+	// picture covers it.
+	r.outputAlert = widget.NewRichText()
+	r.outputAlert.Wrapping = fyne.TextWrapWord
+	a.maskAlways(r.outputAlert)
+	r.dontShow = widget.NewHyperlink(lang.DontShowAgain, nil)
+	r.dontShow.Alignment = fyne.TextAlignTrailing
+	r.dontShow.OnTapped = func() { a.hideOutputAlert(r.outputKind, true) }
+	outputIcon := container.NewCenter(widget.NewIcon(theme.NewColoredResource(theme.ErrorIcon(), theme.ColorNameError)))
+	// Don't show this again ends the text's last line, or sits under it
+	// when that line has no room left.
+	r.outputRow = inset(newPanel("", theme.ColorNameError, 0, fyne.NewSize(pad*2, pad*1.5),
+		container.NewBorder(nil, nil, outputIcon, nil,
+			container.NewVBox(layout.NewSpacer(), newEndLink(r.outputAlert, r.dontShow), layout.NewSpacer()))))
+	r.outputRow.Hide()
 
 	r.list = newCardList(
 		func() int { return len(r.items) },
@@ -342,7 +367,7 @@ func newRecordScreen(a *App) *recordScreen {
 	// The recorder's warning and the info bar over the track being
 	// recorded, the session's files under them and its totals at the
 	// bottom.
-	r.session = inReadingOrder(container.NewVBox(r.alertRow, r.waitRow, r.card), footerBar(r.totals, container.NewHBox(r.clear, openFolder)), nil, nil,
+	r.session = inReadingOrder(container.NewVBox(r.alertRow, r.outputRow, r.waitRow, r.card), footerBar(r.totals, container.NewHBox(r.clear, openFolder)), nil, nil,
 		container.NewStack(r.list, r.noRows))
 	r.root = container.NewStack(r.idle, r.session)
 	return r
@@ -496,9 +521,27 @@ func (r *recordScreen) render(s model.State) {
 	r.idle.Hide()
 	r.session.Show()
 
+	// An output device below 44.1 kHz, or, on Windows, no output while only
+	// silence is heard, is said by name, with what to do, as long as it
+	// lasts, in place of the recorder's warning of a capture in low quality
+	// or of only silence. Not on Linux, which keeps those warnings. Once
+	// the user chose not to see that kind again, neither shows here:
+	// Diagnostics still says it.
+	alert := model.OutputFine
+	if !gone && s.Recording() && playerRunning(s) {
+		alert = r.app.sessionOutputAlert(s)
+	}
+	said := alert != model.OutputFine && !r.app.outputAlertHidden(alert)
+	if said {
+		found, advice := model.AlertText(alert, *s.Target.Output, s.PlayedTo, player)
+		r.setOutputAlert(alert, found, advice)
+	}
+	show(r.outputRow, said)
 	// Only silence is said in a line: why, and what to do, is the player
 	// heard check's in the diagnostics. A recorder gone no longer warns.
-	warns := !gone && s.LastError != nil && s.LastError.Msg != "" && s.Recording()
+	warns := !gone && s.LastError != nil && s.LastError.Msg != "" && s.Recording() &&
+		!(alert == model.OutputLowRate && s.LastError.Code == proto.ErrorCaptureLowQuality) &&
+		!(alert == model.OutputNone && s.LastError.Code == proto.ErrorCaptureSilent)
 	silent := warns && s.LastError.Code == proto.ErrorCaptureSilent
 	switch {
 	case silent:
@@ -652,10 +695,22 @@ func (r *recordScreen) renderLive(c *model.Row, session proto.SessionState, leve
 func (r *recordScreen) relayout() {
 	shape := fmt.Sprint(r.idle.Visible(), r.hint.Visible(), r.attention.Visible(), r.openPlayer.Visible(), r.diagnose.Visible(), r.startDaemon.Visible(), r.card.Visible(),
 		r.state.text, r.state.lead.Visible(), r.rate.text, r.channels.text, r.fileRate.Visible(), r.fileRate.text,
-		r.alertRow.Visible(), r.alert.String(), r.alertDiagnose.Visible(), r.alertVolume.Visible(), r.waitRow.Visible(), r.launch.Visible(), r.play.Visible(), r.restart.Visible(), r.blocked.Visible(), r.startAgain.Visible(), r.noRows.Visible())
+		r.alertRow.Visible(), r.alert.String(), r.outputRow.Visible(), r.outputSaid, r.alertDiagnose.Visible(), r.alertVolume.Visible(), r.waitRow.Visible(), r.launch.Visible(), r.play.Visible(), r.restart.Visible(), r.blocked.Visible(), r.startAgain.Visible(), r.noRows.Visible())
 	if shape != r.shape {
 		r.shape = shape
 		r.root.Refresh()
+	}
+}
+
+// setOutputAlert has the output's alert, of kind alert, say found, then the
+// advice to use a virtual device, which ends with a link to VB-Cable's
+// site.
+func (r *recordScreen) setOutputAlert(alert model.OutputAlert, found, advice string) {
+	r.outputKind = alert
+	if said := found + "\n" + advice; said != r.outputSaid {
+		r.outputSaid = said
+		r.outputAlert.Segments = r.app.outputSegments(found, advice, widget.RichTextStyle{ColorName: colorErrorText, Inline: true})
+		r.outputAlert.Refresh()
 	}
 }
 

@@ -299,10 +299,14 @@ const (
 // The recorder's warnings, by their code (model.WarningText), in the Record
 // tab's alert and the notifications: what the recorder found, then what to
 // do about it on macOS, Windows or Linux. The player heard check says
-// OnlySilence when it fails. Its advice follows what the capture hears:
-// the player's own volume, and its slider in the Volume mixer on Windows or
-// in the sound settings on Linux, but not the output device's; on macOS a
-// tap refused System Audio Recording records silence too, not nothing.
+// OnlySilence when it fails. Its advice says first that the player may play
+// on another device: once this computer slept, the player can carry on on
+// the account's phone or TV, and still show the track here (#802); whether
+// it then keeps a silent stream here, or none, is not known. Then what the
+// capture hears: the player's own volume, and its slider in the Volume
+// mixer on Windows or in the sound settings on Linux, but not the output
+// device's; on macOS a tap refused System Audio Recording records silence
+// too, not nothing.
 // PhoneCall takes the device's format, DeviceRate or DeviceRateMono, which
 // take its rate in kHz; DiskFull takes the megabytes left. VolumeLow takes
 // the player's own volume in percent; VolumeZero is its 0%.
@@ -312,9 +316,9 @@ const (
 	NoAudioWindows     = "Check that the Windows Audio service runs and that the player plays on an output device."
 	NoAudioLinux       = "Check that PipeWire runs: systemctl --user restart pipewire."
 	OnlySilence        = "Only silence from the player for 10 s while it plays."
-	OnlySilenceMacOS   = "Check that the player is not muted in its own volume; if it is not, macOS gives Spytify silence when it may not record system audio: allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Spytify."
-	OnlySilenceWindows = "Check that the player is not muted in its own volume, nor in the Volume mixer."
-	OnlySilenceLinux   = "Check that the player is not muted in its own volume, nor in the system's sound settings."
+	OnlySilenceMacOS   = "Check that the player plays on this computer, not on another device such as your phone or a TV, and that it is not muted in its own volume; if neither is the cause, macOS gives Spytify silence when it may not record system audio: allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Spytify."
+	OnlySilenceWindows = "Check that the player plays on this computer, not on another device such as your phone or a TV, and that it is not muted in its own volume, nor in the Volume mixer."
+	OnlySilenceLinux   = "Check that the player plays on this computer, not on another device such as your phone or a TV, and that it is not muted in its own volume, nor in the system's sound settings."
 	PhoneCall          = "The player's output device runs at %s, not fit for recording: tracks will sound like a phone call."
 	PhoneCallMacOS     = "A Bluetooth headset switches to call mode when an app opens its microphone. In System Settings > Sound > Input, choose another microphone, such as the built-in one, or play to another output."
 	PhoneCallWindows   = "A Bluetooth headset does this while an app uses its microphone. Choose another output in Settings > System > Sound, or end what uses the headset's microphone."
@@ -347,6 +351,40 @@ const (
 	// OutputDenied follows a write to the output folder that macOS or Linux
 	// refused, access denied.
 	OutputDenied = "The system refused to let Spytify write to this folder. Check that your account can write there, or choose another folder."
+)
+
+// The output device the player plays to, while a session records. The app
+// bar says its name and rate (DeviceRate), PlayerOutputDefault while the
+// player had no audio session yet: then it is the default output. Under
+// 44.1 kHz, on Windows and macOS, the Record tab says LowRateOutput, which
+// takes the player, the device and its rate, then VirtualDevice, and then
+// VBCable, a link to its site. On Windows, while only silence is heard and
+// the player plays to no output that is on, it says NoOutputPlayedTo, which
+// takes the player and the output it last played to, or NoOutputDefault,
+// which takes the player and the default output, then OtherDevice, which
+// takes the player: the player may play on another device of the account,
+// as once this computer slept (#802), and nothing tells that apart from an
+// output asleep. Then KeepRecording and VBCable. Either ends with
+// DontShowAgain, a link that keeps it off the Record tab; Diagnostics
+// still says it, with ShowAgain to undo that. Diagnostics names the player
+// output check CheckPlayerOutput, or CheckLowRateOutput or CheckNoOutput
+// when it fails, and says the output in PlayerOutputLast once the session
+// ended.
+const (
+	PlayerOutput        = "%s · %s"
+	PlayerOutputDefault = "%s · %s (default output)"
+	PlayerOutputLast    = "%s, in the last session"
+	LowRateOutput       = "%s audio goes through \"%s\" at %s instead of 44.1 kHz."
+	VirtualDevice       = "To have lossless output audio, use a virtual device like"
+	VBCable             = "VB-Cable"
+	NoOutputPlayedTo    = "Spytify hears nothing: %s plays to no output that is on. \"%s\", where it played, may be asleep or disconnected."
+	NoOutputDefault     = "Spytify hears nothing: %s plays to no output that is on, not even \"%s\", the default one."
+	OtherDevice         = "If %s says it plays on another device, such as your phone or a TV, choose this computer in its list of devices."
+	KeepRecording       = "To keep recording when an output sleeps, use a virtual device like"
+	ShowAgain           = "Show it on the Record tab again"
+	CheckPlayerOutput   = "player output"
+	CheckLowRateOutput  = "player output under 44.1 kHz"
+	CheckNoOutput       = "player on no output"
 )
 
 // About. Versions takes the app's version, the recorder's, then the

@@ -1,0 +1,142 @@
+package model
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+
+	"github.com/spytify/spytify/internal/ui/lang"
+	"github.com/spytify/spytify/pkg/proto"
+)
+
+// LosslessRate is a CD's rate: an output device that mixes below it lowers
+// the quality of what is recorded from it.
+const LosslessRate = 44100
+
+// KHz is rate, in Hz, in kHz with one decimal where it needs one: 16 kHz,
+// 44.1 kHz.
+func KHz(rate int) string {
+	return fmt.Sprintf(lang.DeviceRate, math.Round(float64(rate)/100)/10)
+}
+
+// OutputText is the output device the player plays to, as the app bar says
+// it: its name and rate, and that it is the default output while the
+// player had no audio session yet.
+func OutputText(o proto.PlayerOutput) string {
+	f := lang.PlayerOutput
+	if o.Default {
+		f = lang.PlayerOutputDefault
+	}
+	return fmt.Sprintf(f, o.Name, KHz(o.Rate))
+}
+
+// LowRate says whether the player's output device, nil when not known,
+// mixes below LosslessRate on goos, which the Record tab's banner then says.
+// Never on Linux: PipeWire already has a virtual output for the player, the
+// muted sink player.mute_output plays it into, so a virtual device to
+// install has nothing to add there.
+func LowRate(o *proto.PlayerOutput, goos string) bool {
+	return goos != "linux" && o != nil && o.Rate > 0 && o.Rate < LosslessRate
+}
+
+// LowRateText is the Record tab's banner for an output device that mixes
+// below LosslessRate: what it found, which the advice to use a virtual
+// device, lang.VirtualDevice, and a link to one follow.
+func LowRateText(o proto.PlayerOutput, player string) string {
+	return fmt.Sprintf(lang.LowRateOutput, player, o.Name, KHz(o.Rate))
+}
+
+// NoOutput says whether, on goos, the player plays to no output while only
+// silence is heard: the recorder records from the default output when the
+// player has no audio session on any output that is on, as when the one it
+// played to went to sleep or was unplugged. Windows alone says so.
+func NoOutput(o *proto.PlayerOutput, silent bool, goos string) bool {
+	return goos == "windows" && silent && o != nil && o.Default
+}
+
+// OutputAlert is what the Record tab and Diagnostics say of the player's
+// output device.
+type OutputAlert int
+
+const (
+	// OutputFine is an output fit for recording, or none known.
+	OutputFine OutputAlert = iota
+	// OutputLowRate is an output under LosslessRate (LowRate).
+	OutputLowRate
+	// OutputNone is no output while only silence is heard (NoOutput).
+	OutputNone
+)
+
+// OutputAlertOf is what is wrong with the player's output o, nil when not
+// known, on goos, silent being whether only silence is heard. No output
+// comes first: it is why nothing is heard.
+func OutputAlertOf(o *proto.PlayerOutput, silent bool, goos string) OutputAlert {
+	switch {
+	case NoOutput(o, silent, goos):
+		return OutputNone
+	case LowRate(o, goos):
+		return OutputLowRate
+	}
+	return OutputFine
+}
+
+// AlertText is what the Record tab and Diagnostics say of alert: what was
+// found, then the advice that a link to a virtual device ends. playedTo is
+// the output the player last played to, "" when none is known: the alert
+// for no output names it, else the default output o. It then says to bring
+// the player back to this computer, as it may play on another device of
+// the account (#802): nothing read tells that from an output asleep.
+func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string) (found, advice string) {
+	switch alert {
+	case OutputLowRate:
+		return LowRateText(o, player), lang.VirtualDevice
+	case OutputNone:
+		found = fmt.Sprintf(lang.NoOutputDefault, player, o.Name)
+		if playedTo != "" && playedTo != o.Name {
+			found = fmt.Sprintf(lang.NoOutputPlayedTo, player, playedTo)
+		}
+		return found + " " + fmt.Sprintf(lang.OtherDevice, player), lang.KeepRecording
+	}
+	return "", ""
+}
+
+// CheckPlayerOutput is the window's check of the output device the player
+// plays to (OutputCheck).
+const CheckPlayerOutput proto.CheckID = "player_output"
+
+// outputAlertArg is what OutputCheck says went wrong, in its second Arg.
+var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output"}
+
+// OutputCheck is the player output check, out of the output the recorder
+// said last, nil for none yet, false then, and whether only silence is
+// heard. It fails as advice: recording works at a lower quality, or the
+// player heard check fails as well. It names no device, as a check may be
+// sent to the developers: the window says the device beside it. Its Args
+// are the output's rate and what went wrong (low_rate, no_output).
+func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, bool) {
+	if o == nil {
+		return proto.Check{}, false
+	}
+	alert := OutputAlertOf(o, silent, goos)
+	c := proto.Check{ID: CheckPlayerOutput, Name: "player output", OK: alert == OutputFine, Advice: true,
+		Args: []string{strconv.Itoa(o.Rate), outputAlertArg[alert]}}
+	switch alert {
+	case OutputLowRate:
+		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz, under %d Hz", o.Rate, LosslessRate)
+	case OutputNone:
+		c.Detail = "the player plays to no output that is on while only silence is heard"
+	default:
+		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz", o.Rate)
+	}
+	return c, true
+}
+
+// OutputCheckAlert is what a player output check says went wrong.
+func OutputCheckAlert(c proto.Check) OutputAlert {
+	for a, arg := range outputAlertArg {
+		if a != OutputFine && len(c.Args) > 1 && c.Args[1] == arg {
+			return a
+		}
+	}
+	return OutputFine
+}

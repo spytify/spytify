@@ -33,6 +33,7 @@ var checkNames = map[proto.CheckID][2]string{
 	proto.CheckSessionBus:     {lang.CheckSessionBus},
 	proto.CheckSampleRates:    {lang.CheckSampleRates},
 	proto.CheckFakePlayer:     {lang.CheckFakePlayer},
+	CheckPlayerOutput:         {lang.CheckPlayerOutput, lang.CheckLowRateOutput},
 }
 
 // CheckName is a check's name as the window words it, from its ID: a
@@ -53,6 +54,8 @@ func CheckName(c proto.Check) string {
 		name = fmt.Sprintf(name, arg(c, 0))
 	case c.ID == proto.CheckFFmpeg && blocked(c):
 		name = lang.CheckFFmpegBlocked
+	case c.ID == CheckPlayerOutput && OutputCheckAlert(c) == OutputNone:
+		name = lang.CheckNoOutput
 	}
 	return name
 }

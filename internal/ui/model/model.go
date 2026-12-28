@@ -240,6 +240,12 @@ type State struct {
 	Settings    map[string]any
 	Logs        []proto.LogEvent
 	LastError   *proto.ErrorEvent
+
+	// LastOutput is the output the recorder said last, kept once the
+	// session ended, when Target.Output goes; PlayedTo names the last one
+	// that was the player's own rather than the default output.
+	LastOutput *proto.PlayerOutput
+	PlayedTo   string
 }
 
 // Recording reports whether a session runs.
@@ -605,8 +611,17 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		s.Level = proto.LevelEvent{}
 		_ = ev.Decode(&s.Level)
 	case proto.EventTargetState:
-		if ev.Decode(&s.Target) == nil {
+		// Whole: an event without output says the output is no longer known.
+		var e proto.TargetStateEvent
+		if ev.Decode(&e) == nil {
+			s.Target = e
 			s.TargetKnown = true
+			if o := e.Output; o != nil {
+				s.LastOutput = o
+				if !o.Default {
+					s.PlayedTo = o.Name
+				}
+			}
 			// core.info checked once, on connect; keep its answer current.
 			for i := range s.Info.Checks {
 				if c := &s.Info.Checks[i]; c.ID == proto.CheckPlayerRunning {

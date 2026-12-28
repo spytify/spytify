@@ -35,11 +35,15 @@ func TestMain(m *testing.M) {
 //   - burst: its header and 10 s of silence at once, then nothing;
 //   - says: its first run fails, its second sees the player end, its
 //     third says the rate it records at and streams;
+//   - outputs: its first run records from the default output, the player
+//     having no audio session yet, until the player plays to its own
+//     output; its second records from that one and streams;
 //   - last-lines: writes its first line on stderr, waits for the file
 //     SPYTIFY_FAKE_TAP_BUSY.<run> that says spytifyd is logging it, then
 //     writes the rest of its lastLines lines and exits 1.
 //
-// says and last-lines count their runs in the file SPYTIFY_FAKE_TAP_RUNS.
+// says, outputs and last-lines count their runs in the file
+// SPYTIFY_FAKE_TAP_RUNS.
 func fakeTap(mode string) int {
 	const header = "SPYTIFY-TAP f32le 48000 2\n"
 	chunk := make([]byte, 3840) // 10 ms at 48 kHz, stereo float
@@ -65,6 +69,16 @@ func fakeTap(mode string) int {
 			return 3
 		}
 		os.Stderr.WriteString("spytify-tap: recording 1 at 48000 Hz, the mix rate of My Speakers\n")
+		mode = "stream"
+	case "outputs":
+		if run() == 1 {
+			os.Stderr.WriteString("spytify-tap: recording 1 at 48000 Hz, the mix rate of Desk Speakers, the default output\n")
+			os.Stdout.WriteString(header)
+			os.Stdout.Write(chunk)
+			os.Stderr.WriteString("spytify-tap: the output device of process 1 changed\n")
+			return helperExitChanged
+		}
+		os.Stderr.WriteString("spytify-tap: recording 1 at 16000 Hz, the mix rate of Headset (Hands-Free)\n")
 		mode = "stream"
 	case "last-lines":
 		n := run()
@@ -293,6 +307,41 @@ func TestTheHelpersVolumeComesOutOfVolumes(t *testing.T) {
 			return
 		case <-deadline:
 			t.Fatalf("no volume from the helper; health %v", h.Health())
+		}
+	}
+}
+
+// The output device the helper says it records from comes out of Outputs:
+// the default output while the player has no audio session yet, then,
+// once the player plays to its own output and the helper starts again,
+// that one, which wins. Its name stays out of the lines kept for the
+// health, as before.
+func TestTheHelpersOutputComesOutOfOutputs(t *testing.T) {
+	t.Setenv("SPYTIFY_FAKE_TAP", "outputs")
+	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(t.TempDir(), "runs"))
+	h := newHelper(os.Args[0], standInArgs, t.Logf)
+	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	byDefault := Output{Name: "Desk Speakers", Rate: 48000, Default: true}
+	own := Output{Name: "Headset (Hands-Free)", Rate: 16000}
+	kept := "recording 1 at 48000 Hz, the mix rate of a device, the default output\nthe output device of process 1 changed\nrecording 1 at 16000 Hz, the mix rate of a device"
+	var got []Output
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case <-h.Frames():
+			if len(got) > 0 && got[len(got)-1] == own && h.Health()["capture.stderr"] == kept {
+				return
+			}
+		case o := <-h.Outputs():
+			if o != byDefault && o != own {
+				t.Fatalf("output %+v, want %+v then %+v", o, byDefault, own)
+			}
+			got = append(got, o)
+		case <-deadline:
+			t.Fatalf("outputs %+v, want %+v last; lines kept %q, want %q", got, own, h.Health()["capture.stderr"], kept)
 		}
 	}
 }

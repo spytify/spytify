@@ -453,6 +453,20 @@ type ChannelLevel struct {
 type TargetStateEvent struct {
 	Running bool `json:"running"`
 	PID     int  `json:"pid,omitempty"`
+	// Output is the output device the player plays to, while a session
+	// records and the capture knows it: on Windows and macOS.
+	Output *PlayerOutput `json:"output,omitempty"`
+}
+
+// PlayerOutput is the output device the player plays to, as the capture
+// helper found it. Its name is the user's: it is shown, never reported.
+type PlayerOutput struct {
+	Name string `json:"name"`
+	// Rate is the device's mix rate, in Hz.
+	Rate int `json:"rate"`
+	// Default is set when the player had no audio session yet: the output
+	// is the system's default one, where it most likely plays.
+	Default bool `json:"default,omitempty"`
 }
 
 // LogLevel is a log line's level.

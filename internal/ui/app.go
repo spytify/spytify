@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"sync"
 	"time"
 
@@ -79,6 +80,8 @@ type App struct {
 	m    *model.Model
 	link *link.Link
 	opts Options
+	// goos is runtime.GOOS; tests set another.
+	goos string
 	// toast shows a desktop notification (systemToast); tests keep them.
 	toast func(title, text string)
 
@@ -91,6 +94,13 @@ type App struct {
 	center  *fyne.Container
 	offline *container.Scroll
 	player  *playerCard
+
+	// device is the output device the player plays to, in the app bar
+	// after the status while a session records, deviceSep before it. It is
+	// cut with an ellipsis where the bar has no room for its whole text,
+	// which deviceWhole measures.
+	device, deviceWhole *widget.RichText
+	deviceSep           *widget.Separator
 
 	dot    *widget.Label
 	status *widget.Label
@@ -177,7 +187,7 @@ type App struct {
 
 // New builds the window; call ShowAndRun to start.
 func New(fa fyne.App, l *link.Link, m *model.Model, opts Options) *App {
-	a := &App{fa: fa, m: m, link: l, opts: opts, tel: opts.Telemetry, launch: launchTrace{start: time.Now()}, masks: map[fyne.CanvasObject]bool{}}
+	a := &App{fa: fa, m: m, link: l, opts: opts, goos: runtime.GOOS, tel: opts.Telemetry, launch: launchTrace{start: time.Now()}, masks: map[fyne.CanvasObject]bool{}}
 	a.toast = systemToast(fa, func(err error) {
 		a.tel.Breadcrumb("ui", "notification not shown", map[string]any{"error": err.Error()})
 	})
@@ -213,6 +223,14 @@ func New(fa fyne.App, l *link.Link, m *model.Model, opts Options) *App {
 	a.status = widget.NewLabel("")
 	// Secondary, but readable in both themes, unlike a low-importance label.
 	a.output = widget.NewRichText(&widget.TextSegment{Style: widget.RichTextStyle{ColorName: theme.ColorNamePlaceHolder, Inline: true}})
+	// The device's name is the user's: the window's picture covers it.
+	a.device = widget.NewRichText(&widget.TextSegment{Style: widget.RichTextStyle{ColorName: theme.ColorNamePlaceHolder, Inline: true}})
+	a.device.Truncation = fyne.TextTruncateEllipsis
+	a.maskAlways(a.device)
+	a.deviceWhole = widget.NewRichText(&widget.TextSegment{Style: widget.RichTextStyle{Inline: true}})
+	a.deviceSep = widget.NewSeparator()
+	a.device.Hide()
+	a.deviceSep.Hide()
 	a.update = newIconButton("", newReleasesIcon, nil)
 	// No fill: the badge's own green says it, as the heart's pink does.
 	a.update.Importance = widget.LowImportance
@@ -227,8 +245,11 @@ func New(fa fyne.App, l *link.Link, m *model.Model, opts Options) *App {
 	mark.FillMode = canvas.ImageFillContain
 	mark.SetMinSize(fyne.NewSize(36*622/204, 36))
 	brand := container.NewCenter(mark)
-	pills := container.NewHBox(widget.NewSeparator(), a.dot, a.status, widget.NewSeparator(), a.output)
-	a.bar = container.NewBorder(nil, nil, container.NewHBox(brand, pills), container.NewHBox(a.update, a.donate, a.action.lit))
+	// The pills take the room the buttons leave: the output device's name
+	// is cut short there rather than widen the window.
+	pills := container.New(&pillRow{shrinks: a.device, whole: func() float32 { return a.deviceWhole.MinSize().Width }},
+		widget.NewSeparator(), a.dot, a.status, a.deviceSep, a.device, widget.NewSeparator(), a.output)
+	a.bar = container.NewBorder(nil, nil, brand, container.NewHBox(a.update, a.donate, a.action.lit), pills)
 
 	start := newLitButton(lang.StartRecorder, theme.MediaPlayIcon(), widget.HighImportance, a.StartDaemon)
 	a.player = newPlayerCard(a)
@@ -474,6 +495,15 @@ func (a *App) render() {
 		a.status.SetText(fmt.Sprintf(lang.PlayerNotRunning, s.Info.Target.Process))
 	}
 	setCaption(a.output, outputText(s.Settings))
+	// The recorder says the player's output while a session records.
+	heard := connected && running && s.Target.Output != nil
+	if heard {
+		said := model.OutputText(*s.Target.Output)
+		setCaption(a.device, said)
+		setCaption(a.deviceWhole, said)
+	}
+	show(a.deviceSep, heard)
+	show(a.device, heard)
 	switch {
 	case !connected:
 		a.action.Disable()
@@ -532,7 +562,7 @@ func (a *App) render() {
 	a.renderPrivacy(s)
 	a.keepCovers(s)
 	// Texts changed width: lay the bar out again, only then.
-	if key := fmt.Sprint(a.dot.Importance, a.status.Text, a.output.String(), a.action.Text, a.update.Visible()); key != a.barKey {
+	if key := fmt.Sprint(a.dot.Importance, a.status.Text, a.device.Visible(), a.device.String(), a.output.String(), a.action.Text, a.update.Visible()); key != a.barKey {
 		a.barKey = key
 		a.dot.Refresh()
 		a.bar.Refresh()
