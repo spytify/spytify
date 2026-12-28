@@ -1,0 +1,18 @@
+{
+  "name": "session-gone-midtrack",
+  "seed": 12,
+  "lead_in_ms": 2000,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Marlow Keys", "title": "Harbor Steps", "album": "Low Tide", "length_ms": 40000, "pause_at_ms": 15000, "pause_ms": 60000},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Paper Lanterns", "length_ms": 20000}
+  ],
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150, "resume_lag_ms": 280, "late_repeat": true,
+    "gone": [{"at_ms": 16800, "for_ms": 57000}]},
+  "takes": 2,
+  "end_on_stop": false,
+  "expect": [
+    {"item": 0, "saved": false, "reason": "incomplete"},
+    {"item": 1, "saved": true}
+  ]
+}

@@ -301,6 +301,7 @@ func TestTheFakePlayerSaysHowItTellsTheSession(t *testing.T) {
 		{}:                    "each change told at once",
 		ptr(PlayerBehavior()): "the title 150 ms late, a report every 4500 ms, a resume told 280 ms late, a repeat told with the next report",
 		{NoTimeline: []Moment{{1000, 500}}, Restart: RestartRefuse}: "a seek to 0 refused, no_timeline and no_playback_info left out: a media session cannot answer nothing",
+		{Gone: []Moment{{1000, 60000}}}:                             "gone left out: the session stays published",
 	} {
 		if got := Describe(*b); got != want {
 			t.Errorf("%+v: %q, want %q", *b, got, want)

@@ -45,6 +45,11 @@ type Timeline struct {
 	// player that is heard to start an item over more often than it did
 	// makes more takes than items.
 	Takes *int `json:"takes"`
+	// EndOnStop false runs the scenario's session as the window app and
+	// spytify-cli start do: it goes on when the player stops or quits, and
+	// ends with the capture. Scenarios end it there otherwise, as
+	// spytifyd --once does.
+	EndOnStop *bool `json:"end_on_stop"`
 
 	// session is the "media_session" block, nil without one: the player
 	// tells its media session what it plays as the block says, and the

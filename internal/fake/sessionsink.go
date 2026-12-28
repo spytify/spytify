@@ -184,7 +184,8 @@ func (s *sessionSink) show(reports []SessionReport, at time.Time) {
 
 // read is what a read of the session gives at t: nil when there is none.
 func (s *sessionSink) read(t time.Time) *meta.SessionRead {
-	if !s.open {
+	at := t.Sub(sessionEpoch)
+	if !s.open || within(s.b.Gone, at) {
 		return nil
 	}
 	sh := s.shown
@@ -198,7 +199,6 @@ func (s *sessionSink) read(t time.Time) *meta.SessionRead {
 		Title: sh.track.Title, Artist: strings.Join(sh.track.Artists, ", "), Album: sh.track.Album,
 		AlbumArtist: strings.Join(sh.track.AlbumArtists, ", "), TrackNumber: sh.track.TrackNumber,
 	}
-	at := t.Sub(sessionEpoch)
 	r.NoTimeline = within(s.b.NoTimeline, at)
 	r.NoPlaybackInfo = within(s.b.NoPlaybackInfo, at)
 	return r

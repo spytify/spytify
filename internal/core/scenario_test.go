@@ -143,7 +143,7 @@ func (s *scenario) run(t *testing.T, tl *fake.Timeline) {
 			}
 		})
 	}
-	if _, err := s.core.StartSession(SessionOptions{EndOnStop: true}); err != nil {
+	if _, err := s.core.StartSession(SessionOptions{EndOnStop: tl.EndOnStop == nil || *tl.EndOnStop}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -241,7 +241,7 @@ func finished(t *testing.T, s *scenario, id string) proto.TrackFinishedEvent {
 }
 
 func TestScenarios(t *testing.T) {
-	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "duplicate", "control", "seek", "quiet-start", "mid-track", "stalled-ad"} {
+	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "duplicate", "control", "seek", "quiet-start", "mid-track", "stalled-ad", "session-gone-midtrack"} {
 		t.Run(name, func(t *testing.T) {
 			tl := loadTimeline(t, name)
 			variants := tl.Variants

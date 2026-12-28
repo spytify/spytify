@@ -53,6 +53,11 @@ type Behavior struct {
 	// timeline's audio, lead-in included.
 	NoTimeline     []Moment `json:"no_timeline"`
 	NoPlaybackInfo []Moment `json:"no_playback_info"`
+	// Gone are moments the player publishes no media session, which then
+	// comes back with what plays: on Windows, its session went for a
+	// minute while the audio service hung (#1078). Only the in-recorder
+	// fake player plays them, at times of the timeline's audio too.
+	Gone []Moment `json:"gone"`
 
 	// NoSession publishes no media session: the player's media controls
 	// are off, and nothing says what it plays (#960, #976).
@@ -421,6 +426,9 @@ func Describe(b Behavior) string {
 	}
 	if len(b.NoTimeline) > 0 || len(b.NoPlaybackInfo) > 0 {
 		s = append(s, "no_timeline and no_playback_info left out: a media session cannot answer nothing")
+	}
+	if len(b.Gone) > 0 {
+		s = append(s, "gone left out: the session stays published")
 	}
 	if len(s) == 0 {
 		return "each change told at once"
