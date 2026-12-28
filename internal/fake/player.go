@@ -35,6 +35,9 @@ type scheduled struct {
 	pos int64
 	seq int
 	ev  meta.Event
+	// stall, when set, is no event: the player stands still at its item's
+	// start from here (held), or plays on from here.
+	stall *bool
 }
 
 type hook struct {
@@ -47,6 +50,20 @@ type hook struct {
 type Sink interface {
 	Chunk(ctx context.Context, c capture.Chunk) error
 	Event(ctx context.Context, e meta.Event) error
+}
+
+// Staller is a sink told when the player stands still at an item's start
+// while it says it plays (stall_ms), held, and when it plays on from there.
+// A media session says where the player is: held, it stays at 0:00.
+type Staller interface {
+	Stall(ctx context.Context, held bool) error
+}
+
+// Idler is a sink told of the time that passes with no audio to hand it:
+// a pause or a gap in which the player's stream goes idle. A media session
+// keeps reporting meanwhile.
+type Idler interface {
+	Idle(ctx context.Context, d time.Duration) error
 }
 
 // Player plays a timeline. It is driven by Run; Control may be called from
@@ -76,6 +93,8 @@ type Player struct {
 	status  meta.Status
 	current meta.TrackInfo
 	rng     *rand.Rand
+	// stalled says the sink was told the player stands still (stall_ms).
+	stalled bool
 }
 
 // NewPlayer prepares tl. Realtime paces delivery with the wall clock;
@@ -159,8 +178,19 @@ func fileURL(path string) string {
 }
 
 func (p *Player) push(pos int64, ev meta.Event) {
+	p.add(scheduled{pos: pos, ev: ev})
+}
+
+// mark schedules the player standing still at its item's start from pos,
+// held, or playing on from there.
+func (p *Player) mark(pos int64, held bool) {
+	p.add(scheduled{pos: pos, stall: &held})
+}
+
+func (p *Player) add(s scheduled) {
 	p.seq++
-	p.events = append(p.events, scheduled{pos: pos, seq: p.seq, ev: ev})
+	s.seq = p.seq
+	p.events = append(p.events, s)
 	sort.SliceStable(p.events, func(a, b int) bool {
 		if p.events[a].pos != p.events[b].pos {
 			return p.events[a].pos < p.events[b].pos
@@ -222,6 +252,15 @@ func (p *Player) scheduleItems(from int, base int64, first, restart bool, into i
 			playing = true
 		}
 		p.push(notify, meta.Event{Kind: meta.TrackChanged, Track: p.Info(i), PositionMs: f.MsFromFrames(skip), Restart: restart && i == from})
+		if it.StallMs > 0 && skip == 0 {
+			// Named, it stands at its start, saying it plays: zeros, then
+			// its audio.
+			n := f.FramesFromMs(it.StallMs)
+			p.mark(max(pos, notify), true)
+			p.spans = append(p.spans, span{format: f, frames: n, owner: i})
+			pos += n
+			p.mark(pos, false)
+		}
 		pauseAt := f.FramesFromMs(it.PauseAtMs)
 		if it.PauseMs > 0 && pauseAt > skip && pauseAt < total {
 			p.spans = append(p.spans, span{format: f, frames: pauseAt - skip, owner: i, audio: true, from: skip})
@@ -328,8 +367,12 @@ func (p *Player) apply(ctx context.Context, sink Sink, cmd string) error {
 		owner = p.spans[0].owner
 	}
 	var immediate []meta.Event
+	release := false
 	switch cmd {
 	case "next", "previous", "restart":
+		// Whatever it stood at, it plays on: the stall's end is dropped
+		// with the rest of the schedule.
+		release = p.stalled
 		next := owner + 1
 		if cmd != "next" {
 			next = owner
@@ -363,6 +406,11 @@ func (p *Player) apply(ctx context.Context, sink Sink, cmd string) error {
 		return p.apply(ctx, sink, "pause")
 	}
 	p.mu.Unlock()
+	if release {
+		if err := p.stall(ctx, sink, false); err != nil {
+			return err
+		}
+	}
 	for _, ev := range immediate {
 		if err := p.deliver(ctx, sink, ev); err != nil {
 			return err
@@ -406,9 +454,9 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 		}
 
 		p.mu.Lock()
-		var due []meta.Event
+		var due []scheduled
 		for len(p.events) > 0 && p.events[0].pos <= p.pos {
-			due = append(due, p.events[0].ev)
+			due = append(due, p.events[0])
 			p.events = p.events[1:]
 		}
 		var fire []func()
@@ -425,8 +473,8 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 		for _, fn := range fire {
 			fn()
 		}
-		for _, ev := range due {
-			if err := p.deliver(ctx, sink, ev); err != nil {
+		for _, s := range due {
+			if err := p.dispatch(ctx, sink, s); err != nil {
 				return err
 			}
 		}
@@ -439,13 +487,8 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			}
 			p.mu.Unlock()
 			if !p.tl.PauseSilence {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case cmd := <-p.cmds:
-					if err := p.apply(ctx, sink, cmd); err != nil {
-						return err
-					}
+				if err := p.waitPaused(ctx, sink); err != nil {
+					return err
 				}
 				start, played = time.Now(), 0
 				continue
@@ -465,14 +508,11 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			continue
 		}
 		if len(p.spans) == 0 {
-			rest := make([]meta.Event, 0, len(p.events))
-			for _, e := range p.events {
-				rest = append(rest, e.ev)
-			}
+			rest := p.events
 			p.events = nil
 			p.mu.Unlock()
-			for _, ev := range rest {
-				if err := p.deliver(ctx, sink, ev); err != nil {
+			for _, s := range rest {
+				if err := p.dispatch(ctx, sink, s); err != nil {
 					return err
 				}
 			}
@@ -500,7 +540,8 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 		}
 		p.mu.Unlock()
 
-		played += time.Duration(sp.format.MsFromFrames(n)) * time.Millisecond
+		d := time.Duration(sp.format.MsFromFrames(n)) * time.Millisecond
+		played += d
 		if data != nil {
 			if err := sink.Chunk(ctx, capture.Chunk{Data: data, Format: sp.format}); err != nil {
 				return err
@@ -508,8 +549,70 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			p.mu.Lock()
 			p.pos += n
 			p.mu.Unlock()
+		} else if idler, ok := sink.(Idler); ok {
+			if err := idler.Idle(ctx, d); err != nil {
+				return err
+			}
 		}
 		p.pace(ctx, start, played)
+	}
+}
+
+// dispatch hands s to the sink: an event, or the player standing still at
+// its item's start or playing on, which a sink that is no Staller is not
+// told.
+func (p *Player) dispatch(ctx context.Context, sink Sink, s scheduled) error {
+	if s.stall == nil {
+		return p.deliver(ctx, sink, s.ev)
+	}
+	return p.stall(ctx, sink, *s.stall)
+}
+
+func (p *Player) stall(ctx context.Context, sink Sink, held bool) error {
+	p.mu.Lock()
+	was := p.stalled
+	p.stalled = held
+	p.mu.Unlock()
+	if st, ok := sink.(Staller); ok && was != held {
+		return st.Stall(ctx, held)
+	}
+	return nil
+}
+
+// waitPaused waits for the command that ends a pause in which the stream
+// goes idle. An Idler is told the time that passes: in real time as it
+// passes, otherwise once, as long as a media session takes to tell it.
+func (p *Player) waitPaused(ctx context.Context, sink Sink) error {
+	idler, ok := sink.(Idler)
+	if !ok {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case cmd := <-p.cmds:
+			return p.apply(ctx, sink, cmd)
+		}
+	}
+	const tick = 250 * time.Millisecond
+	if !p.realtime {
+		if err := idler.Idle(ctx, 2*time.Second); err != nil {
+			return err
+		}
+	}
+	for {
+		var wait <-chan time.Time
+		if p.realtime {
+			wait = time.After(tick)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case cmd := <-p.cmds:
+			return p.apply(ctx, sink, cmd)
+		case <-wait:
+			if err := idler.Idle(ctx, tick); err != nil {
+				return err
+			}
+		}
 	}
 }
 
@@ -568,6 +671,10 @@ type Backend struct {
 	p      *Player
 	frames chan capture.Chunk
 	events chan meta.Event
+	// session is the player's media session when the timeline has a
+	// "media_session" block: its events reach the recorder through the
+	// Windows watch.
+	session *sessionSink
 
 	mu      sync.Mutex
 	opened  bool
@@ -578,7 +685,11 @@ type Backend struct {
 
 // NewBackend wraps p.
 func NewBackend(p *Player) *Backend {
-	return &Backend{p: p, frames: make(chan capture.Chunk), events: make(chan meta.Event), done: make(chan struct{})}
+	b := &Backend{p: p, frames: make(chan capture.Chunk), events: make(chan meta.Event), done: make(chan struct{})}
+	if p.tl.session != nil {
+		b.session = newSessionSink(chanSink{b}, *p.tl.session)
+	}
+	return b
 }
 
 // Player is the wrapped player.
@@ -611,15 +722,28 @@ func (b *Backend) maybeStart() {
 	go func() {
 		defer close(b.done)
 		defer close(b.frames)
-		_ = b.p.Run(ctx, chanSink{b})
+		if b.session == nil {
+			_ = b.p.Run(ctx, chanSink{b})
+			return
+		}
+		if b.p.Run(ctx, b.session) == nil {
+			_ = b.session.flush(ctx)
+		}
 	}()
 }
 
-func (b *Backend) Frames() <-chan capture.Chunk      { return b.frames }
-func (b *Backend) Overruns() int64                   { return 0 }
-func (b *Backend) Control(cmd proto.PlayerCmd) error { return b.p.Control(string(cmd)) }
-func (b *Backend) Volume() (float64, error)          { return b.p.Volume() }
-func (b *Backend) SetVolume(v float64) error         { return b.p.SetVolume(v) }
+func (b *Backend) Frames() <-chan capture.Chunk { return b.frames }
+func (b *Backend) Overruns() int64              { return 0 }
+
+func (b *Backend) Control(cmd proto.PlayerCmd) error {
+	if b.session != nil && !b.session.sent(string(cmd)) {
+		return nil
+	}
+	return b.p.Control(string(cmd))
+}
+
+func (b *Backend) Volume() (float64, error)  { return b.p.Volume() }
+func (b *Backend) SetVolume(v float64) error { return b.p.SetVolume(v) }
 
 func (b *Backend) Close() error {
 	b.mu.Lock()

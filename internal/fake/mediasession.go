@@ -1,4 +1,4 @@
-package main
+package fake
 
 import (
 	"bytes"
@@ -13,23 +13,28 @@ import (
 )
 
 // How the player tells its media session (Windows) what it plays. A
-// timeline with no "media_session" block gets the player's own way, as
-// the captures of internal/meta/testdata/smtc-order-*.txt show it. A block
+// timeline's "media_session" block says it: both fake players read it.
+// cmd/fakeplayer publishes the session through Windows; without a block it
+// tells it the player's own way, as the captures of
+// internal/meta/testdata/smtc-order-*.txt show it. The in-recorder player
+// plays a block through the poller and tracker of the Windows watch, on
+// every OS (sessionSink); without one it tells each change at once. A block
 // says the whole way: what it leaves out is told straight, at once.
 
 const (
-	restartObey = "obey"
-	// restartEcho answers a seek to 0 with a report at 0, and plays on:
+	RestartObey = "obey"
+	// RestartEcho answers a seek to 0 with a report at 0, and plays on:
 	// the next report says where the player still is.
-	restartEcho = "echo"
-	// restartRefuse answers a seek to 0 with nothing.
-	restartRefuse = "refuse"
+	RestartEcho = "echo"
+	// RestartRefuse answers a seek to 0 with nothing.
+	RestartRefuse = "refuse"
 )
 
-// behavior is a timeline's "media_session" block. Its first fields are
-// those of the in-recorder fake player's (internal/fake), with the same
-// meaning; the others are this program's own.
-type behavior struct {
+// Behavior is a timeline's "media_session" block. Its first fields are
+// played by both fake players; the others by cmd/fakeplayer alone, through
+// Windows, but for NoTimeline and NoPlaybackInfo, which only the in-recorder
+// player plays.
+type Behavior struct {
 	// ReportEveryMs dates a timeline report this often, on a grid of its
 	// own that no change moves; 0 never does. The player reports every
 	// 4.5 s (#963), paused too: so does this one.
@@ -44,9 +49,10 @@ type behavior struct {
 	StatusLagMs int64 `json:"status_lag_ms"`
 	// NoTimeline and NoPlaybackInfo are moments a session answers with
 	// nothing. A player's media session cannot make Windows do that: only
-	// the in-recorder fake player plays them.
-	NoTimeline     []moment `json:"no_timeline"`
-	NoPlaybackInfo []moment `json:"no_playback_info"`
+	// the in-recorder fake player plays them. Their times are of the
+	// timeline's audio, lead-in included.
+	NoTimeline     []Moment `json:"no_timeline"`
+	NoPlaybackInfo []Moment `json:"no_playback_info"`
 
 	// NoSession publishes no media session: the player's media controls
 	// are off, and nothing says what it plays (#960, #976).
@@ -75,69 +81,150 @@ type behavior struct {
 	Restart string `json:"restart"`
 }
 
-type moment struct {
+// Moment is a while from a time of the timeline's audio.
+type Moment struct {
 	AtMs  int64 `json:"at_ms"`
 	ForMs int64 `json:"for_ms"`
 }
 
-// playerBehavior is the player's way on the PC of the captures: the
+// PlayerBehavior is the player's way on the PC of the captures: the
 // timeline 120 to 250 ms before the title, a report every 4.5 s, a resume
 // told 260 to 290 ms after the sound.
-func playerBehavior() behavior {
-	return behavior{ReportEveryMs: 4500, TitleLagMs: 150, ResumeLagMs: 280, LateRepeat: true}
+func PlayerBehavior() Behavior {
+	return Behavior{ReportEveryMs: 4500, TitleLagMs: 150, ResumeLagMs: 280, LateRepeat: true}
 }
 
-// loadBehavior reads the "media_session" block of the timeline at path.
-// An unknown field in the block is an error: fake.Load leaves the block,
-// so nothing else would say it.
-func loadBehavior(path string) (behavior, error) {
+// LoadBehavior reads the "media_session" block of the timeline at path:
+// the player's way when it has none.
+func LoadBehavior(path string) (Behavior, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return behavior{}, err
+		return Behavior{}, err
 	}
-	var tl struct {
-		MediaSession json.RawMessage `json:"media_session"`
+	b, ok, err := parseBehavior(data)
+	if err != nil {
+		return b, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := json.Unmarshal(data, &tl); err != nil {
-		return behavior{}, fmt.Errorf("%s: %w", path, err)
-	}
-	if tl.MediaSession == nil {
-		return playerBehavior(), nil
-	}
-	var b behavior
-	dec := json.NewDecoder(bytes.NewReader(tl.MediaSession))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&b); err != nil {
-		return b, fmt.Errorf("%s: media_session: %w", path, err)
-	}
-	if !slices.Contains([]string{"", restartObey, restartEcho, restartRefuse}, b.Restart) {
-		return b, fmt.Errorf("%s: media_session: restart %q is none of obey, echo, refuse", path, b.Restart)
-	}
-	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs} {
-		if v < 0 {
-			return b, fmt.Errorf("%s: media_session: a time is negative", path)
-		}
+	if !ok {
+		return PlayerBehavior(), nil
 	}
 	return b, nil
 }
 
+// parseBehavior reads the "media_session" block of a timeline's JSON; ok
+// is false when it has none. An unknown field in the block is an error.
+func parseBehavior(data []byte) (b Behavior, ok bool, err error) {
+	var tl struct {
+		MediaSession json.RawMessage `json:"media_session"`
+	}
+	if err := json.Unmarshal(data, &tl); err != nil {
+		return b, false, err
+	}
+	if tl.MediaSession == nil {
+		return b, false, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(tl.MediaSession))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		return b, true, fmt.Errorf("media_session: %w", err)
+	}
+	if !slices.Contains([]string{"", RestartObey, RestartEcho, RestartRefuse}, b.Restart) {
+		return b, true, fmt.Errorf("media_session: restart %q is none of obey, echo, refuse", b.Restart)
+	}
+	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs} {
+		if v < 0 {
+			return b, true, fmt.Errorf("media_session: a time is negative")
+		}
+	}
+	return b, true, nil
+}
+
 func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }
+
+// ReportKind is what a report of the media session updates.
+type ReportKind int
+
+const (
+	// ReportDisplay is what plays: title, artists, album, cover. An empty
+	// track clears it.
+	ReportDisplay ReportKind = iota
+	// ReportTimeline is where the player is in the item, and its length.
+	// Windows dates it when it is published.
+	ReportTimeline
+	// ReportStatus is playing, paused or stopped.
+	ReportStatus
+)
+
+// SessionReport is one update of the media session.
+type SessionReport struct {
+	Kind       ReportKind
+	Track      meta.TrackInfo
+	Status     meta.Status
+	PositionMs int64
+	LengthMs   int64
+}
+
+// mediaState follows the player's events, to tell where it is at any
+// moment.
+type mediaState struct {
+	track  meta.TrackInfo
+	status meta.Status
+	// The player was at posMs at since, and moves on from there while it
+	// plays, unless it is held there (Reporter.Stall).
+	posMs int64
+	since time.Time
+	held  bool
+}
+
+// positionMs is where the player is at now, within the item's length.
+func (s *mediaState) positionMs(now time.Time) int64 {
+	p := s.posMs
+	if s.status == meta.Playing && !s.held && !s.since.IsZero() {
+		p += now.Sub(s.since).Milliseconds()
+	}
+	if l := s.track.LengthMs; l > 0 && p > l {
+		p = l
+	}
+	return max(p, 0)
+}
+
+// timeline is where the player is at now, as a report.
+func (s *mediaState) timeline(now time.Time) SessionReport {
+	return SessionReport{Kind: ReportTimeline, PositionMs: s.positionMs(now), LengthMs: s.track.LengthMs}
+}
+
+// apply takes ev, heard at now.
+func (s *mediaState) apply(ev meta.Event, now time.Time) {
+	switch ev.Kind {
+	case meta.TrackChanged:
+		s.track, s.posMs, s.since = ev.Track, 0, now
+	case meta.Seeked:
+		s.posMs, s.since = max(ev.PositionMs, 0), now
+	case meta.StatusChanged:
+		if ev.PositionMs >= 0 {
+			s.posMs = ev.PositionMs
+		} else {
+			s.posMs = s.positionMs(now)
+		}
+		s.since, s.status = now, ev.Status
+	}
+}
 
 // due is a report to publish at a time.
 type due struct {
 	at time.Time
-	r  sessionReport
+	r  SessionReport
 	// now computes a timeline report at the time it is published, as
 	// the player reads its position then; otherwise r is published as it
 	// is.
 	now bool
 }
 
-// reporter decides what the media session is told, and when, from what
+// Reporter decides what the media session is told, and when, from what
 // the player makes heard. It is driven by one goroutine, with the time
-// given: heard for each event, then take at next.
-type reporter struct {
-	b     behavior
+// given: Heard for each event, then Take at Next.
+type Reporter struct {
+	b     Behavior
 	truth mediaState
 	queue []due
 	grid  time.Time // the next dated report; zero for none
@@ -148,39 +235,41 @@ type reporter struct {
 	last meta.TrackInfo
 }
 
-func newReporter(b behavior, start time.Time) *reporter {
-	r := &reporter{b: b}
+// NewReporter starts a reporter at start, its first dated report one
+// period after.
+func NewReporter(b Behavior, start time.Time) *Reporter {
+	r := &Reporter{b: b}
 	if b.ReportEveryMs > 0 {
 		r.grid = start.Add(ms(b.ReportEveryMs))
 	}
 	return r
 }
 
-func (r *reporter) add(at time.Time, rep sessionReport) {
+func (r *Reporter) add(at time.Time, rep SessionReport) {
 	r.queue = append(r.queue, due{at: at, r: rep})
 }
 
-func (r *reporter) addTimeline(at time.Time) {
-	r.queue = append(r.queue, due{at: at, r: sessionReport{kind: reportTimeline}, now: true})
+func (r *Reporter) addTimeline(at time.Time) {
+	r.queue = append(r.queue, due{at: at, r: SessionReport{Kind: ReportTimeline}, now: true})
 }
 
 // started tells the item t, which started at now: its title, its cover and
 // its timeline, each at its lag.
-func (r *reporter) started(t meta.TrackInfo, now time.Time) {
+func (r *Reporter) started(t meta.TrackInfo, now time.Time) {
 	title := now.Add(ms(r.b.TitleLagMs))
 	if cover := now.Add(ms(r.b.CoverLagMs)); cover.After(title) && t.ArtURL != "" {
 		bare := t
 		bare.ArtURL = ""
-		r.add(title, sessionReport{kind: reportDisplay, track: bare})
+		r.add(title, SessionReport{Kind: ReportDisplay, Track: bare})
 		title = cover
 	}
-	r.add(title, sessionReport{kind: reportDisplay, track: t})
+	r.add(title, SessionReport{Kind: ReportDisplay, Track: t})
 	r.timelineAt = now.Add(ms(r.b.TimelineLagMs))
 	r.addTimeline(r.timelineAt)
 }
 
-// heard takes an event the player made heard at now.
-func (r *reporter) heard(ev meta.Event, now time.Time) {
+// Heard takes an event the player made heard at now.
+func (r *Reporter) Heard(ev meta.Event, now time.Time) {
 	was := r.truth.status
 	r.truth.apply(ev, now)
 	switch ev.Kind {
@@ -193,7 +282,7 @@ func (r *reporter) heard(ev meta.Event, now time.Time) {
 		switch {
 		case t.Empty():
 			r.timelineAt = now
-			r.add(now, sessionReport{kind: reportDisplay})
+			r.add(now, SessionReport{Kind: ReportDisplay})
 			r.addTimeline(now)
 		case ev.Restart:
 			// Only the position moves.
@@ -218,25 +307,37 @@ func (r *reporter) heard(ev meta.Event, now time.Time) {
 			r.addTimeline(at)
 		}
 		if !r.b.StatusWithReports || r.b.ReportEveryMs == 0 {
-			r.add(at.Add(ms(r.b.StatusLagMs)), sessionReport{kind: reportStatus, status: ev.Status})
+			r.add(at.Add(ms(r.b.StatusLagMs)), SessionReport{Kind: ReportStatus, Status: ev.Status})
 		}
 	}
 }
 
-// echo answers a seek to 0 that the player does not follow: a report at
+// Stall holds the player where it is from now while it says it plays,
+// held, or lets it play on from there: the player stands at an item's
+// start, its stall_ms, and its dated reports keep saying 0:00. Nothing is
+// told when it does: the next report says where it is.
+func (r *Reporter) Stall(held bool, now time.Time) {
+	r.truth.posMs, r.truth.since = r.truth.positionMs(now), now
+	r.truth.held = held
+}
+
+// PositionMs is where the player is at now.
+func (r *Reporter) PositionMs(now time.Time) int64 { return r.truth.positionMs(now) }
+
+// Echo answers a seek to 0 that the player does not follow: a report at
 // 0, which the next one takes back.
-func (r *reporter) echo(now time.Time) {
-	r.add(now, sessionReport{kind: reportTimeline, positionMs: 0, lengthMs: r.truth.track.LengthMs})
+func (r *Reporter) Echo(now time.Time) {
+	r.add(now, SessionReport{Kind: ReportTimeline, PositionMs: 0, LengthMs: r.truth.track.LengthMs})
 }
 
-// snapshot is everything the session is to show now: what plays, where,
+// Snapshot is everything the session is to show now: what plays, where,
 // and whether it plays. A session published late starts with it.
-func (r *reporter) snapshot(now time.Time) []sessionReport {
-	return []sessionReport{{kind: reportDisplay, track: r.truth.track}, r.truth.timeline(now), {kind: reportStatus, status: r.truth.status}}
+func (r *Reporter) Snapshot(now time.Time) []SessionReport {
+	return []SessionReport{{Kind: ReportDisplay, Track: r.truth.track}, r.truth.timeline(now), {Kind: ReportStatus, Status: r.truth.status}}
 }
 
-// next is when the next report is due; zero when none is.
-func (r *reporter) next() time.Time {
+// Next is when the next report is due; zero when none is.
+func (r *Reporter) Next() time.Time {
 	var n time.Time
 	for _, d := range r.queue {
 		if n.IsZero() || d.at.Before(n) {
@@ -249,11 +350,11 @@ func (r *reporter) next() time.Time {
 	return n
 }
 
-// take gives the reports due by now, in the order of their times, and of
+// Take gives the reports due by now, in the order of their times, and of
 // their making for the same time. Positions are as of now: the session is
 // told them now.
-func (r *reporter) take(now time.Time) []sessionReport {
-	var out []sessionReport
+func (r *Reporter) Take(now time.Time) []SessionReport {
+	var out []SessionReport
 	for {
 		i := -1
 		for j, d := range r.queue {
@@ -266,7 +367,7 @@ func (r *reporter) take(now time.Time) []sessionReport {
 			if !r.grid.Before(r.timelineAt) {
 				out = append(out, r.truth.timeline(now))
 				if r.b.StatusWithReports {
-					out = append(out, sessionReport{kind: reportStatus, status: r.truth.status})
+					out = append(out, SessionReport{Kind: ReportStatus, Status: r.truth.status})
 				}
 			}
 			// One report, however late: the times it missed are skipped.
@@ -287,8 +388,8 @@ func (r *reporter) take(now time.Time) []sessionReport {
 	}
 }
 
-// describe says how the session is told, for the output.
-func describe(b behavior) string {
+// Describe says how the session is told, for the output.
+func Describe(b Behavior) string {
 	var s []string
 	for _, f := range []struct {
 		n    int64
@@ -310,9 +411,9 @@ func describe(b behavior) string {
 		s = append(s, "a repeat told with the next report")
 	}
 	switch b.Restart {
-	case restartEcho:
+	case RestartEcho:
 		s = append(s, "a seek to 0 told and not made")
-	case restartRefuse:
+	case RestartRefuse:
 		s = append(s, "a seek to 0 refused")
 	}
 	if b.AppID != nil {

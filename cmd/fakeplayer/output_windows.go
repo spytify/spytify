@@ -30,7 +30,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 			return nil, fmt.Errorf("COM: %w", err)
 		}
 	}
-	b, err := loadBehavior(o.timeline)
+	b, err := fake.LoadBehavior(o.timeline)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func openOutput(o options, p *fake.Player) (output, error) {
 		w.close()
 		return nil, fmt.Errorf("media session: %w", err)
 	}
-	fmt.Printf("fakeplayer: playing to %s, with a media session: %s\n", w.deviceName, describe(b))
+	fmt.Printf("fakeplayer: playing to %s, with a media session: %s\n", w.deviceName, fake.Describe(b))
 	publish := func(e meta.Event) {
 		printEvent(e)
 		session.update(e)

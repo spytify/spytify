@@ -213,3 +213,5 @@ func framesDuration(f pcm.Format, n int64) time.Duration {
 func framesUntil(f pcm.Format, d time.Duration) int64 {
 	return int64((d*time.Duration(f.Rate) + time.Second - 1) / time.Second)
 }
+
+func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }

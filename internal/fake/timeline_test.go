@@ -77,15 +77,17 @@ func TestRelativeArtBecomesAReachableURL(t *testing.T) {
 	}
 }
 
-// A timeline can carry blocks that other fake players read: "smtc" for the
-// Windows fake player, "media_session" for the media-session quirks. Load
-// ignores them, and the timeline plays as it would without them.
+// A timeline can carry a block that another fake player reads: "smtc" for
+// the Windows fake player. Load ignores it, and the timeline plays as it
+// would without it. The "media_session" block both players read: this one
+// tells its media session as the block says, and the rest of the timeline
+// is the same.
 func TestBlocksForOtherPlayersAreIgnored(t *testing.T) {
 	const plain = `{"name": "blocks", "seed": 3, "tail_ms": 500, "items": [
 		{"artist": "A", "title": "One", "album": "B", "length_ms": 3000, "gap_ms": 500},
 		{"artist": "A", "title": "Two", "album": "B", "length_ms": 2000}]`
-	const blocks = `, "smtc": {"app": "fakeplayer", "playback_type": "music"},
-		"media_session": {"report_every_ms": 4500, "title_lag_ms": 800, "timeline_lag_ms": 3500,
+	const smtc = `, "smtc": {"app": "fakeplayer", "playback_type": "music"}`
+	const session = `, "media_session": {"report_every_ms": 4500, "title_lag_ms": 800, "timeline_lag_ms": 3500,
 			"status_lag_ms": 3000, "no_timeline": [{"at_ms": 1000, "for_ms": 500}],
 			"no_playback_info": [{"at_ms": 2000, "for_ms": 250}]}`
 	dir := t.TempDir()
@@ -102,11 +104,19 @@ func TestBlocksForOtherPlayersAreIgnored(t *testing.T) {
 		return tl
 	}
 	want := loadText("plain", plain+"}")
-	got := loadText("with-blocks", plain+blocks+"}")
+	got := loadText("with-smtc", plain+smtc+"}")
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("with the blocks the timeline reads\n%+v\nwithout them\n%+v", got, want)
+		t.Fatalf("with the smtc block the timeline reads\n%+v\nwithout it\n%+v", got, want)
 	}
-	if _, err := NewPlayer(got, false); err != nil {
+	both := loadText("with-session", plain+smtc+session+"}")
+	if s := both.session; s == nil || s.ReportEveryMs != 4500 || s.TimelineLagMs != 3500 || len(s.NoTimeline) != 1 || len(s.NoPlaybackInfo) != 1 {
+		t.Fatalf("the media_session block reads %+v", s)
+	}
+	if _, err := NewPlayer(both, false); err != nil {
 		t.Fatal(err)
+	}
+	both.session = nil
+	if !reflect.DeepEqual(both, want) {
+		t.Fatalf("besides its media session the timeline reads\n%+v\nwithout it\n%+v", both, want)
 	}
 }

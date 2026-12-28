@@ -1,0 +1,19 @@
+{
+  "name": "stalled-ad",
+  "seed": 11,
+  "lead_in_ms": 2000,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Marlow Keys", "title": "Rain on the Pier", "album": "Low Tide", "length_ms": 20000},
+    {"kind": "ad", "artist": "Sponsor", "title": "LISTEN NOW", "length_ms": 29000, "stall_ms": 92000},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Paper Lanterns", "length_ms": 20000}
+  ],
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150, "resume_lag_ms": 280, "late_repeat": true},
+  "audio_output": {"lost_at_ms": 28000, "then": "move", "gap_ms": 85600, "to": "CABLE Input"},
+  "takes": 3,
+  "expect": [
+    {"item": 0, "saved": true},
+    {"item": 1, "saved": false, "reason": "ad"},
+    {"item": 2, "saved": true}
+  ]
+}

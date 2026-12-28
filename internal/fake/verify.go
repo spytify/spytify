@@ -23,8 +23,10 @@ const (
 
 // Verify checks a run against its manifest: every item expected saved has a
 // WAV file whose audio is the item and nothing else, every item expected
-// skipped was skipped for the expected reason, and the output folder holds
-// exactly files audio files (pass -1 to count the saved items).
+// skipped was skipped for the expected reason, the session announced as
+// many takes as the timeline's takes says, when it says, and the output
+// folder holds exactly files audio files (pass -1 to count the saved
+// items).
 func Verify(tl *Timeline, expect []Expect, files int, outDir string, events []proto.Event) []string {
 	var problems []string
 	type seg struct {
@@ -122,6 +124,14 @@ func Verify(tl *Timeline, expect []Expect, files int, outDir string, events []pr
 			problems = append(problems, fmt.Sprintf("%s: %s does not match its source: lag %.2f ms, residual %.1f dBFS, %+d frames",
 				label, filepath.Base(s.finished.Path), c.LagMs, c.ErrorDBFS, c.LengthDelta))
 		}
+	}
+
+	if tl.Takes != nil && len(order) != *tl.Takes {
+		titles := make([]string, len(order))
+		for i, id := range order {
+			titles[i] = fmt.Sprintf("%q", segs[id].track.Title)
+		}
+		problems = append(problems, fmt.Sprintf("the session announced %d takes, expected %d: %s", len(order), *tl.Takes, strings.Join(titles, ", ")))
 	}
 
 	if files < 0 {
