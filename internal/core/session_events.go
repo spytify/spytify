@@ -53,6 +53,11 @@ func (s *Session) onMeta(ctx context.Context, ev meta.Event) {
 		s.status = meta.Stopped
 		s.initial = nil
 		s.endOfPlayback()
+		// Back, it is found again as at the session's start: a track it
+		// plays mid-way is already playing, and is not recorded from there
+		// (startFromInitial). On Windows its media session goes, and comes
+		// back on the same track, when the audio service hangs.
+		s.gotStatus = false
 	case meta.Seeked:
 		s.deps.log.Debugf("%q: the player jumped to %d ms", ev.Track.Title, ev.PositionMs)
 		s.onSeek(ev.PositionMs, at)
