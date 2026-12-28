@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/telemetry"
 	"github.com/spytify/spytify/internal/telemetry/fakesentry"
 	"github.com/spytify/spytify/internal/ui/lang"
@@ -108,6 +109,16 @@ func TestEscapeClosesEveryModal(t *testing.T) {
 			then = false
 			a.showCrash(telemetry.Crash{Program: "spytifyd", Trace: "panic: boom"}, func() { then = true })
 		}, func() bool { return then })
+	})
+
+	t.Run("VB-CABLE missing", func(t *testing.T) {
+		missing := cableMissing
+		t.Cleanup(func() { cableMissing = missing })
+		cableMissing = func() bool { return true }
+		_, _, s := settingsApp(t)
+		closesOnEscapeEverywhere(t, s.app, lang.CableTitle, func() {
+			s.sayCableMissing(settings.PlayerProtectOutput.String())
+		}, nil)
 	})
 }
 
