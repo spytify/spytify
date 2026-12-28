@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/fake"
@@ -74,10 +73,30 @@ func (r *rig) fade(seed, ms int64, out bool) {
 	r.play(fmt.Sprintf("music %d at %dms fading %s", seed, from, way), fading(r.f, data[r.f.FramesFromMs(from)*int64(r.f.FrameBytes()):], out))
 }
 
+// fading ramps data's gain from full to -60 dB (out) or back, as a player
+// does when it pauses and when it resumes. A real take's fades were
+// straight lines in dB.
+func fading(f pcm.Format, data []byte, out bool) []byte {
+	b := append([]byte(nil), data...)
+	n := len(b) / f.FrameBytes()
+	for i := 0; i < n; i++ {
+		x := float64(i) / float64(n)
+		if !out {
+			x = 1 - x
+		}
+		g := pow10(-60 * x / 20)
+		for c := 0; c < f.Channels; c++ {
+			k := i*f.Channels + c
+			f.PutSample(b, k, f.SampleAt(b, k)*g)
+		}
+	}
+	return b
+}
+
 // fadesAroundAPause plays A paused once by a player that fades out over
-// 150 ms when paused and in over 60 ms when resumed: the fades meet where
-// the pause is cut out, a dip of 26 dB that is heard, so A is saved marked
-// (pause fade).
+// 150 ms when paused and in over 60 ms when resumed: A's take ends with
+// the fade-out. The 1.9 s left of A's 3 s are within completeToleranceMs:
+// A is whole, and what plays after the pause is no part of its own.
 func fadesAroundAPause(r *rig) {
 	a, b := info("/x/a", "A", 3000), info("/x/b", "B", 3000)
 	r.status(meta.Playing)
@@ -95,39 +114,6 @@ func fadesAroundAPause(r *rig) {
 	r.sound(2, 3000)
 	r.quiet(1500)
 	r.status(meta.Stopped)
-}
-
-// recorder.pause_fade_db is the dip that marks a take: at 20 the 26 dB
-// fades mark A, at 30 they don't, and 0 never marks a take.
-func TestThePauseFadeThresholdSetting(t *testing.T) {
-	for limit, marked := range map[float64]bool{20: true, 30: false, 0: false} {
-		t.Run(fmt.Sprint(limit), func(t *testing.T) {
-			t.Parallel()
-			r := newRig(t, map[string]any{"recorder.pause_fade_db": limit}, SessionOptions{EndOnStop: true})
-			fadesAroundAPause(r)
-			got := r.result("pause fade threshold")
-			if !strings.Contains(got, `job t-001 "A"`) {
-				t.Fatalf("A was not saved:\n%s", got)
-			}
-			if strings.Contains(got, "pause-fade") != marked {
-				t.Errorf("at %v dB, A marked %v, want %v:\n%s", limit, !marked, marked, got)
-			}
-		})
-	}
-}
-
-// A seam still waiting to be measured when the stream's format changes is
-// let go: its frame counts in the old stream, and measured in the new one
-// it could mark the next take (pause fade) for a dip it does not have
-// (#678).
-func TestAFormatChangeLetsThePendingSeamGo(t *testing.T) {
-	r := bareRig(t, nil, SessionOptions{})
-	r.s.formatChange(f44)
-	r.s.seam = f44.FramesFromMs(1500)
-	r.s.formatChange(pcm.Format{Rate: 48000, Channels: 2, Sample: pcm.S16LE})
-	if r.s.seam != 0 {
-		t.Fatalf("seam at frame %d after the format change, want none", r.s.seam)
-	}
 }
 
 // Pauses the timelines cannot play.
@@ -189,8 +175,8 @@ func TestPinnedPauseCases(t *testing.T) {
 		},
 		// The player fades out as it pauses at A's very end, B is named
 		// while paused, and B fades in as play resumes. The dip is where A
-		// ends and B begins, found while B's cut is still searched: it is
-		// not measured, and A, whole, is not marked (pause fade) (#678).
+		// ends and B begins: A, whole, ends with its fade-out, and B starts
+		// with its fade-in (#678).
 		"fades-around-a-pause-at-the-end-of-a-track": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(a, 0)
@@ -210,8 +196,8 @@ func TestPinnedPauseCases(t *testing.T) {
 		// B starts quietly, gapless after a loud A, and the player pauses
 		// 200 ms into it, with no fade. The sound after the pause comes in
 		// one chunk too big for the ring, which finds B's cut while A's end
-		// is still there: a pause under 300 ms into B is not measured
-		// against A's sound, and B is not marked (pause fade) (#678).
+		// is still there (#678). B's 200 ms before the pause are a part, and
+		// the rest another, which starts mid-way.
 		"pause-in-a-quiet-intro-then-a-big-chunk": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(a, 0)
@@ -300,8 +286,9 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
-		// Next pressed twice while paused: A is cut where it stopped, B
-		// never played and leaves no take, C is recorded whole.
+		// Next pressed twice while paused: the pause ends A's take where it
+		// stopped, a part, B never played and leaves no take, C is
+		// recorded whole.
 		"next-twice-while-paused": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(a, 0)
@@ -315,8 +302,9 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
-		// Next, then Previous, while paused: A's first take is cut where
-		// it stopped, B leaves no take, and A plays again from its start.
+		// Next, then Previous, while paused: the pause ends A's first take
+		// where it stopped, a part, B leaves no take, and A plays again
+		// from its start, whole.
 		"next-then-previous-while-paused": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(a, 0)
@@ -334,8 +322,9 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
-		// A started over, then Next, while paused: A is cut where it
-		// stopped, with no empty take after it, and B is recorded whole.
+		// A started over, then Next, while paused: the pause ends A's take
+		// where it stopped, a part, with no empty take after it, and B is
+		// recorded whole.
 		"restart-then-next-while-paused": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(a, 0)
@@ -440,7 +429,9 @@ func TestPinnedPauseCases(t *testing.T) {
 			r.status(meta.Stopped)
 		},
 		// Paused twice in one track, the second time with the notification
-		// 300 ms late.
+		// 300 ms late: a part before each pause. The 1.5 s after the second
+		// are in the last 2 s of A, within completeToleranceMs: they are
+		// not taken.
 		"paused-twice": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(info("/x/a", "A", 4000), 0)
@@ -463,7 +454,8 @@ func TestPinnedPauseCases(t *testing.T) {
 		},
 		// Paused 300 ms after the audio stopped, and resumed 10 ms later:
 		// the silence before the notification is cut back, and the 10 ms
-		// after it go with it.
+		// after it go with it. A's first part ends where the audio stopped,
+		// and the second starts where it came back.
 		"paused-late-resumed-at-once": func(r *rig) {
 			r.status(meta.Playing)
 			r.track(info("/x/a", "A", 3500), 0)

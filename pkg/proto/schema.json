@@ -543,6 +543,9 @@
         "length_ms": {
           "type": "integer"
         },
+        "midway": {
+          "type": "boolean"
+        },
         "title": {
           "type": "string"
         }
@@ -626,9 +629,6 @@
         "path": {
           "type": "string"
         },
-        "pause_fade": {
-          "type": "boolean"
-        },
         "tagged": {
           "type": "boolean"
         },
@@ -711,6 +711,9 @@
         },
         "length_ms": {
           "type": "integer"
+        },
+        "midway": {
+          "type": "boolean"
         },
         "source": {
           "$ref": "#/$defs/AudioSource"
@@ -797,7 +800,7 @@
       }
     },
     "track.skipped": {
-      "description": "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent, encode_stopped, late_pause",
+      "description": "decision made: duplicate, too_short, ad, incomplete, seeked, low_quality, silent, encode_stopped",
       "params": {
         "$ref": "#/$defs/TrackSkippedEvent"
       }

@@ -17,16 +17,23 @@
      600ms  > player Paused pos=100 (ring at 26460)
      600ms  state paused
   615.01ms  > player Playing pos=100 (ring at 27122)
+  615.01ms  log info: "Track A": paused 98 ms into the track; the take ends there
+  615.01ms  state waiting
   615.01ms  state recording
+  615.01ms  take t-002 "Track A" start=26460(600ms) length=176400(4000ms) awaiting-sound partial
+  625.01ms  log debug: "Track A" starts at its first sound, 615 ms
+  625.01ms  started t-002 "Track A" artist="Artist" album="Album" length=4000ms source=44100/2 midway
+  625.01ms  take t-002 "Track A" start=27122(615.01ms) origin=22788(516.73ms) length=176400(4000ms) partial
  5015.01ms  > player TrackChanged "Track B" id=/com/fake/track/2 length=3000ms pos=0 (ring at 221162)
- 5015.01ms  log debug: cut for "Track B" at 4515 ms (kind 1, noticed at 5015 ms, window 4200..4802 ms)
- 5015.01ms  started t-002 "Track B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
- 5015.01ms  take t-002 "Track B" start=199111(4514.99ms) length=132300(3000ms)
+ 5015.01ms  log debug: cut for "Track B" at 4515 ms (kind 1, noticed at 5015 ms, window 4217..4817 ms)
+ 5015.01ms  started t-003 "Track B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+ 5015.01ms  take t-003 "Track B" start=199111(4514.99ms) length=132300(3000ms)
  9015.01ms  > player Stopped pos=-1 (ring at 397562)
  9015.01ms  state waiting
  9015.01ms  state idle
  9015.01ms  take none
 --- jobs
-job t-001 "Track A" played=177053(4014.81ms) length=176400(4000ms) wav=177053 crc=9c6c5e18
-job t-002 "Track B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=44925533
+job t-001 "Track A" played=4402(99.82ms) length=176400(4000ms) wav=4402 crc=3c3ee471 partial
+job t-002 "Track A" played=171989(3899.98ms) length=176400(4000ms) wav=171989 crc=6454fdde partial
+job t-003 "Track B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=44925533
 --- end: idle, 0 skipped, 0 ads, 0 overruns

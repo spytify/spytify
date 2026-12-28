@@ -173,13 +173,13 @@ func TestKeepableTakeGoesOnceTheNextTrackIsSaved(t *testing.T) {
 	}
 }
 
-// A take moved along its track bar is recorded to its end all the same, so
-// keeping it saves all of it, jump included.
-func TestSeekedTakeIsKeptWhole(t *testing.T) {
+// A take moved along its track bar ends there (#1087): kept, it saves what
+// played before the jump, and the track goes on in a take of its own.
+func TestASeekedTakeKeptHoldsWhatPlayedBeforeTheJump(t *testing.T) {
 	tl := loadTimeline(t, "seek")
 	s := newScenario(t, tl, nil)
-	// Back Again plays 8.5 s, jumping back 2.5 s at 4 s. It is kept as soon
-	// as it is held: Chapter Four, saved next, lets it go.
+	// Back Again plays 4 s, then jumps back 2.5 s. Its first take is kept
+	// as soon as it is held.
 	var kept atomic.Bool
 	s.events.onEvent = func(ev proto.Event) {
 		var k proto.TrackKeepableEvent
@@ -192,8 +192,11 @@ func TestSeekedTakeIsKeptWhole(t *testing.T) {
 	}
 	s.run(t, tl)
 	f := finished(t, s, idOf(s, "Back Again"))
-	if !f.Partial || f.DurationMs < 7500 {
-		t.Fatalf("kept %+v, want the 8.5 s played", f)
+	if !f.Partial || f.DurationMs < 3500 || f.DurationMs > 4100 {
+		t.Fatalf("kept %+v, want the 4 s played before the jump", f)
+	}
+	if ids := idsOf(s, "Back Again"); len(ids) != 2 {
+		t.Fatalf("Back Again has takes %v, want two", ids)
 	}
 	if got := keepable(s, "Skip Ahead"); !slices.Equal(got, []bool{true, false}) {
 		t.Fatalf("Skip Ahead keepable %v: the next take held should replace it", got)

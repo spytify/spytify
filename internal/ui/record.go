@@ -569,6 +569,9 @@ func (r *recordScreen) render(s model.State) {
 	waits := !gone && (s.Session == proto.StateIdle || s.Session == proto.StateWaiting || s.Session == proto.StatePaused)
 	down := c == nil && waits && !blocked && !playerRunning(s)
 	paused := waits && s.Session == proto.StatePaused && !down
+	// A take the player went on with after a pause or a move is only a
+	// part: the info bar says so, and offers to record the track whole.
+	midway := !gone && c != nil && c.Midway && c.Status == model.Recording && s.Session == proto.StateRecording
 	// The session ended with a playlist: the alert names it.
 	ended := !gone && s.Session == proto.StateIdle && s.Playlist != ""
 	text := waitingText(s.Session)
@@ -576,6 +579,8 @@ func (r *recordScreen) render(s model.State) {
 		text = lang.SessionEndedRecorded
 	}
 	switch {
+	case midway:
+		text = lang.RecordingMidway
 	case gone:
 		text = fmt.Sprintf(lang.NothingRecordedNotRunning, "spytifyd")
 	case blocked:
@@ -595,12 +600,12 @@ func (r *recordScreen) render(s model.State) {
 	r.launch.SetText(fmt.Sprintf(lang.OpenPlayer, player))
 	show(r.launch, down)
 	show(r.play, paused)
-	show(r.restart, waits && c == nil && s.Session == proto.StateWaiting && !down)
+	show(r.restart, (waits && c == nil && s.Session == proto.StateWaiting && !down) || midway)
 	show(r.blocked, blocked)
 	show(r.startAgain, gone)
 	r.playlist = s.Playlist
 	show(r.showPlaylist, ended && !blocked && !down)
-	show(r.waitRow, c == nil || paused)
+	show(r.waitRow, c == nil || paused || midway)
 	show(r.card, c != nil)
 	if c != nil {
 		r.renderCard(c, s.Session)

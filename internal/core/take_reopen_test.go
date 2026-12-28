@@ -50,28 +50,31 @@ func breakTakes(t *testing.T, broken *atomic.Bool, err error) {
 	t.Cleanup(func() { openTake = old })
 }
 
-// jobOf is the line of the take saved for title, "" for none.
+// jobOf is the lines of the takes of title, one a line, "" for none.
 func jobOf(r *rig, title string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var lines []string
 	for _, j := range r.jobs {
 		if strings.Contains(j, fmt.Sprintf("%q", title)) {
-			return j
+			lines = append(lines, j)
 		}
 	}
-	return ""
+	return strings.Join(lines, "\n")
 }
 
-// A take whose file stops taking writes after a pause, its folder still
-// there, is kept whole: the file is opened again and the take goes on in
-// it. Four reports of 2.0.2 (SPYTIFY-11, SPYTIFY-16) are such a write,
-// the first after a pause of 7 to 15 hours, to a file opened before it, on
-// a network drive or a drive that was "not ready"; three of them found the
-// folder there at once, and the tracks after were saved to it. The take
-// was lost all the same, and its file, which held what was written before
-// the pause, was deleted. The break comes in the middle of the take, once
-// its file was written to before the pause, or at its end, for a take
-// still held in memory until then.
+// A take whose file stops taking writes during a pause, its folder still
+// there, is kept whole: the file is opened again and what is left of the
+// take is written to it. Four reports of 2.0.2 (SPYTIFY-11, SPYTIFY-16)
+// are such a write, the first after a pause of 7 to 15 hours, to a file
+// opened before it, on a network drive or a drive that was "not ready";
+// three of them found the folder there at once, and the tracks after were
+// saved to it. The take was lost all the same, and its file, which held
+// what was written before the pause, was deleted. The break comes in the
+// middle of the take, once its file was written to before the pause, or
+// at its end, for a take still held in memory until then. The pause ends
+// the take where the sound stopped, and the track goes on in a part of
+// its own, in a file of its own (#1087).
 func TestATakeWhoseFileBreaksDuringAPauseIsKept(t *testing.T) {
 	long := info("/x/a", "A", 30000)
 	for _, c := range []struct {
@@ -103,8 +106,8 @@ func TestATakeWhoseFileBreaksDuringAPauseIsKept(t *testing.T) {
 		control := newRig(t, nil, endOnStop)
 		script(control, &never)
 		want := jobOf(control, "A")
-		if want == "" || !strings.Contains(want, "crc=") {
-			t.Fatalf("%s: no take of A without a break: %v", c.name, control.jobs)
+		if strings.Count(want, "crc=") != 2 || strings.Count(want, " partial") != 2 {
+			t.Fatalf("%s: A is not two parts without a break: %v", c.name, control.jobs)
 		}
 		for _, broke := range brokenHandleErrors() {
 			t.Run(fmt.Sprintf("%s/%v", c.name, broke), func(t *testing.T) {

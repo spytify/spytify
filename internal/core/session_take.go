@@ -65,7 +65,6 @@ func (s *Session) onChunk(ch capture.Chunk) {
 			s.cur.partial = true
 		}
 	}
-	s.checkSeam()
 	s.meter(peaks, rms, len(ch.Data)/ch.Format.FrameBytes())
 	s.progress()
 }
@@ -81,6 +80,7 @@ func (s *Session) makeRoom(n int64) {
 	if s.pend != nil && s.pend.earliest() < need {
 		s.tryResolve(true)
 	}
+	s.playsAgain(need)
 	if c := s.cur; c != nil && c.drained < need {
 		if c.provisional {
 			s.expireProvisional(c)
@@ -102,6 +102,7 @@ func (s *Session) makeRoom(n int64) {
 }
 
 func (s *Session) progress() {
+	s.pauseStopped(false)
 	if s.pend != nil {
 		s.tryResolve(false)
 	}
@@ -120,7 +121,14 @@ func (s *Session) drain() {
 	r := s.ring
 	c := s.cur
 	if c == nil {
-		r.Discard(r.End() - s.holdback)
+		keep := r.End() - s.holdback
+		// While a paused track waits to go on, what the ring took since
+		// its last take ended stays: sound while paused may be the player
+		// going on, told late (playsAgain).
+		if n := s.next; n != nil && s.pausing {
+			keep = min(keep, n.from)
+		}
+		r.Discard(keep)
 		return
 	}
 	limit := r.End() - s.holdback
@@ -225,6 +233,12 @@ func (s *Session) cutAt(cut int64, info meta.TrackInfo, first, restart bool, how
 	}
 	seg := s.newSegment(info, cut)
 	seg.cut = how
+	if p := s.resolving; p != nil && p.pos > 0 {
+		// Moved along before it played, the item starts there.
+		seg.part, seg.partPos, seg.origin = true, p.pos, cut-p.pos
+		seg.midway = p.pos > s.ms(freshStartMs)
+		seg.partial = seg.midway
+	}
 	if afterAd && !first {
 		// The next track starts at its first sound, which keeps an
 		// advert's tail out of it.
@@ -247,6 +261,10 @@ func (s *Session) tryStart(c *segment, force bool) {
 	}
 	s.deps.log.Debugf("%q starts at its first sound, %d ms", c.info.Title, s.ring.Format().MsFromFrames(at))
 	c.start, c.drained, c.awaitStart, c.soundAt = at, at, false, -1
+	if c.part {
+		// The track goes on from partPos: it began that much earlier.
+		c.origin = at - c.partPos
+	}
 	s.announce(c)
 }
 
@@ -451,7 +469,7 @@ func (s *Session) announce(seg *segment) {
 	}
 	s.deps.emit(proto.EventTrackStarted, ev)
 	switch seg.reason {
-	case proto.SkipAd, proto.SkipSeeked, proto.SkipLatePause:
+	case proto.SkipAd, proto.SkipSeeked:
 		s.deps.fin.skip(seg.id, seg.reason)
 	case proto.SkipDuplicate:
 		s.deps.fin.skipped(proto.TrackSkippedEvent{ID: seg.id, Reason: seg.reason, Path: seg.recorded.path, Of: seg.recorded.of})
@@ -543,7 +561,6 @@ func (s *Session) closeSegment(c *segment, end int64) {
 		length:    c.length,
 		partial:   c.partial,
 		rejected:  c.reason,
-		pauseFade: c.pauseFade,
 		lowVolume: c.lowVolume,
 		muted:     c.muted,
 		list:      s.deps.list,
@@ -552,94 +569,6 @@ func (s *Session) closeSegment(c *segment, end int64) {
 	if s.opts.SingleTrack {
 		s.stop = stopGraceful
 	}
-}
-
-// pauseFloor is the earliest frame a pause may still cut out of the ring.
-func (s *Session) pauseFloor() int64 {
-	r := s.ring
-	floor := r.End() - s.ms(lateNotifyMs)
-	if c := s.cur; c != nil {
-		floor = maxInt(floor, maxInt(c.drained, c.start))
-	}
-	if p := s.pend; p != nil {
-		floor = maxInt(floor, p.lo)
-		if p.kind != changeFirst {
-			// A frame of the silence a pause runs into is left at the
-			// start of the search: it was the gap between the two
-			// tracks, and the search finds the cut in it.
-			floor = maxInt(floor, p.lo+s.frame)
-		}
-	}
-	return maxInt(floor, r.Start())
-}
-
-// trimPause handles a Paused notification that came after the audio
-// stopped: the silence already captured is cut back to its first frame,
-// as far back as lateNotifyMs.
-//
-// A Paused later than that, as some media sessions tell it on Windows,
-// leaves the silence before in the take: the take is not saved, as it was
-// when such a status came as a seek, and its audio is held for
-// track.keep. Its end moves by the silence left, so the next track is
-// still cut where it starts. A silence that began in the last mutedEdge
-// of the track, or with no length known, may be the end of the track or
-// of the queue: it is cut as before.
-func (s *Session) trimPause() {
-	if s.ring == nil {
-		return
-	}
-	r, c := s.ring, s.cur
-	end, floor, from := r.End(), s.pauseFloor(), r.Start()
-	if c != nil {
-		from = maxInt(from, c.start)
-	}
-	left := s.trim(r, floor, from, s.silenceDB)
-	if c == nil || c.length <= 0 || floor != end-s.ms(lateNotifyMs) || left < s.ms(pauseRunMs) {
-		return
-	}
-	if floor-left == r.Start() && r.Start() > c.start {
-		// The silence began before what the ring holds: the frames at
-		// zero counted as they came in say how long it is.
-		left = maxInt(left, s.zeroRun-(end-floor))
-	}
-	if floor-left >= c.origin+c.length-s.ms(mutedEdge.Milliseconds()) {
-		return
-	}
-	c.length += left
-	if c.ghost || c.provisional || c.reason != "" {
-		return
-	}
-	f := r.Format()
-	s.deps.log.Infof("%q: the player said paused %d ms after the sound stopped, so the first %d ms of the silence stay in the take: this take is not saved", c.info.Title, f.MsFromFrames(left+end-floor), f.MsFromFrames(left))
-	c.reason = proto.SkipLatePause
-	if c.announced {
-		s.deps.fin.skip(c.id, c.reason)
-	}
-}
-
-// checkSeam looks at the last pause cut out, once the ring holds
-// seamSideMs past it. If the player's fades meet there, a dip that is
-// heard, the take is saved marked " (pause fade)"; a player that does not
-// fade leaves no mark. A cut outside the take, or during a track change,
-// is let go.
-func (s *Session) checkSeam() {
-	at := s.seam
-	if at == 0 || s.ring.End() < at+s.ms(seamSideMs) {
-		return
-	}
-	s.seam = 0
-	c := s.cur
-	limit := s.deps.values().Float(settings.RecorderPauseFadeDb)
-	if limit <= 0 || c == nil || c.ghost || c.provisional || c.awaitStart || c.reason != "" || s.pend != nil || at-s.ms(seamSideMs) < c.start {
-		return
-	}
-	dip, faded := fadedSeam(s.ring, at, limit)
-	if !faded {
-		s.deps.log.Debugf("%q: a pause was cut out at %d ms, %.0f dB under the music", c.info.Title, s.ring.Format().MsFromFrames(at), dip)
-		return
-	}
-	s.deps.log.Infof("%q: the player faded out and in around a pause, %.0f dB under the music where it was cut; the file is marked (pause fade)", c.info.Title, dip)
-	c.pauseFade = true
 }
 
 // reject ends c before its end: it is not saved, but the audio it has is

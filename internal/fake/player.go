@@ -222,21 +222,31 @@ func (p *Player) scheduleItems(from int, base int64, first, restart bool, into i
 			playing = true
 		}
 		p.push(notify, meta.Event{Kind: meta.TrackChanged, Track: p.Info(i), PositionMs: f.MsFromFrames(skip), Restart: restart && i == from})
-		pauseAt := f.FramesFromMs(it.PauseAtMs)
-		if it.PauseMs > 0 && pauseAt > skip && pauseAt < total {
-			p.spans = append(p.spans, span{format: f, frames: pauseAt - skip, owner: i, audio: true, from: skip})
-			pos += pauseAt - skip
-			p.push(at(pos, f, it.PauseNotifyMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: it.PauseAtMs})
-			pf := f.FramesFromMs(it.PauseMs)
-			if p.tl.PauseSilence {
-				p.spans = append(p.spans, span{format: f, frames: pf, owner: i})
-				pos += pf
-			} else {
-				p.spans = append(p.spans, span{format: f, frames: pf, owner: i, noData: true})
+		var pauses []Pause
+		for _, pz := range it.AllPauses() {
+			if a := f.FramesFromMs(pz.AtMs); a > skip && a < total {
+				pauses = append(pauses, pz)
 			}
-			p.push(at(pos, f, it.DesyncMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: it.PauseAtMs})
-			p.spans = append(p.spans, span{format: f, frames: total - pauseAt, owner: i, audio: true, from: pauseAt})
-			pos += total - pauseAt
+		}
+		if len(pauses) > 0 {
+			from := skip
+			for _, pz := range pauses {
+				pauseAt := f.FramesFromMs(pz.AtMs)
+				p.spans = append(p.spans, span{format: f, frames: pauseAt - from, owner: i, audio: true, from: from})
+				pos += pauseAt - from
+				p.push(at(pos, f, it.PauseNotifyMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Paused, PositionMs: pz.AtMs})
+				pf := f.FramesFromMs(pz.ForMs)
+				if p.tl.PauseSilence {
+					p.spans = append(p.spans, span{format: f, frames: pf, owner: i})
+					pos += pf
+				} else {
+					p.spans = append(p.spans, span{format: f, frames: pf, owner: i, noData: true})
+				}
+				p.push(at(pos, f, it.DesyncMs), meta.Event{Kind: meta.StatusChanged, Status: meta.Playing, PositionMs: pz.AtMs})
+				from = pauseAt
+			}
+			p.spans = append(p.spans, span{format: f, frames: total - from, owner: i, audio: true, from: from})
+			pos += total - from
 		} else if seekAt := f.FramesFromMs(it.SeekAtMs); seekAt > skip && seekAt < total {
 			seekTo := min(f.FramesFromMs(it.SeekToMs), total)
 			p.spans = append(p.spans, span{format: f, frames: seekAt - skip, owner: i, audio: true, from: skip})

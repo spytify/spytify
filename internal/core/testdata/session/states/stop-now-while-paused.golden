@@ -15,10 +15,10 @@
     1500ms  > player Paused pos=-1 (ring at 66150)
     1500ms  state paused
     1500ms  > audio silence, 13230(300ms)
+    1520ms  log info: "A": paused 999 ms into the track; the take ends there
+    1520ms  take none
     1800ms  > session.stop now
-    1800ms  skipped t-001 incomplete
     1800ms  state idle
-    1800ms  take none
 --- jobs
-job t-001 "A" played=44089(999.75ms) length=132300(3000ms) wav=44089 crc=ca044bb4 rejected=incomplete
---- end: idle, 1 skipped, 0 ads, 0 overruns
+job t-001 "A" played=44089(999.75ms) length=132300(3000ms) wav=44089 crc=ca044bb4 partial
+--- end: idle, 0 skipped, 0 ads, 0 overruns

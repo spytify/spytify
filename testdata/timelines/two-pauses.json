@@ -1,0 +1,15 @@
+{
+  "name": "two-pauses",
+  "seed": 13,
+  "lead_in_ms": 500,
+  "tail_ms": 1500,
+  "items": [
+    {"artist": "Velvet Static", "title": "Stop and Go", "album": "Intermission", "length_ms": 12000, "gap_ms": 1000,
+      "pauses": [{"at_ms": 3000, "for_ms": 4000}, {"at_ms": 7000, "for_ms": 2500}]},
+    {"artist": "Velvet Static", "title": "Straight Through", "album": "Intermission", "length_ms": 5000, "gap_ms": 1000}
+  ],
+  "expect": [
+    {"item": 0, "saved": false, "parts": ["incomplete", "incomplete", "incomplete"]},
+    {"item": 1, "saved": true}
+  ]
+}

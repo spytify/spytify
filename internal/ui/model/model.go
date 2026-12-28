@@ -60,9 +60,12 @@ type Row struct {
 	// saved (track.keep); Partial is one that was.
 	Keepable bool
 	Partial  bool
-	// PauseFade is a take saved with the player's fades around a pause in
-	// it, its name marked " (pause fade)".
-	PauseFade bool
+	// Released is a take cut short that could be kept and no longer can:
+	// the one cut short after it is held in its place.
+	Released bool
+	// Midway is a take that started after its track's start, the player
+	// going on after a pause or a move along the track bar: only a part.
+	Midway bool
 	// LowVolume is a take saved while the player's own volume was under
 	// 100%, its name marked " (low volume)".
 	LowVolume bool
@@ -146,6 +149,9 @@ func (r Row) StatusText() string {
 	if r.Stoppable() {
 		return r.EncodingText()
 	}
+	if r.Status == Skipped && r.Reason != "" && r.Released {
+		return fmt.Sprintf(lang.SkippedFor, ReasonText(r.Reason)+lang.TooLateToKeep)
+	}
 	if r.Status == Skipped && r.Reason != "" {
 		return fmt.Sprintf(lang.SkippedFor, ReasonText(r.Reason))
 	}
@@ -153,16 +159,13 @@ func (r Row) StatusText() string {
 		return string(r.Status)
 	}
 	// Every mark a saved take carries, in the order its file name has
-	// them: a take kept partial can have a pause fade or a mute too.
+	// them: a take kept partial can have a low volume or a mute too.
 	var marks []string
 	switch {
 	case r.Partial && r.Reason == proto.SkipLowQuality:
 		marks = append(marks, lang.LowQuality)
 	case r.Partial:
 		marks = append(marks, lang.Partial)
-	}
-	if r.PauseFade {
-		marks = append(marks, lang.PauseFade)
 	}
 	if r.LowVolume {
 		marks = append(marks, lang.LowVolume)
@@ -200,8 +203,6 @@ func ReasonText(r proto.SkipReason) string {
 		return lang.ReasonSilent
 	case proto.SkipEncodeStopped:
 		return lang.ReasonStopped
-	case proto.SkipLatePause:
-		return lang.ReasonLatePause
 	}
 	return string(r)
 }
@@ -395,7 +396,7 @@ func (m *Model) SetStatus(st proto.SessionStatusResult) {
 		s.Session, s.SessionID = st.State, st.SessionID
 		if st.Track != nil && (s.Current == nil || s.Current.ID != st.Track.ID) {
 			s.Current = &Row{ID: st.Track.ID, Artist: st.Track.Artist, Title: st.Track.Title, Album: st.Track.Album,
-				LengthMs: st.Track.LengthMs, CoverURL: st.Track.CoverURL, Started: m.now(), Status: Recording}
+				LengthMs: st.Track.LengthMs, CoverURL: st.Track.CoverURL, Started: m.now(), Status: Recording, Midway: st.Track.Midway}
 		}
 		m.trackPause(s)
 	})
@@ -547,7 +548,7 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		}
 		m.retire(s)
 		s.Current = &Row{ID: e.ID, Artist: e.Artist, Title: e.Title, Album: e.Album, LengthMs: e.LengthMs,
-			CoverURL: e.CoverURL, Started: m.now(), Status: Recording}
+			CoverURL: e.CoverURL, Started: m.now(), Status: Recording, Midway: e.Midway}
 		if e.Source != nil {
 			s.Current.SourceRate, s.Current.SourceChannels = e.Source.SampleRate, e.Source.Channels
 		}
@@ -559,7 +560,7 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		}
 		m.edit(s, e.ID, func(r *Row) {
 			r.Status, r.Path, r.DurationMs, r.Bytes, r.TaggedBy = Saved, e.Path, e.DurationMs, e.Bytes, e.TaggedBy
-			r.Partial, r.PauseFade, r.LowVolume, r.Muted, r.Keepable = e.Partial, e.PauseFade, e.LowVolume, e.Muted, false
+			r.Partial, r.LowVolume, r.Muted, r.Keepable = e.Partial, e.LowVolume, e.Muted, false
 		})
 		// The tracks played again while this take was being saved have its
 		// file now.
@@ -606,7 +607,10 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		if ev.Decode(&e) != nil {
 			return
 		}
-		m.edit(s, e.ID, func(r *Row) { r.Keepable = e.Keepable && r.Status == Skipped })
+		m.edit(s, e.ID, func(r *Row) {
+			r.Released = r.Released || (r.Keepable && !e.Keepable && r.Status == Skipped)
+			r.Keepable = e.Keepable && r.Status == Skipped
+		})
 	case proto.EventLevel:
 		s.Level = proto.LevelEvent{}
 		_ = ev.Decode(&s.Level)
@@ -681,7 +685,10 @@ func (m *Model) retire(s *State) {
 }
 
 // edit changes the row with id, current or listed. A skip of the current
-// track (an advert, a duplicate) keeps it current: it is still playing.
+// track (an advert, a duplicate, a take that can no longer be saved) keeps
+// it current: it is still playing. One skipped as moved along its track
+// bar, or while paused, ended there: it goes to the list, and the track
+// goes on in a take of its own (#1087).
 // eachRow calls fn with each row of the list and the current track's.
 func eachRow(s *State, fn func(*Row)) {
 	if s.Current != nil {
@@ -695,7 +702,7 @@ func eachRow(s *State, fn func(*Row)) {
 func (m *Model) edit(s *State, id string, fn func(*Row)) {
 	if s.Current != nil && s.Current.ID == id {
 		fn(s.Current)
-		if s.Current.Status != Skipped {
+		if c := s.Current; c.Status != Skipped || c.Reason == proto.SkipSeeked || s.Session == proto.StatePaused {
 			m.retire(s)
 		}
 		return

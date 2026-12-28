@@ -212,6 +212,18 @@ func idOf(s *scenario, title string) string {
 	return ""
 }
 
+// idsOf is the id of every take of title, in order.
+func idsOf(s *scenario, title string) []string {
+	var ids []string
+	for _, ev := range s.events.all() {
+		var tr proto.TrackStartedEvent
+		if ev.Method == proto.EventTrackStarted && ev.Decode(&tr) == nil && tr.Title == title {
+			ids = append(ids, tr.ID)
+		}
+	}
+	return ids
+}
+
 // keepable is every track.keepable the take of title got, in order.
 func keepable(s *scenario, title string) []bool {
 	id := idOf(s, title)
@@ -241,7 +253,7 @@ func finished(t *testing.T, s *scenario, id string) proto.TrackFinishedEvent {
 }
 
 func TestScenarios(t *testing.T) {
-	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "duplicate", "control", "seek", "quiet-start", "mid-track"} {
+	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "two-pauses", "duplicate", "control", "seek", "quiet-start", "mid-track"} {
 		t.Run(name, func(t *testing.T) {
 			tl := loadTimeline(t, name)
 			variants := tl.Variants

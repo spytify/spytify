@@ -71,6 +71,9 @@ type Item struct {
 	WAV       string `json:"wav"`
 	PauseAtMs int64  `json:"pause_at_ms"`
 	PauseMs   int64  `json:"pause_ms"`
+	// Pauses are more pauses of the item, with PauseAtMs's: each at
+	// AtMs into the item, for ForMs.
+	Pauses []Pause `json:"pauses"`
 	// PauseNotifyMs moves the Paused notification relative to the moment
 	// the audio stops; DesyncMs moves the Playing notification relative to
 	// the moment it resumes. Negative is early.
@@ -117,6 +120,27 @@ type Expect struct {
 	Item   int    `json:"item"`
 	Saved  bool   `json:"saved"`
 	Reason string `json:"reason,omitempty"`
+	// Parts is what became of each take of the item, in order: "saved",
+	// or the reason it was skipped. A pause or a track-bar move ends a
+	// take, and the item goes on in another.
+	Parts []string `json:"parts,omitempty"`
+}
+
+// Pause is one pause of an item: AtMs into it, for ForMs.
+type Pause struct {
+	AtMs  int64 `json:"at_ms"`
+	ForMs int64 `json:"for_ms"`
+}
+
+// AllPauses is every pause of the item, PauseAtMs's included, in order.
+func (it Item) AllPauses() []Pause {
+	var out []Pause
+	if it.PauseMs > 0 {
+		out = append(out, Pause{AtMs: it.PauseAtMs, ForMs: it.PauseMs})
+	}
+	out = append(out, it.Pauses...)
+	sort.Slice(out, func(i, j int) bool { return out[i].AtMs < out[j].AtMs })
+	return out
 }
 
 // Variant overrides settings and the manifest for one more run.
@@ -184,6 +208,11 @@ func (tl *Timeline) validate() error {
 		}
 		if it.MuteAtMs < 0 || it.MuteMs < 0 {
 			return fmt.Errorf("item %d: mute_at_ms and mute_ms cannot be negative", i)
+		}
+		for j, p := range it.AllPauses() {
+			if p.AtMs <= 0 || p.ForMs <= 0 || (j > 0 && p.AtMs == it.AllPauses()[j-1].AtMs) {
+				return fmt.Errorf("item %d: each pause needs at_ms and for_ms above 0, at times of its own", i)
+			}
 		}
 		if it.ID == "" {
 			kind := "track"

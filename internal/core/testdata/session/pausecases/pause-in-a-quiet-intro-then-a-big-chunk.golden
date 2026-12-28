@@ -14,14 +14,20 @@
     3500ms  > player TrackChanged "B" id=/x/b length=3800ms pos=0 (ring at 154350)
     3500ms  > audio square at -40 dBFS, 8820(200ms)
     3700ms  > player Paused pos=-1 (ring at 163170)
+    3700ms  log debug: cut for "B" at 3500 ms (kind 1, noticed at 3500 ms, window 3200..3800 ms)
+    3700ms  started t-002 "B" artist="Artist" album="Album" length=3800ms cut=boundary/dip offset=0ms source=44100/2
     3700ms  state paused
+    3700ms  take t-002 "B" start=154350(3500ms) length=167580(3800ms)
     3700ms  > audio silence, 22050(500ms)
+    3720ms  log info: "B": paused 200 ms into the track; the take ends there
+    3720ms  take none
     4200ms  > player Playing pos=-1 (ring at 163170)
     4200ms  state recording
+    4200ms  take t-003 "B" start=163170(3700ms) length=167580(3800ms) awaiting-sound partial
     4200ms  > audio square at -40 dBFS, then at -12 dBFS, 158760(3600ms)
-    7800ms  log debug: cut for "B" at 3500 ms (kind 1, noticed at 3500 ms, window 3200..3800 ms)
-    7800ms  started t-002 "B" artist="Artist" album="Album" length=3800ms cut=boundary/dip offset=0ms source=44100/2
-    7800ms  take t-002 "B" start=154350(3500ms) length=167580(3800ms)
+    7800ms  log debug: "B" starts at its first sound, 3700 ms
+    7800ms  started t-003 "B" artist="Artist" album="Album" length=3800ms source=44100/2 midway
+    7800ms  take t-003 "B" start=163170(3700ms) origin=154350(3500ms) length=167580(3800ms) partial
     7800ms  > audio silence, 66150(1500ms)
     9300ms  > player Stopped pos=-1 (ring at 388080)
     9300ms  state waiting
@@ -29,5 +35,6 @@
     9300ms  take none
 --- jobs
 job t-001 "A" played=132300(3000ms) length=132300(3000ms) wav=132300 crc=e56efcb7
-job t-002 "B" played=168052(3810.7ms) length=167580(3800ms) wav=168052 crc=78830ad2
+job t-002 "B" played=8820(200ms) length=167580(3800ms) wav=8820 crc=5fc0e43a partial
+job t-003 "B" played=159232(3610.7ms) length=167580(3800ms) wav=159232 crc=dc370034 partial
 --- end: idle, 0 skipped, 0 ads, 0 overruns

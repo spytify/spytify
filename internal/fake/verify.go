@@ -56,16 +56,34 @@ func Verify(tl *Timeline, expect []Expect, files int, outDir string, events []pr
 	}
 
 	// Segments are announced in play order; match them to items by title.
+	// An item expected in parts takes as many takes of its title as it
+	// has parts.
+	parts := map[int]int{}
+	for _, e := range expect {
+		parts[e.Item] = len(e.Parts)
+	}
 	byItem := map[int]*seg{}
+	partsOf := map[int][]*seg{}
+	unmatched := map[string]int{}
 	cursor := 0
 	for _, id := range order {
 		s := segs[id]
+		if last := cursor - 1; last >= 0 && tl.Items[last].Title == s.track.Title && len(partsOf[last]) < parts[last] {
+			partsOf[last] = append(partsOf[last], s)
+			continue
+		}
+		matched := false
 		for i := cursor; i < len(tl.Items); i++ {
 			if tl.Items[i].Title == s.track.Title {
 				byItem[i] = s
+				partsOf[i] = []*seg{s}
 				cursor = i + 1
+				matched = true
 				break
 			}
+		}
+		if !matched {
+			unmatched[s.track.Title]++
 		}
 	}
 
@@ -85,6 +103,26 @@ func Verify(tl *Timeline, expect []Expect, files int, outDir string, events []pr
 		label := fmt.Sprintf("item %d %q", e.Item, it.Title)
 		if s == nil {
 			problems = append(problems, label+": never started")
+			continue
+		}
+		if len(e.Parts) > 0 {
+			var got []string
+			for _, p := range partsOf[e.Item] {
+				switch {
+				case p.finished != nil:
+					got = append(got, "saved")
+					saved++
+				default:
+					got = append(got, string(p.skipped))
+				}
+			}
+			// A take of its title matched to no item is one part too many.
+			for range unmatched[it.Title] {
+				got = append(got, "more")
+			}
+			if strings.Join(got, ",") != strings.Join(e.Parts, ",") {
+				problems = append(problems, fmt.Sprintf("%s: takes %v, expected %v", label, got, e.Parts))
+			}
 			continue
 		}
 		if !e.Saved {

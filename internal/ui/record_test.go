@@ -309,22 +309,6 @@ func TestASilentTakeSaysSo(t *testing.T) {
 	snapshot(t, a, "record-silent-take")
 }
 
-// A take saved with the player's fades around a pause in it says so in the
-// list.
-func TestRecordScreenSaysATakeHasAPauseFade(t *testing.T) {
-	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
-	feedSession(t, m)
-	// s-004 is the track playing.
-	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-004", Path: "/Users/listener/Music/Spytify/M83/Midnight City (pause fade).flac", DurationMs: 243000, Bytes: 31_400_000, Tagged: true, TaggedBy: "lastfm", PauseFade: true}))
-	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
-	a.render()
-	a.screens[tabRecord].(*recordScreen).list.ScrollToBottom()
-	if all := texts(a.win.Content()); !contains(all, fmt.Sprintf(lang.SavedWith, "pause fade")) {
-		t.Errorf("the take does not say it has a pause fade: %v", all)
-	}
-	snapshot(t, a, "record-pause-fade")
-}
-
 // A track skipped as already recorded shows and plays the file it has,
 // which the recorder names; its details stay its length.
 func TestAnAlreadyRecordedRowShowsAndPlaysItsFile(t *testing.T) {

@@ -70,17 +70,25 @@ func TestAutoSavePartialSavesATrackCutShort(t *testing.T) {
 	}
 }
 
-// A take moved along its track bar is saved partial, jump included, as
-// Keep anyway would save it.
-func TestAutoSavePartialSavesASeekedTake(t *testing.T) {
-	// Skip Ahead plays 6 s, Back Again 9.5 s, each with a jump.
+// With recorder.auto_save_partial, each part of a track moved along its
+// track bar is saved partial once recorder.min_take_s of it played: the
+// take before the jump, and the one after it (#1087).
+func TestAutoSavePartialSavesEachPartOfASeekedTrack(t *testing.T) {
+	// Back Again plays 4 s, jumps back to 1.5 s and plays 4.5 s more.
 	tl := loadTimeline(t, "seek")
-	s := newScenario(t, tl, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": 5})
+	s := newScenario(t, tl, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": 3})
 	s.run(t, tl)
-	savedPartial(t, s, "Skip Ahead")
-	savedPartial(t, s, "Back Again")
-	if f := finished(t, s, idOf(s, "Back Again")); f.DurationMs < 7500 {
-		t.Errorf("Back Again saved %d ms, want the 8.5 s played", f.DurationMs)
+	ids := idsOf(s, "Back Again")
+	if len(ids) != 2 {
+		t.Fatalf("Back Again has takes %v, want two", ids)
+	}
+	for i, want := range []int64{4000, 4500} {
+		if f := finished(t, s, ids[i]); !f.Partial || f.DurationMs < want-500 || f.DurationMs > want+100 {
+			t.Errorf("part %d of Back Again saved %+v, want %d ms, partial", i+1, f, want)
+		}
+	}
+	if got := keepable(s, "Back Again"); len(got) > 0 {
+		t.Errorf("Back Again keepable %v, want never: it was saved", got)
 	}
 }
 

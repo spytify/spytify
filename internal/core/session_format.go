@@ -22,7 +22,12 @@ func (s *Session) defaultFormat() pcm.Format {
 func (s *Session) formatChange(f pcm.Format) {
 	old := s.ring
 	s.ring = NewRing(f, ringSeconds)
-	s.seam = 0
+	// The next part starts in the new ring, which holds nothing of the
+	// take a pause ended.
+	if s.next != nil {
+		s.next.from = 0
+	}
+	s.afterPart, s.pauseCut = 0, nil
 	s.tune(f)
 	if old == nil {
 		return
@@ -97,6 +102,10 @@ func (s *Session) reformat(f pcm.Format) {
 	old := s.ring.Format()
 	conv := func(frames int64) int64 { return f.FramesFromMs(old.MsFromFrames(frames)) }
 	s.ring = NewRing(f, ringSeconds)
+	if s.next != nil {
+		s.next.from = 0
+	}
+	s.afterPart, s.pauseCut = 0, nil
 	s.tune(f)
 	if c := s.cur; c != nil {
 		c.format = f

@@ -69,8 +69,6 @@ var (
 	RecorderSilenceDb = Key{"recorder.silence_db"}
 	// RecorderBoundaryWindowMs is recorder.boundary_window_ms, "Boundary search window (ms)" in Settings.
 	RecorderBoundaryWindowMs = Key{"recorder.boundary_window_ms"}
-	// RecorderPauseFadeDb is recorder.pause_fade_db, "Pause fade threshold (dB, 0 = off)" in Settings.
-	RecorderPauseFadeDb = Key{"recorder.pause_fade_db"}
 	// RecorderMinTakeS is recorder.min_take_s, "Shortest take to save (s, 0 = any)" in Settings.
 	RecorderMinTakeS = Key{"recorder.min_take_s"}
 	// RecorderSessionTimer is recorder.session_timer, "Stop the session after (0s = never)" in Settings.

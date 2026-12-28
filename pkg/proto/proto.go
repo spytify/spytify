@@ -85,11 +85,6 @@ const (
 	// waiting or under way, with track.stop_encode or core.shutdown's
 	// stop_encodes: its file is not made, and its audio is not kept.
 	SkipEncodeStopped SkipReason = "encode_stopped"
-	// SkipLatePause is a take paused with the pause told more than a
-	// second after its sound stopped, as some media sessions tell it on
-	// Windows: the silence before that second stays in the take, which is
-	// not saved. It can still be saved with track.keep.
-	SkipLatePause SkipReason = "late_pause"
 )
 
 // PlayerCmd is a player transport command, for player.control.
@@ -243,6 +238,10 @@ type Track struct {
 	Album    string `json:"album,omitempty"`
 	LengthMs int64  `json:"length_ms"`
 	CoverURL string `json:"cover_url,omitempty"`
+	// Midway is a take that starts after its track's start: the player
+	// went on after a pause or a move along the track bar. It is saved
+	// only if kept by hand; restarting the track records it whole.
+	Midway bool `json:"midway,omitempty"`
 }
 
 type SessionStatusResult struct {
@@ -349,11 +348,6 @@ type TrackFinishedEvent struct {
 	// Partial is a take saved with track.keep: only the part that played,
 	// or all of one recorded in low quality.
 	Partial bool `json:"partial,omitempty"`
-	// PauseFade is a take paused mid-track whose player faded out before
-	// the pause and in after it: the pause is cut out, but the two fades
-	// meet where it was, a dip that is heard. Its name ends in
-	// " (pause fade)".
-	PauseFade bool `json:"pause_fade,omitempty"`
 	// LowVolume is a take recorded while the player's own volume was under
 	// 100%: it is quieter than the track. Its name ends in " (low volume)".
 	LowVolume bool `json:"low_volume,omitempty"`

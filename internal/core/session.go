@@ -76,9 +76,15 @@ type segment struct {
 	provisional   bool
 	announced     bool
 	partial       bool
-	// pauseFade is a take a pause was cut out of, where the player's
-	// fades meet: its file is marked " (pause fade)".
-	pauseFade bool
+	// part is a take that goes on with its track after a pause or a
+	// track-bar move ended the one before: partPos is how far into the
+	// track, in frames, it starts, which places the track's start, origin,
+	// once its first sound is found. midway is a part that starts after
+	// the track's start: it is never whole, and the window offers to
+	// record the track from its start.
+	part    bool
+	partPos int64
+	midway  bool
 	// lowVolume is a take recorded while the player's own volume was
 	// under 100%: its file is marked " (low volume)".
 	lowVolume bool
@@ -142,10 +148,18 @@ type Session struct {
 	// The pause excision's flags are set here as the player's status
 	// changes; it cuts the pauses out of the stream.
 	pauseExcision
-	stop   stopMode
-	done   bool
-	n      int
-	tmpDir string
+	// next is the track a pause or a track-bar move ended a take of, until
+	// it goes on in another part.
+	next *nextPart
+	// pauseCut is the take a pause was told in while its sound still
+	// played: the pause ends it once the sound stops. pauseAt is the ring
+	// frame where the pause was told.
+	pauseCut *segment
+	pauseAt  int64
+	stop     stopMode
+	done     bool
+	n        int
+	tmpDir   string
 	// covers maps a cover URL the watcher published to the session's own
 	// copy of it in tmpDir.
 	covers map[string]string
@@ -353,6 +367,7 @@ func trackOf(seg *segment) proto.Track {
 		Album:    seg.info.Album,
 		LengthMs: seg.info.LengthMs,
 		CoverURL: seg.info.ArtURL,
+		Midway:   seg.midway,
 	}
 }
 
@@ -425,6 +440,7 @@ func (s *Session) Run(ctx context.Context, frames <-chan capture.Chunk, events <
 // endOfPlayback closes the current segment with everything captured: the
 // player stopped, unloaded the item, or went away.
 func (s *Session) endOfPlayback() {
+	s.next, s.pauseCut = nil, nil
 	if s.ring == nil {
 		return
 	}
@@ -436,7 +452,7 @@ func (s *Session) endOfPlayback() {
 			s.expireProvisional(c)
 		}
 		end := s.ring.End()
-		late := s.soundAt(s.ring, c) + c.length
+		late := s.soundAt(s.ring, c) - c.partPos + c.length
 		if c.length > 0 && late+s.window < end {
 			// Cut at the declared end so trailing audio of whatever comes
 			// next is not appended.

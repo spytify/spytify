@@ -23,27 +23,39 @@
     8500ms  log debug: "Skip Ahead": the player jumped to 5000 ms
     8500ms  log info: "Skip Ahead": playback jumped to 5000 ms, this take is not saved
     8500ms  skipped t-002 seeked
-    8500ms  take t-002 "Skip Ahead" start=242547(5499.93ms) length=264603(6000.07ms) reason=seeked
+    8500ms  state waiting
+    8500ms  state recording
+    8500ms  take t-003 "Skip Ahead" start=374850(8500ms) length=352800(8000ms) awaiting-sound partial
+    8510ms  log debug: "Skip Ahead" starts at its first sound, 8500 ms
+    8510ms  started t-003 "Skip Ahead" artist="Theo Lund" album="Chapters" length=8000ms source=44100/2 midway cover
+    8510ms  take t-003 "Skip Ahead" start=374850(8500ms) origin=154350(3500ms) length=352800(8000ms) partial
    12500ms  > player TrackChanged "Back Again" id=/com/fake/track/3 length=6000ms pos=0 (ring at 551250)
-   12820ms  log debug: cut for "Back Again" at 11500 ms (kind 1, noticed at 12500 ms, window 11200..12801 ms)
-   12820ms  started t-003 "Back Again" artist="Theo Lund" album="Chapters" length=6000ms cut=boundary/silence offset=-1000ms source=44100/2 cover
-   12820ms  take t-003 "Back Again" start=507149(11499.98ms) length=264600(6000ms)
+   12500ms  log debug: cut for "Back Again" at 11500 ms (kind 1, noticed at 12500 ms, window 11200..11800 ms)
+   12500ms  started t-004 "Back Again" artist="Theo Lund" album="Chapters" length=6000ms cut=boundary/silence offset=-1000ms source=44100/2 cover
+   12500ms  take t-004 "Back Again" start=507149(11499.98ms) length=264600(6000ms)
    16500ms  > player Seeked "Back Again" pos=1500 (ring at 727650)
    16500ms  log debug: "Back Again": the player jumped to 1500 ms
    16500ms  log info: "Back Again": playback jumped to 1500 ms, this take is not saved
-   16500ms  skipped t-003 seeked
-   16500ms  take t-003 "Back Again" start=507149(11499.98ms) length=418951(9500.02ms) reason=seeked
+   16500ms  skipped t-004 seeked
+   16500ms  state waiting
+   16500ms  state recording
+   16500ms  take t-005 "Back Again" start=727650(16500ms) length=264600(6000ms) awaiting-sound partial
+   16510ms  log debug: "Back Again" starts at its first sound, 16500 ms
+   16510ms  started t-005 "Back Again" artist="Theo Lund" album="Chapters" length=6000ms source=44100/2 midway cover
+   16510ms  take t-005 "Back Again" start=727650(16500ms) origin=661500(15000ms) length=264600(6000ms) partial
    22000ms  > player TrackChanged "Chapter Four" id=/com/fake/track/4 length=4500ms pos=0 (ring at 970200)
-   22320ms  log debug: cut for "Chapter Four" at 21000 ms (kind 1, noticed at 22000 ms, window 20700..22301 ms)
-   22320ms  started t-004 "Chapter Four" artist="Theo Lund" album="Chapters" length=4500ms cut=boundary/silence offset=-1000ms source=44100/2 cover
-   22320ms  take t-004 "Chapter Four" start=926099(20999.98ms) length=198450(4500ms)
+   22000ms  log debug: cut for "Chapter Four" at 21000 ms (kind 1, noticed at 22000 ms, window 20700..21300 ms)
+   22000ms  started t-006 "Chapter Four" artist="Theo Lund" album="Chapters" length=4500ms cut=boundary/silence offset=-1000ms source=44100/2 cover
+   22000ms  take t-006 "Chapter Four" start=926099(20999.98ms) length=198450(4500ms)
    27500ms  > player Stopped pos=-1 (ring at 1212750)
    27500ms  state waiting
    27500ms  state idle
    27500ms  take none
 --- jobs
 job t-001 "Rewind" played=220481(4999.57ms) length=220500(5000ms) wav=220481 crc=d089c086 cover=cover-0.jpg
-job t-002 "Skip Ahead" played=264602(6000.05ms) length=264603(6000.07ms) wav=264602 crc=114cdac2 rejected=seeked cover=cover-1.jpg
-job t-003 "Back Again" played=418950(9500ms) length=418951(9500.02ms) wav=418950 crc=7a83faea rejected=seeked cover=cover-2.jpg
-job t-004 "Chapter Four" played=243122(5512.97ms) length=198450(4500ms) wav=243122 crc=54409355 cover=cover-3.jpg
+job t-002 "Skip Ahead" played=132303(3000.07ms) length=352800(8000ms) wav=132303 crc=df8559f8 rejected=seeked cover=cover-1.jpg
+job t-003 "Skip Ahead" played=132299(2999.98ms) length=352800(8000ms) wav=132299 crc=4242bcfb partial cover=cover-1.jpg
+job t-004 "Back Again" played=220501(5000.02ms) length=264600(6000ms) wav=220501 crc=8c6ebfcc rejected=seeked cover=cover-2.jpg
+job t-005 "Back Again" played=198449(4499.98ms) length=264600(6000ms) wav=198449 crc=ad1fd088 partial cover=cover-2.jpg
+job t-006 "Chapter Four" played=243122(5512.97ms) length=198450(4500ms) wav=243122 crc=54409355 cover=cover-3.jpg
 --- end: idle, 2 skipped, 0 ads, 0 overruns

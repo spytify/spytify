@@ -15,18 +15,21 @@
     2000ms  state paused
     2000ms  > audio note at -30 dBFS, 441(10ms)
     2010ms  > audio silence, 970(22ms)
+    2030ms  log info: "A": paused 1509 ms into the track; the take ends there
+    2030ms  take none
     2032ms  > audio note at -30 dBFS, 441(10ms)
     2042ms  > audio silence, 794(18ms)
     2060ms  > audio note at -30 dBFS, 441(10ms)
     2070ms  > audio silence, 22050(500ms)
     2570ms  > player Playing pos=-1 (ring at 90317)
-    2570ms  state recording
+    2570ms  state waiting
+    2570ms  take t-end "A" start=88641(2010ms) length=65737(1490.63ms) ghost
     2570ms  > audio music 1 at 1500ms, 66150(1500ms)
-    2870ms  log debug: "A": a pause was cut out at 2048 ms, -1 dB under the music
     4070ms  > audio silence, 22050(500ms)
     4570ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 178517)
-    4570ms  log debug: cut for "B" at 3548 ms (kind 1, noticed at 4048 ms, window 3200..3801 ms)
+    4570ms  log debug: cut for "B" at 3548 ms (kind 1, noticed at 4048 ms, window 3201..3801 ms)
     4570ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+    4570ms  state recording
     4570ms  take t-002 "B" start=156467(3548ms) length=132300(3000ms)
     4570ms  > audio music 2 at 0ms, 132300(3000ms)
     7570ms  > audio silence, 66150(1500ms)
@@ -35,6 +38,6 @@
     9070ms  state idle
     9070ms  take none
 --- jobs
-job t-001 "A" played=134406(3047.76ms) length=132300(3000ms) wav=134406 crc=29c9a4bc
+job t-001 "A" played=66580(1509.75ms) length=132300(3000ms) wav=66580 crc=573abfdd
 job t-002 "B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=c244853d
 --- end: idle, 0 skipped, 0 ads, 0 overruns

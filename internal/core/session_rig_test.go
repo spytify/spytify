@@ -173,6 +173,9 @@ func (r *rig) emit(method string, payload any) {
 		if p.Source != nil {
 			line += fmt.Sprintf(" source=%d/%d", p.Source.SampleRate, p.Source.Channels)
 		}
+		if p.Midway {
+			line += " midway"
+		}
 		if p.CoverURL != "" {
 			line += " cover"
 		}
@@ -399,7 +402,6 @@ func takeLine(c *segment) string {
 		{c.provisional, "provisional"},
 		{c.awaitStart, "awaiting-sound"},
 		{c.partial, "partial"},
-		{c.pauseFade, "pause-fade"},
 		{c.lowVolume, "low-volume"},
 		{c.w == nil && !c.ghost && !c.provisional, "no-file"},
 	} {
@@ -433,9 +435,6 @@ func (r *rig) addJob(t *task) {
 	}
 	if j.rejected != "" {
 		line += " rejected=" + string(j.rejected)
-	}
-	if j.pauseFade {
-		line += " pause-fade"
 	}
 	if j.lowVolume {
 		line += " low-volume"
@@ -677,10 +676,10 @@ func (r *rig) describeTimeline(tl *fake.Timeline) {
 			}
 			extra = append(extra, s)
 		}
-		if it.PauseMs > 0 {
-			extra = append(extra, fmt.Sprintf("paused at %dms for %dms (notified %+dms, resumed %+dms)", it.PauseAtMs, it.PauseMs, it.PauseNotifyMs, it.DesyncMs))
+		for _, pz := range it.AllPauses() {
+			extra = append(extra, fmt.Sprintf("paused at %dms for %dms (notified %+dms, resumed %+dms)", pz.AtMs, pz.ForMs, it.PauseNotifyMs, it.DesyncMs))
 			if tl.PauseSilence {
-				ms += float64(it.PauseMs)
+				ms += float64(pz.ForMs)
 			}
 		}
 		if it.SeekAtMs > 0 {

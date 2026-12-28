@@ -13,17 +13,22 @@
      510ms  take t-001 "A" start=22061(500.25ms) length=154350(3500ms)
     2000ms  > audio silence, 13230(300ms)
     2300ms  > player Paused pos=-1 (ring at 101430)
+    2300ms  log info: "A": paused 1499 ms into the track; the take ends there
     2300ms  state paused
+    2300ms  take none
     2300ms  > audio silence, 441(10ms)
     2310ms  > player Playing pos=-1 (ring at 88200)
     2310ms  state recording
+    2310ms  take t-002 "A" start=88200(2000ms) length=154350(3500ms) awaiting-sound partial
     2310ms  > audio music 1 at 1500ms, 88200(2000ms)
-    2610ms  log debug: "A": a pause was cut out at 2000 ms, -1 dB under the music
+    2320ms  log debug: "A" starts at its first sound, 2000 ms
+    2320ms  started t-002 "A" artist="Artist" album="Album" length=3500ms source=44100/2 midway
+    2320ms  take t-002 "A" start=88200(2000ms) origin=22078(500.63ms) length=154350(3500ms) partial
     4310ms  > audio silence, 22050(500ms)
     4810ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 198450)
-    4810ms  log debug: cut for "B" at 4000 ms (kind 1, noticed at 4500 ms, window 3700..4301 ms)
-    4810ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
-    4810ms  take t-002 "B" start=176400(4000ms) length=132300(3000ms)
+    4810ms  log debug: cut for "B" at 4000 ms (kind 1, noticed at 4500 ms, window 3701..4301 ms)
+    4810ms  started t-003 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+    4810ms  take t-003 "B" start=176400(4000ms) length=132300(3000ms)
     4810ms  > audio music 2 at 0ms, 132300(3000ms)
     7810ms  > audio silence, 66150(1500ms)
     9310ms  > player Stopped pos=-1 (ring at 396900)
@@ -31,6 +36,7 @@
     9310ms  state idle
     9310ms  take none
 --- jobs
-job t-001 "A" played=154339(3499.75ms) length=154350(3500ms) wav=154339 crc=8f605520
-job t-002 "B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=c244853d
+job t-001 "A" played=66139(1499.75ms) length=154350(3500ms) wav=66139 crc=4902dfec partial
+job t-002 "A" played=88200(2000ms) length=154350(3500ms) wav=88200 crc=7ad8468e partial
+job t-003 "B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=c244853d
 --- end: idle, 0 skipped, 0 ads, 0 overruns

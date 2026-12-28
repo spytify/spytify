@@ -141,6 +141,9 @@ var renamed = map[string]string{
 	// Whole tracks of any length are kept and incomplete ones never are,
 	// so a minimum length has nothing left to do.
 	"recorder.min_seconds": "",
+	// A pause ends the take (#1087): no pause is cut out of one, so no
+	// fade around it is measured.
+	"recorder.pause_fade_db": "",
 	// Podcasts were never taken for ads; skip_short_untitled at 0 records
 	// short untitled items.
 	"recorder.record_everything": "",

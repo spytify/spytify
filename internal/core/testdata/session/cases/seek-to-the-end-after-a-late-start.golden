@@ -32,13 +32,13 @@
     9700ms  log debug: "B": the player jumped to 3000 ms
     9700ms  log info: "B": playback jumped to 3000 ms, this take is not saved
     9700ms  skipped t-003 seeked
-    9700ms  take t-003 "B" start=339582(7700.27ms) origin=255780(5800ms) length=88188(1999.73ms) reason=seeked
+    9700ms  state waiting
+    9700ms  take t-end "B" start=427770(9700ms) length=0(0ms) ghost
     9700ms  > audio music 2 at 2000ms, 66150(1500ms)
    11200ms  > player Stopped pos=-1 (ring at 493920)
-   11200ms  state waiting
    11200ms  state idle
    11200ms  take none
 --- jobs
 job t-001 "A" played=132289(2999.75ms) length=132300(3000ms) wav=132289 crc=d270d060
-job t-003 "B" played=30858(699.73ms) length=88188(1999.73ms) wav=30858 crc=44eb8e9d rejected=seeked
+job t-003 "B" played=88188(1999.73ms) length=132300(3000ms) wav=88188 crc=6bb25340 rejected=seeked
 --- end: idle, 2 skipped, 1 ads, 0 overruns

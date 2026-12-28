@@ -74,33 +74,6 @@ func (s *Session) onMeta(ctx context.Context, ev meta.Event) {
 	s.progress()
 }
 
-// onSeek follows a jump in the current item. The take no longer matches the
-// published track, so it is dropped; the item's end moves with the position
-// so that the next track is still cut at its own start.
-func (s *Session) onSeek(posMs, at int64) {
-	c := s.cur
-	if c == nil || posMs < 0 {
-		return
-	}
-	if c.length > 0 && c.info.LengthMs > 0 {
-		played := at - c.start
-		if played < 0 {
-			played = 0
-		}
-		c.length = played + c.format.FramesFromMs(max(0, c.info.LengthMs-posMs))
-	}
-	if c.ghost || c.provisional || c.reason != "" {
-		return
-	}
-	// The take goes on to its end all the same: it is not saved, but its
-	// audio is held for track.keep.
-	s.deps.log.Infof("%q: playback jumped to %d ms, this take is not saved", c.info.Title, posMs)
-	c.reason = proto.SkipSeeked
-	if c.announced {
-		s.deps.fin.skip(c.id, c.reason)
-	}
-}
-
 // onRestartAsked starts the track over when Spytify had the player do so
 // while it was paused: nothing plays until the player is back at the
 // start, however late it gets there, so the take starts with the first
@@ -112,10 +85,13 @@ func (s *Session) onRestartAsked() {
 	switch {
 	case s.pend != nil:
 		info = s.pend.info
-	case s.cur != nil && !s.cur.awaitStart:
+	case s.cur != nil && (!s.cur.awaitStart || s.cur.midway):
 		// A track paused at its start is recorded from its first sound
 		// already.
 		info = s.cur.info
+	case s.cur == nil && s.next != nil:
+		// The pause ended the take: the track starts over whole.
+		info = s.next.info
 	}
 	if s.status != meta.Paused || s.ring == nil || info.Empty() {
 		return
@@ -208,11 +184,23 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 		s.endOfPlayback()
 		return
 	}
+	// The track a pause ended a take of, named again, goes on in its next
+	// part; started over, or another track, it has no next part.
+	if n := s.next; n != nil {
+		if !restart && s.cur == nil && s.pend == nil && sameItem(n.info, info) {
+			n.info = info
+			return
+		}
+		s.next = nil
+	}
 	// A change still pending starts this item: started over again before
 	// it is cut, as a paused player's track bar dragged back to 0 twice,
 	// the item still starts there, and no empty take comes between.
 	if s.pend != nil && sameItem(s.pend.info, info) {
 		s.pend.info = info
+		if restart {
+			s.pend.pos = 0
+		}
 		return
 	}
 	// A change still pending that no sound followed never played, as the
@@ -253,8 +241,9 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 		s.tryResolve(true)
 	}
 	// Silence is watched from the start of each track: the quiet end of
-	// the last one is not this one's.
-	s.trackStarted, s.trackHeard = time.Now(), false
+	// the last one is not this one's. A take a pause was waiting to end
+	// ends at the change.
+	s.trackStarted, s.trackHeard, s.pauseCut = time.Now(), false, nil
 	s.pend = s.plan(s.ring, s.cur, info, at, restart, s.status == meta.Paused)
 }
 
@@ -278,14 +267,18 @@ func (s *Session) onStatus(st meta.Status, positionMs, at int64, first bool) {
 				s.pausing = false
 			}
 		}
+		// The track goes on in another part.
+		s.pauseStopped(true)
+		s.goOn()
 	case meta.Paused:
 		s.pausing, s.resumed = true, false
 		if s.pausedAt.IsZero() {
 			s.pausedAt = time.Now()
 		}
+		s.pauseTake()
 		s.trimPause()
 	case meta.Stopped:
-		s.pausing, s.excising = false, false
+		s.pausing, s.excising, s.pauseCut = false, false, nil
 		if !first {
 			s.endOfPlayback()
 		}

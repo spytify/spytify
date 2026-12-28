@@ -45,6 +45,9 @@ type change struct {
 	// skipLo and skipHi frame the notice of a boundary named before its
 	// window, where a skip would have left its edge; both 0 otherwise.
 	skipLo, skipHi int64
+	// pos is how far into the item, in frames, its take starts: the player
+	// moved it along before anything of it played.
+	pos int64
 }
 
 // earliest is the first frame the change's cut may land on: the drain
@@ -79,6 +82,10 @@ type cutFinder struct {
 	step      int64
 	block     int64
 	holdback  int64
+	// afterPart is the ring frame where a pause or a track-bar move ended the
+	// last take: what comes before is that take's, and no change after it
+	// is cut there.
+	afterPart int64
 }
 
 // plan places the search window for a track change noticed at sample at,
@@ -103,7 +110,7 @@ func (cf *cutFinder) plan(r *Ring, c *segment, info meta.TrackInfo, at int64, re
 		ch.restart = false
 		e := c.origin + c.length
 		sound := cf.soundAt(r, c)
-		late := sound + c.length
+		late := sound - c.partPos + c.length
 		ch.kind, ch.lo, ch.hi, ch.expected = changeBoundary, e-cf.window, late+cf.window, e
 		if at < ch.lo {
 			// Named before its window: Next pressed in the take's last
@@ -124,7 +131,7 @@ func (cf *cutFinder) plan(r *Ring, c *segment, info meta.TrackInfo, at int64, re
 			ch.lo = at
 		}
 	}
-	floor := r.Start()
+	floor := maxInt(r.Start(), cf.afterPart)
 	if c != nil {
 		if c.drained > floor {
 			floor = c.drained
@@ -246,7 +253,7 @@ func (cf *cutFinder) resolve(r *Ring, p *change, c *segment, force bool) (cut in
 		case p.kind == changeBoundary && c != nil:
 			// Gapless: trust the declared length, counted from the
 			// track's first sound.
-			cut, by = cf.soundAt(r, c)+c.length, "length"
+			cut, by = cf.soundAt(r, c)-c.partPos+c.length, "length"
 		default:
 			cut, by = p.expected, "notice"
 		}

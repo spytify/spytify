@@ -83,7 +83,6 @@ var Table = []Def{
 	{Key: "recorder.trim_silence", Tab: "Recorder", Group: "recording", Kind: KindBool, Default: true, Advanced: true},
 	{Key: "recorder.silence_db", Tab: "Recorder", Group: "recording", Kind: KindFloat, Default: -50.0, Min: -90, Max: -20, Ranged: true, Advanced: true},
 	{Key: "recorder.boundary_window_ms", Tab: "Recorder", Group: "recording", Kind: KindInt, Default: int64(300), Min: 20, Max: 2000, Ranged: true, Advanced: true},
-	{Key: "recorder.pause_fade_db", Tab: "Advanced", Group: "recording", Kind: KindFloat, Default: 20.0, Min: 0, Max: 60, Ranged: true, Advanced: true},
 	{Key: "recorder.min_take_s", Tab: "Advanced", Group: "recording", Kind: KindInt, Default: int64(10), Min: 0, Max: 600, Ranged: true, Advanced: true},
 	{Key: "recorder.session_timer", Tab: "Recorder", Group: "recording", Kind: KindDuration, Default: "0s", Advanced: true},
 	{Key: "recorder.target_lufs", Tab: "Advanced", Group: "recording", Kind: KindFloat, Default: -14.0, Min: -30, Max: -5, Ranged: true, Advanced: true},

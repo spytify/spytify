@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -10,12 +11,12 @@ import (
 	"github.com/spytify/spytify/internal/meta"
 )
 
-// A Paused told more than lateNotifyMs after the sound stopped, on a
-// stream that carries silence while paused as Windows' does, leaves the
-// silence before that in the take: the take is not saved, as when such a
-// status came as a seek before #1001, and the next track is cut where it
-// starts. Told sooner, the pause is cut out and every take is saved.
-func TestALatePauseLeavesNoFile(t *testing.T) {
+// A Paused told late, even more than lateNotifyMs after the sound stopped,
+// on a stream that carries silence while paused as Windows' does, ends the
+// take where the sound stopped (#1087): the track goes on in a part of its
+// own, and the next tracks are saved whole.
+func TestALatePauseEndsTheTakeWhereTheSoundStopped(t *testing.T) {
+	stopped := regexp.MustCompile(`"Slow News": paused (399\d|4000) ms into the track`)
 	for _, notify := range []int64{0, 900, 1100, 2000, 3000} {
 		t.Run(fmt.Sprintf("paused told %d ms late", notify), func(t *testing.T) {
 			tl := &fake.Timeline{Name: "late-pause", Rate: 44100, Channels: 2, Seed: 19, LeadInMs: 500, TailMs: 1500, PauseSilence: true}
@@ -25,15 +26,14 @@ func TestALatePauseLeavesNoFile(t *testing.T) {
 				{ID: "/com/fake/track/2", Artists: []string{"Velvet Static"}, Title: "Four and a Half", Album: "Told Late", LengthMs: 10000, GapMs: 1000, Seed: 302},
 				{ID: "/com/fake/track/3", Artists: []string{"Velvet Static"}, Title: "Behind the News", Album: "Told Late", LengthMs: 9000, GapMs: 1000, Seed: 303},
 			}
-			first := fake.Expect{Item: 0, Saved: true}
-			if notify > lateNotifyMs {
-				first = fake.Expect{Item: 0, Saved: false, Reason: "late_pause"}
-			}
-			expect := []fake.Expect{first, {Item: 1, Saved: true}, {Item: 2, Saved: true}}
+			expect := []fake.Expect{{Item: 0, Parts: []string{"incomplete", "incomplete"}}, {Item: 1, Saved: true}, {Item: 2, Saved: true}}
 			s := newScenario(t, tl, nil)
 			s.run(t, tl)
 			for _, p := range fake.Verify(tl, expect, -1, s.out, s.events.all()) {
 				t.Error(p)
+			}
+			if !stopped.MatchString(s.logs.String()) {
+				t.Error("the first take does not end where the sound stopped, 4000 ms into the track")
 			}
 			if t.Failed() {
 				t.Log(s.logs.String())
@@ -80,21 +80,23 @@ func playLate(r *rig, evs []lateEvent, audio []lateSpan) {
 	}
 }
 
-// lateJobs runs a session on the script and returns the job of each
-// title.
-func lateJobs(t *testing.T, evs []lateEvent, audio []lateSpan) map[string]string {
+// lateJobs runs a session on the script and returns the jobs of each
+// title, in order.
+func lateJobs(t *testing.T, evs []lateEvent, audio []lateSpan) map[string][]string {
 	t.Helper()
 	r := newRig(t, nil, SessionOptions{EndOnStop: true})
 	playLate(r, evs, audio)
 	r.send(meta.Event{Kind: meta.StatusChanged, Status: meta.Stopped, PositionMs: -1})
 	r.result(t.Name())
-	jobs := map[string]string{}
+	jobs := map[string][]string{}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, j := range r.jobs {
 		if i := strings.Index(j, `"`); i >= 0 {
 			title := j[i+1:]
-			jobs[title[:strings.Index(title, `"`)]] = j
+			title = title[:strings.Index(title, `"`)]
+			// The take's id is no part of what it holds.
+			jobs[title] = append(jobs[title], j[strings.Index(j, `"`):])
 		}
 	}
 	return jobs
@@ -108,11 +110,12 @@ func lateTrack(ms int64, info meta.TrackInfo) lateEvent {
 	return lateEvent{ms, meta.Event{Kind: meta.TrackChanged, Track: info, PositionMs: 0}}
 }
 
-// The take paused with its status told late is not saved, and the next
-// one is the very file it is when the status comes on time. The pause is
-// as the tracker gives it since #1001: Paused and Playing each told as
+// The take paused with its status told late ends where the sound stopped,
+// the track goes on in a part from where it came back, and the next track
+// is the very file it is when the status comes on time (#1087). The pause
+// is as the tracker gives it since #1001: Paused and Playing each told as
 // late as the media session tells them, with no seek.
-func TestALatePauseIsNotSavedAndTheNextTrackIsCutAsOnTime(t *testing.T) {
+func TestALatePauseEndsThePartsAndTheNextTrackAsOnTime(t *testing.T) {
 	b := info("/b", "Four and a Half", 30000)
 	cases := []struct {
 		name          string
@@ -142,13 +145,16 @@ func TestALatePauseIsNotSavedAndTheNextTrackIsCutAsOnTime(t *testing.T) {
 			}
 			onTime := lateJobs(t, script(250), audio)
 			late := lateJobs(t, script(c.lag), audio)
-			if a := onTime[c.a.Title]; strings.Contains(a, "rejected=") {
-				t.Errorf("told on time, A is not saved: %s", a)
+			for name, jobs := range map[string]map[string][]string{"on time": onTime, "late": late} {
+				a := jobs[c.a.Title]
+				if len(a) != 2 || !strings.HasSuffix(a[0], " partial") || !strings.HasSuffix(a[1], " partial") {
+					t.Errorf("told %s, A is not two parts: %q", name, a)
+				}
 			}
-			if a := late[c.a.Title]; !strings.Contains(a, "rejected=late_pause") {
-				t.Errorf("told %d ms late, A is not skipped as late_pause: %q", c.lag, a)
+			if a, want := late[c.a.Title], onTime[c.a.Title]; len(a) == 2 && len(want) == 2 && a[1] != want[1] {
+				t.Errorf("told %d ms late, A's second part is not the one it is told on time:\n late:    %s\n on time: %s", c.lag, a[1], want[1])
 			}
-			if late[b.Title] != onTime[b.Title] {
+			if strings.Join(late[b.Title], "\n") != strings.Join(onTime[b.Title], "\n") {
 				t.Errorf("told %d ms late, B is not the file it is told on time:\n late:    %s\n on time: %s", c.lag, late[b.Title], onTime[b.Title])
 			}
 		})
@@ -156,24 +162,24 @@ func TestALatePauseIsNotSavedAndTheNextTrackIsCutAsOnTime(t *testing.T) {
 }
 
 // Silence at the end of a track is its own, or the end of the queue: a
-// Paused told in it, however late, is no late pause.
+// Paused told in it, however late, leaves the track whole.
 func TestSilenceAtATracksEndIsNoLatePause(t *testing.T) {
 	a := info("/a", "Slow News", 60000)
-	t.Run("the queue ends, paused told 3 s later", func(t *testing.T) {
-		jobs := lateJobs(t,
-			[]lateEvent{lateStatus(0, meta.Playing), lateTrack(0, a), lateStatus(63000, meta.Paused)},
-			[]lateSpan{{60000, 401}, {65000, 0}})
-		if j := jobs[a.Title]; j == "" || strings.Contains(j, "rejected=") {
-			t.Errorf("A is not saved: %q", j)
+	whole := func(t *testing.T, jobs map[string][]string) {
+		t.Helper()
+		if j := jobs[a.Title]; len(j) != 1 || strings.Contains(j[0], "rejected=") || strings.HasSuffix(j[0], " partial") {
+			t.Errorf("A is not saved whole: %q", j)
 		}
+	}
+	t.Run("the queue ends, paused told 3 s later", func(t *testing.T) {
+		whole(t, lateJobs(t,
+			[]lateEvent{lateStatus(0, meta.Playing), lateTrack(0, a), lateStatus(63000, meta.Paused)},
+			[]lateSpan{{60000, 401}, {65000, 0}}))
 	})
 	t.Run("paused on time 2 s into the track's own 3 s of silence", func(t *testing.T) {
 		b := info("/b", "Four and a Half", 30000)
-		jobs := lateJobs(t,
+		whole(t, lateJobs(t,
 			[]lateEvent{lateStatus(0, meta.Playing), lateTrack(0, a), lateStatus(59000, meta.Paused), lateStatus(62000, meta.Playing), lateTrack(63500, b)},
-			[]lateSpan{{57000, 401}, {63000, 0}, {93000, 402}, {94500, 0}})
-		if j := jobs[a.Title]; j == "" || strings.Contains(j, "rejected=") {
-			t.Errorf("A is not saved: %q", j)
-		}
+			[]lateSpan{{57000, 401}, {63000, 0}, {93000, 402}, {94500, 0}}))
 	})
 }

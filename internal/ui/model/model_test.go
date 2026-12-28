@@ -56,7 +56,7 @@ func TestEachSkipReasonHasItsText(t *testing.T) {
 		t.Fatalf("found %d skip reasons in package proto: %v", len(reasons), reasons)
 	}
 	lexicon := map[string]bool{lang.ReasonDuplicate: true, lang.ReasonTooShort: true, lang.ReasonAd: true,
-		lang.ReasonIncomplete: true, lang.ReasonSeeked: true, lang.ReasonLowQuality: true, lang.ReasonSilent: true, lang.ReasonStopped: true, lang.ReasonLatePause: true}
+		lang.ReasonIncomplete: true, lang.ReasonSeeked: true, lang.ReasonLowQuality: true, lang.ReasonSilent: true, lang.ReasonStopped: true}
 	for _, r := range reasons {
 		if got := ReasonText(r); !lexicon[got] {
 			t.Errorf("a track skipped as %q shows %q, not a text of the lexicon", r, got)
@@ -183,13 +183,14 @@ func TestKeepableTakes(t *testing.T) {
 		t.Fatalf("kept %+v", r)
 	}
 
-	// Let go: the button goes, the row stays skipped.
+	// Let go: the button goes, the row stays skipped and says it can no
+	// longer be kept.
 	m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "b", Reason: proto.SkipSeeked}))
 	m.Apply(started(t, "c", "Third"))
 	m.Apply(ev(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "b", Keepable: true}))
 	m.Apply(ev(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "b"}))
 	for _, r := range m.Snapshot().Rows {
-		if r.ID == "b" && (r.Keepable || r.StatusText() != fmt.Sprintf(lang.SkippedFor, lang.ReasonSeeked)) {
+		if r.ID == "b" && (r.Keepable || r.StatusText() != fmt.Sprintf(lang.SkippedFor, lang.ReasonSeeked+lang.TooLateToKeep)) {
 			t.Fatalf("let go %+v", r)
 		}
 	}
@@ -232,34 +233,15 @@ func TestALowQualityTakeSaysSo(t *testing.T) {
 	}
 }
 
-// A take saved with the player's fades around a pause in it reads "Saved:
-// pause fade".
-func TestAPauseFadeSaysSo(t *testing.T) {
-	m := New()
-	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
-	m.Apply(started(t, "a", "First"))
-	m.Apply(started(t, "b", "Second"))
-	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "a", Path: "/m/First (pause fade).flac", PauseFade: true}))
-	if r := m.Snapshot().Rows[0]; r.Status != Saved || r.StatusText() != fmt.Sprintf(lang.SavedWith, "pause fade") {
-		t.Fatalf("saved %+v, %q", r, r.StatusText())
-	}
-}
-
 // A take saved while the player's own volume was under 100% reads "Saved:
-// low volume", and one with a pause fade too names both.
+// low volume".
 func TestALowVolumeSaysSo(t *testing.T) {
 	m := New()
 	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
 	m.Apply(started(t, "a", "First"))
 	m.Apply(started(t, "b", "Second"))
-	m.Apply(started(t, "c", "Third"))
 	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "a", Path: "/m/First (low volume).flac", LowVolume: true}))
-	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "b", Path: "/m/Second (pause fade) (low volume).flac", PauseFade: true, LowVolume: true}))
-	rows := m.Snapshot().Rows
-	if r := rows[1]; r.Status != Saved || r.StatusText() != fmt.Sprintf(lang.SavedWith, "low volume") {
-		t.Errorf("saved %+v, %q", r, r.StatusText())
-	}
-	if r := rows[0]; r.Status != Saved || r.StatusText() != fmt.Sprintf(lang.SavedWith, "pause fade, low volume") {
+	if r := m.Snapshot().Rows[0]; r.Status != Saved || r.StatusText() != fmt.Sprintf(lang.SavedWith, "low volume") {
 		t.Errorf("saved %+v, %q", r, r.StatusText())
 	}
 }
@@ -274,9 +256,9 @@ func TestASavedTakeNamesEveryMark(t *testing.T) {
 	m.Apply(started(t, "c", "Third"))
 	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "a", Path: "/m/First (muted).flac", Muted: true}))
 	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "b", Path: "/m/Second (partial) (muted).flac", Partial: true, Muted: true}))
-	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "c", Path: "/m/Third (partial) (pause fade) (low volume) (muted).flac", Partial: true, PauseFade: true, LowVolume: true, Muted: true}))
+	m.Apply(ev(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "c", Path: "/m/Third (partial) (low volume) (muted).flac", Partial: true, LowVolume: true, Muted: true}))
 	rows := m.Snapshot().Rows
-	for i, want := range []string{"partial, pause fade, low volume, muted", "partial, muted", "muted"} {
+	for i, want := range []string{"partial, low volume, muted", "partial, muted", "muted"} {
 		if r := rows[i]; r.StatusText() != fmt.Sprintf(lang.SavedWith, want) {
 			t.Errorf("row %d: %q, want Saved: %s", i, r.StatusText(), want)
 		}
@@ -611,5 +593,71 @@ func TestANoTimelineReportIsNoWarning(t *testing.T) {
 	m.Apply(ev(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorNoTimeline, Msg: "the player's media session had no timeline for 2 reads"}))
 	if e := m.Snapshot().LastError; e == nil || e.Code != proto.ErrorDiskFull {
 		t.Fatalf("warning %+v, want the full disk's kept", e)
+	}
+}
+
+// A pause ends the take (#1087): its row goes to the list as soon as it
+// is skipped, and the track goes on in a part that started mid-way. The
+// part before it, held until then, is let go and says so; the last part
+// alone offers Keep anyway.
+func TestEachPartOfAPausedTrackIsARow(t *testing.T) {
+	m := New()
+	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(started(t, "a1", "Stop and Go"))
+	for i, id := range []string{"a1", "a2", "a3"} {
+		m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StatePaused}))
+		m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: id, Reason: proto.SkipIncomplete}))
+		if s := m.Snapshot(); s.Current != nil {
+			t.Fatalf("part %d stays current once paused: %+v", i+1, s.Current)
+		}
+		if i > 0 {
+			m.Apply(ev(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "a" + strconv.Itoa(i)}))
+		}
+		m.Apply(ev(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: id, Keepable: true}))
+		if i < 2 {
+			m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+			m.Apply(ev(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "a" + strconv.Itoa(i+2), Artist: "Artist", Title: "Stop and Go", Album: "Album", LengthMs: 180000, Midway: true}}))
+			if c := m.Snapshot().Current; c == nil || !c.Midway {
+				t.Fatalf("part %d is not said mid-way: %+v", i+2, c)
+			}
+		}
+	}
+	rows := m.Snapshot().Rows
+	if len(rows) != 3 {
+		t.Fatalf("rows %+v, want the three parts", rows)
+	}
+	released := fmt.Sprintf(lang.SkippedFor, lang.ReasonIncomplete+lang.TooLateToKeep)
+	for _, r := range rows {
+		i, _ := strconv.Atoi(r.ID[1:])
+		i--
+		last := r.ID == "a3"
+		if r.Keepable != last || (r.StatusText() == released) == last || r.Midway != (i > 0) {
+			t.Errorf("part %d: keepable %v, %q, mid-way %v", i+1, r.Keepable, r.StatusText(), r.Midway)
+		}
+	}
+}
+
+// A take the recorder can no longer save while it still plays, as on a
+// full disk, stays the current track: only a pause or a move ends a take.
+func TestATakeSkippedWhileItRecordsStaysCurrent(t *testing.T) {
+	m := New()
+	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(started(t, "a", "First"))
+	m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "a", Reason: proto.SkipIncomplete}))
+	if c := m.Snapshot().Current; c == nil || c.ID != "a" {
+		t.Fatalf("current %+v, want the take still playing", c)
+	}
+	m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "a", Reason: proto.SkipSeeked}))
+	if s := m.Snapshot(); s.Current != nil || len(s.Rows) != 1 {
+		t.Fatalf("a take moved along its track bar stays current: %+v", s.Current)
+	}
+}
+
+// The status of a session started on a part says it is one.
+func TestStatusSaysATakeIsAPart(t *testing.T) {
+	m := New()
+	m.SetStatus(proto.SessionStatusResult{State: proto.StateRecording, Track: &proto.Track{ID: "a2", Title: "Stop and Go", Midway: true}})
+	if c := m.Snapshot().Current; c == nil || !c.Midway {
+		t.Fatalf("current %+v", c)
 	}
 }

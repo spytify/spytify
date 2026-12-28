@@ -12,7 +12,6 @@
        0ms  log debug: "A" started over: the player is at 0 ms
        0ms  > player Seeked "A" pos=2000 (ring at 0)
        0ms  log debug: "A": the player jumped to 2000 ms
-       0ms  take t-pre "A" start=0(0ms) length=44100(1000ms) ghost
        0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 restart (ring at 0)
        0ms  log debug: "A" started over: the player is at 0 ms
        0ms  > player Playing pos=-1 (ring at 0)

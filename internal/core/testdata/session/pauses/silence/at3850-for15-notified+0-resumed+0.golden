@@ -17,16 +17,19 @@
     4350ms  > player Paused pos=3850 (ring at 191835)
     4350ms  state paused
  4365.01ms  > player Playing pos=3850 (ring at 192497)
- 4365.01ms  state recording
+ 4365.01ms  log info: "Track A": paused 3848 ms into the track; the take ends there
+ 4365.01ms  state waiting
+ 4365.01ms  take t-end "Track A" start=191835(4350ms) length=6691(151.72ms) ghost
  5015.01ms  > player TrackChanged "Track B" id=/com/fake/track/2 length=3000ms pos=0 (ring at 221162)
- 5015.01ms  log debug: cut for "Track B" at 4515 ms (kind 1, noticed at 5015 ms, window 4200..4802 ms)
+ 5015.01ms  log debug: cut for "Track B" at 4515 ms (kind 1, noticed at 5015 ms, window 4365..4817 ms)
  5015.01ms  started t-002 "Track B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-500ms source=44100/2
+ 5015.01ms  state recording
  5015.01ms  take t-002 "Track B" start=199111(4514.99ms) length=132300(3000ms)
  9015.01ms  > player Stopped pos=-1 (ring at 397562)
  9015.01ms  state waiting
  9015.01ms  state idle
  9015.01ms  take none
 --- jobs
-job t-001 "Track A" played=177053(4014.81ms) length=176400(4000ms) wav=177053 crc=aa35b8fb
+job t-001 "Track A" played=169777(3849.82ms) length=176400(4000ms) wav=169777 crc=2bd75078
 job t-002 "Track B" played=154872(3511.84ms) length=132300(3000ms) wav=154872 crc=44925533
 --- end: idle, 0 skipped, 0 ads, 0 overruns

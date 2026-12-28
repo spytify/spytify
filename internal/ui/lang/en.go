@@ -89,6 +89,7 @@ const (
 	WaitingNextTrack          = "Waiting for the next track to start."
 	NothingRecordedNotRunning = "Nothing is recorded while %s is not running."
 	NothingRecordedPaused     = "Nothing is recorded while %s is paused: press play there."
+	RecordingMidway           = "Only part of this track is recorded: the player went on mid-way."
 	OnlySilenceHeard          = "Spytify hears only silence from %s."
 	SessionTotals             = "%d saved · %d skipped · %d ads · %s"
 )
@@ -113,11 +114,14 @@ const (
 
 // A track's chip in the session list, and why a track was skipped.
 const (
-	Recording        = "Recording"
-	Saving           = "Saving"
-	Saved            = "Saved"
-	Skipped          = "Skipped"
-	SkippedFor       = "Skipped: %s"
+	Recording  = "Recording"
+	Saving     = "Saving"
+	Saved      = "Saved"
+	Skipped    = "Skipped"
+	SkippedFor = "Skipped: %s"
+	// TooLateToKeep follows the reason of a take that could be kept and no
+	// longer can: only the last take cut short is held.
+	TooLateToKeep    = ", no longer kept"
 	SavedWith        = "Saved: %s"
 	NotSavedFor      = "Not saved: %s"
 	ReasonDuplicate  = "already recorded"
@@ -128,7 +132,6 @@ const (
 	ReasonLowQuality = "low quality"
 	ReasonSilent     = "only silence"
 	ReasonStopped    = "encoding stopped"
-	ReasonLatePause  = "pause told late"
 )
 
 // A take on its way to its file, in its chip: waiting behind another, the
@@ -175,7 +178,7 @@ const (
 	NoRecordingsYet = "No recordings yet"
 	LibraryEmpty    = "Recorded tracks land in %s."
 	TickAKind       = "Tick a kind of file to show."
-	NoTakesYet      = "None yet: Keep anyway saves takes cut short or in low quality; takes with a pause fade, a low volume or a mute are marked."
+	NoTakesYet      = "None yet: Keep anyway saves takes cut short or in low quality; takes with a low volume or a mute are marked."
 	OnlyTakes       = "Every file here is a take cut short, in low quality, or with a volume issue: a pause fade, a low volume or a mute."
 	NothingMatches  = `Nothing matches "%s".`
 	OneFile         = "1 file"

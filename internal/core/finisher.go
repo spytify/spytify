@@ -45,9 +45,6 @@ type finishJob struct {
 	// suffix ends a kept take's title tag and file name: " (partial)" or
 	// " (low quality)".
 	suffix string
-	// pauseFade is a take paused mid-track whose player faded out and in
-	// around the pause: its title tag and file name end in " (pause fade)".
-	pauseFade bool
 	// lowVolume is a take recorded while the player's own volume was
 	// under 100%: its title tag and file name end in " (low volume)".
 	lowVolume bool
@@ -171,9 +168,9 @@ func makeFinisher(values func() settings.Values, ff *encode.FFmpeg, emit func(st
 // session begins.
 const readingRecords = "reading the list of tracks recorded to the output folder"
 
-// flawed is a take saved with a mark, a pause fade, a low volume or a mute:
+// flawed is a take saved with a mark, a low volume or a mute:
 // it does not make its track recorded, which can still be recorded clean.
-func (j finishJob) flawed() bool { return j.pauseFade || j.lowVolume || j.muted }
+func (j finishJob) flawed() bool { return j.lowVolume || j.muted }
 
 // begin starts a session's counters, which its takes count in, and reads
 // the index of the output folder as it is now: the session may record to
@@ -718,13 +715,10 @@ func (f *finisher) takeNumber(t *take) bool {
 // there takes a suffix, skips the take or is replaced, as
 // recorder.duplicates says.
 func (f *finisher) pickName(t *take) bool {
-	// A kept take's suffix, a pause fade's, a low volume's and a mute's end
+	// A kept take's suffix, a low volume's and a mute's end
 	// its file name, wherever the template puts the title, and its title
 	// tag.
 	suffix := t.suffix
-	if t.pauseFade {
-		suffix += " (pause fade)"
-	}
 	if t.lowVolume {
 		suffix += " (low volume)"
 	}
@@ -965,7 +959,6 @@ func (f *finisher) save(t *take) {
 		TaggedBy:   t.tags.Source,
 		Timings:    t.timings,
 		Partial:    t.keep,
-		PauseFade:  t.pauseFade,
 		LowVolume:  t.lowVolume,
 		Muted:      t.muted,
 	})
