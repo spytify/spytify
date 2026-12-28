@@ -250,6 +250,42 @@ func (s *Session) tryStart(c *segment, force bool) {
 	s.announce(c)
 }
 
+// unheard says whether take c has played no sound from its start up to the
+// ring's end: none written, and none still to be. A ghost, a provisional
+// take, and one not announced or still waiting for its first sound, have
+// their own ways.
+func (s *Session) unheard(c *segment, at int64) bool {
+	if c.ghost || c.provisional || c.awaitStart || !c.announced || c.soundAt >= 0 || at < c.start {
+		return false
+	}
+	_, heard := s.ring.FirstAbove(max(c.start, c.drained), s.silenceDB, s.block)
+	return !heard
+}
+
+// takeAgain starts take c again at at, its item started over before any of
+// it was heard: it stays one take, whose start, and the end its length
+// gives, move there. What it wrote, silence alone, goes.
+func (s *Session) takeAgain(c *segment, info meta.TrackInfo, at int64) {
+	s.deps.log.Debugf("%q: none of it was heard, its take starts again at %d ms", info.Title, s.ring.Format().MsFromFrames(at))
+	if c.w != nil {
+		s.dropWriter(c)
+		w, err := s.tempWAV(c.id, c.format)
+		if err != nil {
+			c.reason = proto.SkipIncomplete
+			s.writeFailed(c, proto.ErrorTempFile, err)
+		} else {
+			c.w, c.opened = w, time.Now()
+		}
+	}
+	c.info, c.start, c.origin, c.drained, c.soundAt = info, at, at, at, -1
+	if info.LengthMs > 0 {
+		c.length, c.outlived = c.format.FramesFromMs(info.LengthMs), false
+	}
+	// Its silence is watched from here, as a track's from its start.
+	s.trackStarted, s.trackHeard = time.Now(), false
+	s.refreshState()
+}
+
 func (s *Session) newSegment(info meta.TrackInfo, start int64) *segment {
 	s.n++
 	f := s.ring.Format()
