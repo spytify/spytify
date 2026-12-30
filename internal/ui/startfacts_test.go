@@ -52,7 +52,7 @@ func TestTheStartFactsOfEachStart(t *testing.T) {
 	}{
 		{"no start", link.Start{Found: "none", Started: true}, nil},
 		{"found next to the app", link.Start{At: startedAt, Found: "next to the app"}, base},
-		// today: spytifyd's size, which PRIVACY.md does not list (issue draft T1).
+		// today: spytifyd's size, which PRIVACY.md does not list (#1111).
 		{"found on PATH, its size", link.Start{At: startedAt, Found: "PATH", ExeBytes: 9 << 20},
 			with(map[string]string{"start.found": "PATH", "start.exe_bytes": "9437184"})},
 		{"found nowhere", link.Start{At: startedAt, Found: "none", ExeBytes: 5},
@@ -72,7 +72,7 @@ func TestTheStartFactsOfEachStart(t *testing.T) {
 		// Only a start that ran has a stderr; the steps are read all the same.
 		{"a stderr, not started", link.Start{At: startedAt, Found: "next to the app", Stderr: slow},
 			with(map[string]string{"start.slow_steps": "records"})},
-		// today: why the last dial failed, which PRIVACY.md does not list (issue draft T1).
+		// today: why the last dial failed, which PRIVACY.md does not list (#1111).
 		{"in the temporary folder, its socket there, the dial refused",
 			link.Start{At: startedAt, Found: "next to the app", InTemp: true, SocketExists: true, DialErr: "connect: connection refused"},
 			with(map[string]string{"start.in_temp": "true", "start.socket_exists": "true", "start.dial_error": "connect: connection refused"})},
@@ -242,7 +242,7 @@ func TestLogSinceKeepsTheLinesOfTheStart(t *testing.T) {
 		{name: "a time with no zone", log: "2026-12-30T10:00:00 info  a\n", ok: true},
 		{name: "CRLF", log: old + "\r\n" + logStamp(0, "info  a") + "\r\n", want: logStamp(0, "info  a") + "\r\n", ok: true},
 		{name: "longer than 64 KiB", log: filler(80<<10) + logStamp(0, "info  a") + "\n", want: logStamp(0, "info  a") + "\n", ok: true},
-		// today: a line that starts the last 64 KiB is left out as if it were cut (issue draft T3).
+		// today: a line that starts the last 64 KiB is left out as if it were cut (#1113).
 		{name: "a line that starts the last 64 KiB", log: old + "\n" + logStamp(0, "info  first") + "\n" + logStamp(0, "info  second") + "\n" + filler(most-len(logStamp(0, "info  first")+"\n"+logStamp(0, "info  second")+"\n")),
 			want: logStamp(0, "info  second") + "\n" + filler(most-len(logStamp(0, "info  first")+"\n"+logStamp(0, "info  second")+"\n")), ok: true},
 	} {
@@ -284,7 +284,7 @@ func TestLastLinesKeepsTheEndOfAText(t *testing.T) {
 		{"aé", 5, 2, "é"},
 		{"aéb", 5, 2, "b"},
 		{"abc€", 5, 3, "€"},
-		// today: with no character starting in the last max bytes, all of it, over max (issue draft T4).
+		// today: with no character starting in the last max bytes, all of it, over max (#1114).
 		{"aé", 5, 1, "aé"},
 		{"abc€", 5, 2, "abc€"},
 		{"a" + strings.Repeat("\x80", 1500), 5, 1000, "a" + strings.Repeat("\x80", 1500)},

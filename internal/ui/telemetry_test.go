@@ -553,7 +553,7 @@ func TestTheTrackerTurnsEachEventIntoBreadcrumbsAndCounts(t *testing.T) {
 		{"player", "not running", ""},
 		// today: a track's length, its format, whether it was tagged and a
 		// setting's new value, where PRIVACY.md says "the steps and clicks
-		// that led there" (issue draft T2).
+		// that led there" (#1112).
 		{"track", "started", `{"length_s":200}`},
 		{"track", "started", `{"length_s":0}`},
 		{"track", "saved", `{"format":"flac","tagged":true}`},
@@ -828,7 +828,7 @@ func TestTheLaunchReportOfEachWayToARecorder(t *testing.T) {
 			l := launchLog(t, srv)
 			// today: auto_started, and every check's facts, the player heard
 			// check's too, where PRIVACY.md lists only the output folder's
-			// for each launch (issue draft T1).
+			// for each launch (#1111).
 			for k, want := range map[string]string{
 				"ready": "true", "auto_started": c.auto, "software_opengl": fmt.Sprint(c.software),
 				"failing": `["ffmpeg found","player heard"]`, "advice": `["encoder"]`,
