@@ -63,3 +63,12 @@ func parseMetadata(s string) map[string]string {
 	end()
 	return tags
 }
+
+// Tags are a file's tags, as tag.Embedded gives them.
+type Tags struct {
+	// Metadata are ffmpeg's -metadata name=value pairs.
+	Metadata []string
+	// Cover is a picture to attach, of type CoverMIME; nil for none.
+	Cover     []byte
+	CoverMIME string
+}
