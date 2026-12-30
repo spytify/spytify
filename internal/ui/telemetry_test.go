@@ -1,11 +1,15 @@
 package ui
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -381,5 +385,480 @@ func TestTheLaunchSaysWhereTheAppRunsFrom(t *testing.T) {
 	}
 	if l.Attrs["exe.known"] == "" || l.Attrs["exe.cloud"] == "" {
 		t.Errorf("launch %v", l.Attrs)
+	}
+}
+
+// The tests below pin, input by input, what the app's half of the bug
+// tracker sends today: the tracker's breadcrumbs, counts, steps and
+// timings for each recorder event, the notes of what the user did, and
+// the launch report.
+
+// trackerApp is an app with its bug tracker on, connected to a recorder
+// whose checks pass, reporting to a fake Sentry.
+func trackerApp(t *testing.T) (*App, *fakesentry.Server) {
+	t.Helper()
+	srv := fakesentry.New(t)
+	a, m := privacyApp(t, srv, true)
+	connect(t, a, m, true)
+	return a, srv
+}
+
+// crumb is a breadcrumb as it left: its category, message and data as
+// JSON, "" for none.
+type crumb struct{ category, message, data string }
+
+// crumbsOf are the breadcrumbs of the event ev of the categories given.
+func crumbsOf(ev map[string]any, categories ...string) []crumb {
+	list, _ := ev["breadcrumbs"].([]any)
+	var out []crumb
+	for _, c := range list {
+		m, _ := c.(map[string]any)
+		category, _ := m["category"].(string)
+		if !slices.Contains(categories, category) {
+			continue
+		}
+		message, _ := m["message"].(string)
+		var data string
+		if d, ok := m["data"].(map[string]any); ok && len(d) > 0 {
+			b, _ := json.Marshal(d)
+			data = string(b)
+		}
+		out = append(out, crumb{category, message, data})
+	}
+	return out
+}
+
+// stepsOf are the steps the bug tracker sent, sorted.
+func stepsOf(srv *fakesentry.Server) []string {
+	var steps []string
+	for _, l := range srv.Logs() {
+		if l.Body == "step" {
+			steps = append(steps, l.Attrs["step"])
+		}
+	}
+	sort.Strings(steps)
+	return steps
+}
+
+// metricsOf are the metric samples sent, as "name type value attrs",
+// sorted: the attributes the app gives, not the system nor those Sentry's
+// SDK adds to every sample.
+func metricsOf(srv *fakesentry.Server) []string {
+	var out []string
+	for _, m := range srv.Metrics() {
+		attrs := maps.Clone(m.Attrs)
+		maps.DeleteFunc(attrs, func(k, _ string) bool { return k == "os" || k == "user.id" || strings.HasPrefix(k, "sentry.") })
+		b, _ := json.Marshal(attrs)
+		out = append(out, fmt.Sprintf("%s %s %v %s", m.Name, m.Type, m.Value, b))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// transactions are the timings sent named name.
+func transactions(srv *fakesentry.Server, name string) []map[string]any {
+	var out []map[string]any
+	for _, it := range srv.Items("transaction") {
+		if tx := it.JSON(); tx["transaction"] == name {
+			out = append(out, tx)
+		}
+	}
+	return out
+}
+
+// timeOf reads a timestamp as Sentry's SDK writes it: an RFC 3339 string,
+// or seconds since 1970.
+func timeOf(t *testing.T, v any) time.Time {
+	t.Helper()
+	switch v := v.(type) {
+	case string:
+		at, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	case float64:
+		sec := int64(v)
+		return time.Unix(sec, int64((v-float64(sec))*1e9))
+	}
+	t.Fatalf("timestamp %#v", v)
+	return time.Time{}
+}
+
+// spansOf are a timing's spans as "op from-to", in milliseconds from the
+// timing's start, and its length.
+func spansOf(t *testing.T, tx map[string]any) (spans []string, length int64) {
+	t.Helper()
+	start := timeOf(t, tx["start_timestamp"])
+	list, _ := tx["spans"].([]any)
+	for _, s := range list {
+		sp := s.(map[string]any)
+		spans = append(spans, fmt.Sprintf("%s %d-%d", sp["op"],
+			timeOf(t, sp["start_timestamp"]).Sub(start).Milliseconds(), timeOf(t, sp["timestamp"]).Sub(start).Milliseconds()))
+	}
+	return spans, timeOf(t, tx["timestamp"]).Sub(start).Milliseconds()
+}
+
+// The tracker leaves a breadcrumb per recorder event it knows, its data
+// naming no track, and nothing for one it cannot read or does not know.
+// The first sound over -60 dBFS is a step, as the first track saved, not
+// kept; each track saved, kept or skipped is counted, each cut measured,
+// each save with its timings timed; an error is reported only for the
+// codes worth it.
+func TestTheTrackerTurnsEachEventIntoBreadcrumbsAndCounts(t *testing.T) {
+	a, srv := trackerApp(t)
+	unread := func(method string) proto.Event { return proto.Event{Method: method, Params: json.RawMessage(`[1]`)} }
+	for _, ev := range []proto.Event{
+		unread(proto.EventLevel),
+		event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -70}),
+		event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -60}),
+		event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -12}),
+		event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -3}),
+		unread(proto.EventSessionState),
+		event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}),
+		unread(proto.EventTargetState),
+		event(t, proto.EventTargetState, proto.TargetStateEvent{Running: true}),
+		event(t, proto.EventTargetState, proto.TargetStateEvent{Running: false}),
+		unread(proto.EventTrackStarted),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-1", Artist: "Neon Harbor", Title: "Midnight Ferry", LengthMs: 200999}}),
+		event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-2", LengthMs: 999},
+			Cut: &proto.TrackCut{Kind: "boundary", By: "silence", OffsetMs: -480}}),
+		unread(proto.EventTrackFinished),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-1", Path: "/music/Neon Harbor - Midnight Ferry.flac", Tagged: true,
+			Timings: &proto.FinishTimings{Format: "flac", EncodeMs: 900, TotalMs: 1000}}),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-2", Partial: true, Timings: &proto.FinishTimings{Format: "mp3", TotalMs: 10}}),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-3", Partial: true}),
+		event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-4"}),
+		unread(proto.EventTrackSkipped),
+		event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-5", Reason: proto.SkipAd}),
+		unread(proto.EventSettingsChanged),
+		event(t, proto.EventSettingsChanged, proto.SettingsValues{Values: map[string]any{"encode.format": "flac"}}),
+		event(t, proto.EventSettingsChanged, proto.SettingsValues{Values: map[string]any{"output.dir": `C:\Users\listener\Music`}}),
+		event(t, proto.EventSettingsChanged, proto.SettingsValues{Values: map[string]any{"recorder.trim_silence": true}}),
+		event(t, proto.EventSettingsChanged, proto.SettingsValues{Values: map[string]any{"encode.bitrate": 320}}),
+		event(t, proto.EventSettingsChanged, proto.SettingsValues{}),
+		event(t, proto.EventLog, proto.LogEvent{Level: "info", Msg: "saved Neon Harbor - Midnight Ferry"}),
+		event(t, proto.EventTrackKeepable, map[string]any{"id": "s-6"}),
+		unread(proto.EventError),
+		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorDiskFull, Msg: "only 10 MB free"}),
+		event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled, Msg: "No audio from the player for 10 s", Facts: map[string]string{"capture.waited_s": "10"}}),
+	} {
+		a.feedTracker(ev)
+	}
+	ev := reported(t, a, srv).JSON()
+	want := []crumb{
+		{"audio", "first sound", ""},
+		{"session", "recording", ""},
+		{"player", "running", ""},
+		{"player", "not running", ""},
+		// today: a track's length, its format, whether it was tagged and a
+		// setting's new value, where PRIVACY.md says "the steps and clicks
+		// that led there" (issue draft T2).
+		{"track", "started", `{"length_s":200}`},
+		{"track", "started", `{"length_s":0}`},
+		{"track", "saved", `{"format":"flac","tagged":true}`},
+		{"track", "kept", `{"format":"mp3","tagged":false}`},
+		{"track", "kept", `{"tagged":false}`},
+		{"track", "saved", `{"tagged":false}`},
+		{"track", "skipped", `{"reason":"ad"}`},
+		{"settings", "encode.format", `{"value":"flac"}`},
+		{"settings", "output.dir", `{"value":"changed"}`},
+		{"settings", "recorder.trim_silence", `{"value":true}`},
+		{"settings", "encode.bitrate", `{"value":320}`},
+		{"error", "disk_full", ""},
+		{"error", "capture_stalled", ""},
+	}
+	if got := crumbsOf(ev, "audio", "session", "player", "track", "settings", "error"); !slices.Equal(got, want) {
+		t.Errorf("breadcrumbs\n got %q\nwant %q", got, want)
+	}
+	contexts, _ := ev["contexts"].(map[string]any)
+	problem, _ := contexts["problem"].(map[string]any)
+	if ev["message"] != "blocked: capture_stalled" || problem["detail"] != "No audio from the player for 10 s" || problem["capture.waited_s"] != "10" {
+		t.Errorf("reported %v, problem %v", ev["message"], problem)
+	}
+	quiet(a, srv)
+	if n := len(srv.Items("event")); n != 1 {
+		t.Errorf("%d events, want the stall's alone", n)
+	}
+	if got, want := stepsOf(srv), []string{"first_audio", "first_saved", "ready"}; !slices.Equal(got, want) {
+		t.Errorf("steps %q, want %q", got, want)
+	}
+	if got, want := metricsOf(srv), []string{
+		`cut.offset distribution -480 {"by":"silence","kind":"boundary"}`,
+		`track.kept counter 1 {"format":"mp3"}`,
+		`track.kept counter 1 {}`,
+		`track.saved counter 1 {"format":"flac"}`,
+		`track.saved counter 1 {}`,
+		`track.skipped counter 1 {"reason":"ad"}`,
+	}; !slices.Equal(got, want) {
+		t.Errorf("metrics\n got %q\nwant %q", got, want)
+	}
+	if got := transactions(srv, "track.finish"); len(got) != 1 {
+		t.Errorf("%d saves timed, want 1", len(got))
+	} else if tags, _ := got[0]["tags"].(map[string]any); tags["format"] != "flac" {
+		t.Errorf("the save timed is %v", tags)
+	}
+}
+
+// Of the recorder's errors, these alone are reported: not a full disk,
+// a poor device, a low volume, a full counter, a silence or no media
+// session, which are the user's to fix or are reported otherwise.
+func TestTheRecorderErrorsWorthAReport(t *testing.T) {
+	a, srv := trackerApp(t)
+	reportable := []proto.ErrorCode{proto.ErrorCaptureStalled, proto.ErrorRingOverflow, proto.ErrorWrite, proto.ErrorTempFile,
+		proto.ErrorOutputDir, proto.ErrorRead, proto.ErrorEncode, proto.ErrorRename, proto.ErrorNoTimeline}
+	quietCodes := []proto.ErrorCode{proto.ErrorDiskFull, proto.ErrorCaptureSilent, proto.ErrorCaptureLowQuality, proto.ErrorPlayerVolumeLow,
+		proto.ErrorCounterFull, proto.ErrorNoMediaSession, "some_new_code"}
+	if got := slices.Sorted(maps.Keys(problemCodes)); !slices.Equal(got, slices.Sorted(slices.Values(reportable))) {
+		t.Errorf("problemCodes %q", got)
+	}
+	for _, code := range slices.Concat(quietCodes, reportable) {
+		a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: code, Msg: "the message of " + string(code)}))
+	}
+	a.reports.Wait()
+	srv.Wait(t, "event", len(reportable))
+	quiet(a, srv)
+	var got []string
+	for _, it := range srv.Items("event") {
+		got = append(got, it.JSON()["message"].(string))
+	}
+	sort.Strings(got)
+	var want []string
+	for _, code := range reportable {
+		want = append(want, "blocked: "+string(code))
+	}
+	sort.Strings(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("reported\n got %q\nwant %q", got, want)
+	}
+}
+
+// With the bug tracker off, the tracker sends nothing and notes nothing,
+// not even that it heard the first sound.
+func TestTheTrackerIsQuietWhileOff(t *testing.T) {
+	srv := fakesentry.New(t)
+	a, m := privacyApp(t, srv, false)
+	connect(t, a, m, false)
+	a.feedTracker(event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -12}))
+	a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled}))
+	a.reports.Wait()
+	if a.heard {
+		t.Error("the first sound was noted with the bug tracker off")
+	}
+	if n := quiet(a, srv); n != 0 {
+		t.Errorf("%d requests with the bug tracker off", n)
+	}
+}
+
+// A setting's value leaves when it cannot hold a name or a path: a bool or
+// a number of the types JSON and Go give, or a string of 12 bytes at most
+// with no slash, backslash, tilde, brace or space. Any other is "changed".
+func TestSafeValueKeepsWhatHoldsNoNameOrPath(t *testing.T) {
+	for _, c := range []struct {
+		v, want any
+	}{
+		{true, true},
+		{false, false},
+		{3.5, 3.5},
+		{float64(320), float64(320)},
+		{7, 7},
+		{int64(-7), int64(-7)},
+		{int32(7), "changed"},
+		{uint(7), "changed"},
+		{float32(1.5), "changed"},
+		{nil, "changed"},
+		{"", ""},
+		{"flac", "flac"},
+		{"123456789012", "123456789012"},
+		{"1234567890123", "changed"},
+		{"artist/album", "changed"},
+		{"a/b", "changed"},
+		{`a\b`, "changed"},
+		{"~", "changed"},
+		{"{title}", "changed"},
+		{"a b", "changed"},
+		{", ", "changed"},
+		{"D:Music", "D:Music"},
+		{"über", "über"},
+		{"éééééé", "éééééé"},
+		{"ééééééé", "changed"},
+		{"a\tb", "a\tb"},
+		{[]any{"a"}, "changed"},
+		{map[string]any{"a": 1}, "changed"},
+	} {
+		got := safeValue(c.v)
+		if fmt.Sprintf("%T %v", got, got) != fmt.Sprintf("%T %v", c.want, c.want) {
+			t.Errorf("safeValue(%#v) = %#v, want %#v", c.v, got, c.want)
+		}
+	}
+}
+
+// The checks that fail are those that fail, but advice and the player not
+// running; the advice that fails is named apart, the player's included.
+func TestTheChecksThatFailAndTheAdvice(t *testing.T) {
+	checks := []proto.Check{
+		{Name: "passes", OK: true},
+		{Name: "fails", OK: false},
+		{Name: "advice that fails", OK: false, Advice: true},
+		{Name: "advice that passes", OK: true, Advice: true},
+		{Name: "player not running", ID: proto.CheckPlayerRunning, OK: false},
+		{Name: "player not running, advice", ID: proto.CheckPlayerRunning, OK: false, Advice: true},
+		{Name: "fails too", ID: proto.CheckFFmpeg, OK: false},
+	}
+	if got, want := failingNames(checks), []string{"fails", "fails too"}; !slices.Equal(got, want) {
+		t.Errorf("failing %q, want %q", got, want)
+	}
+	if got, want := adviceNames(checks), []string{"advice that fails", "player not running, advice"}; !slices.Equal(got, want) {
+		t.Errorf("advice %q, want %q", got, want)
+	}
+	if failingNames(nil) != nil || adviceNames(nil) != nil {
+		t.Error("names with no checks")
+	}
+}
+
+// measureFinish times a save from its total before now, each step that
+// took any time one after the other from the start, even past the end.
+func TestMeasureFinishTimesEachStepOfASave(t *testing.T) {
+	a, srv := trackerApp(t)
+	cases := map[string]struct {
+		t      proto.FinishTimings
+		spans  []string
+		length int64
+	}{
+		"all":  {proto.FinishTimings{TotalMs: 1000, TrimMs: 100, CoverMs: 50, EncodeMs: 700, TagMs: 50}, []string{"trim 0-100", "cover 100-150", "encode 150-850", "tags 850-900"}, 1000},
+		"some": {proto.FinishTimings{TotalMs: 500, CoverMs: -5, EncodeMs: 400}, []string{"encode 0-400"}, 500},
+		"none": {proto.FinishTimings{}, nil, 0},
+		"over": {proto.FinishTimings{TotalMs: 100, EncodeMs: 300, TagMs: 20}, []string{"encode 0-300", "tags 300-320"}, 100},
+	}
+	for format, c := range cases {
+		c.t.Format = format
+		a.measureFinish(c.t)
+	}
+	a.tel.Flush(2 * time.Second)
+	eventually(t, "the saves were not all timed", func() bool { return len(transactions(srv, "track.finish")) >= len(cases) })
+	for _, tx := range transactions(srv, "track.finish") {
+		tags, _ := tx["tags"].(map[string]any)
+		format, _ := tags["format"].(string)
+		c, ok := cases[format]
+		if !ok {
+			t.Errorf("a save timed with tags %v", tags)
+			continue
+		}
+		if spans, length := spansOf(t, tx); !slices.Equal(spans, c.spans) || length != c.length {
+			t.Errorf("%s: spans %q over %d ms, want %q over %d ms", format, spans, length, c.spans, c.length)
+		}
+	}
+}
+
+// What the user did leaves a breadcrumb; Record is a step, once; a tab
+// shown, its name, none for an index out of the tabs.
+func TestTheNotesOfWhatTheUserDid(t *testing.T) {
+	a, srv := trackerApp(t)
+	a.noteAction("rescan the library")
+	a.noteAction("record")
+	a.noteAction("record")
+	a.noteTab(-1)
+	a.noteTab(len(a.tabs.Items))
+	a.noteTab(1)
+	a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled}))
+	ui := crumbsOf(reported(t, a, srv).JSON(), "ui")
+	want := []crumb{{"ui", "rescan the library", ""}, {"ui", "record", ""}, {"ui", "record", ""}, {"ui", "tab " + a.tabs.Items[1].Text, ""}}
+	if len(ui) < len(want) || !slices.Equal(ui[len(ui)-len(want):], want) {
+		t.Errorf("ui breadcrumbs %q, want them to end with %q", ui, want)
+	}
+	quiet(a, srv)
+	if got, want := stepsOf(srv), []string{"first_record", "ready"}; !slices.Equal(got, want) {
+		t.Errorf("steps %q, want %q", got, want)
+	}
+}
+
+// The launch report says the recorder got ready, how long it took, whether
+// the app started it, the checks that fail and the advice, whether the
+// window is drawn in software, and every check's facts; its timing has the
+// recorder's start, when the app started it and it answered after, and
+// the wait for its info, once it answered.
+func TestTheLaunchReportOfEachWayToARecorder(t *testing.T) {
+	const zero = -1
+	for _, c := range []struct {
+		name               string
+		started, connected time.Duration // after the launch; zero for none
+		software           bool
+		spans              []string
+		auto               string
+	}{
+		{name: "no start, no answer", started: zero, connected: zero, auto: "false"},
+		{name: "answered", started: zero, connected: 2 * time.Second, spans: []string{"recorder.info 2000-end"}, auto: "false"},
+		{name: "started, then answered", started: time.Second, connected: 3 * time.Second, software: true,
+			spans: []string{"recorder.start 1000-3000", "recorder.info 3000-end"}, auto: "true"},
+		{name: "answered before the start", started: 3 * time.Second, connected: time.Second, spans: []string{"recorder.info 1000-end"}, auto: "true"},
+		{name: "answered as it started", started: 2 * time.Second, connected: 2 * time.Second, spans: []string{"recorder.info 2000-end"}, auto: "true"},
+		{name: "started, no answer", started: time.Second, connected: zero, auto: "true"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := fakesentry.New(t)
+			a, m := privacyApp(t, srv, true)
+			// The bug tracker on, and no info yet: no launch report of its own.
+			m.SetConn(model.Connected, "")
+			values := defaults()
+			values[trackerKey] = true
+			m.SetSettings(values)
+			a.render()
+			if !a.tel.Enabled() {
+				t.Fatal("the bug tracker is off")
+			}
+			launch := time.Now().Add(-time.Minute)
+			a.launch = launchTrace{start: launch}
+			if c.started != zero {
+				a.launch.started = launch.Add(c.started)
+			}
+			if c.connected != zero {
+				a.launch.connected = launch.Add(c.connected)
+			}
+			a.opts.SoftwareOpenGL = c.software
+			s := a.last
+			s.Info.Checks = []proto.Check{
+				{ID: proto.CheckFFmpeg, Name: "ffmpeg found", Detail: "not on PATH"},
+				{Name: "encoder", OK: false, Advice: true},
+				{ID: proto.CheckOutputWritable, Name: "output folder writable", OK: true, Facts: map[string]string{"output.drive": "fixed"}},
+				{ID: proto.CheckPlayerHeard, Name: "player heard", Facts: map[string]string{"silence.waited_s": "30"}},
+			}
+			a.launchReady(s)
+			a.reports.Wait()
+			a.tel.Flush(2 * time.Second)
+			l := launchLog(t, srv)
+			// today: auto_started, and every check's facts, the player heard
+			// check's too, where PRIVACY.md lists only the output folder's
+			// for each launch (issue draft T1).
+			for k, want := range map[string]string{
+				"ready": "true", "auto_started": c.auto, "software_opengl": fmt.Sprint(c.software),
+				"failing": `["ffmpeg found","player heard"]`, "advice": `["encoder"]`,
+				"output.drive": "fixed", "silence.waited_s": "30",
+			} {
+				if l.Attrs[k] != want {
+					t.Errorf("launch %s = %q, want %q", k, l.Attrs[k], want)
+				}
+			}
+			if ms, err := time.ParseDuration(l.Attrs["ms"] + "ms"); err != nil || ms < time.Minute || ms > 2*time.Minute {
+				t.Errorf("launch ms %q", l.Attrs["ms"])
+			}
+			var tx map[string]any
+			eventually(t, "no launch timing", func() bool {
+				if got := transactions(srv, "launch"); len(got) == 1 {
+					tx = got[0]
+					return true
+				}
+				return false
+			})
+			spans, length := spansOf(t, tx)
+			for i, sp := range spans {
+				spans[i] = strings.Replace(sp, fmt.Sprintf("-%d", length), "-end", 1)
+			}
+			if !slices.Equal(spans, c.spans) || length < time.Minute.Milliseconds() {
+				t.Errorf("launch spans %q over %d ms, want %q", spans, length, c.spans)
+			}
+			if got := stepsOf(srv); !slices.Contains(got, "ready") {
+				t.Errorf("steps %q", got)
+			}
+		})
 	}
 }
