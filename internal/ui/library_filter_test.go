@@ -167,7 +167,7 @@ func TestTheLibraryCountSaysHowManyFilesShow(t *testing.T) {
 		{3, 3, "", ""},
 		{0, 0, "", ""},
 		{0, 0, "~/Spytify", "0 files in ~/Spytify"},
-		// today: "1 files", where the album headings say "1 file" (issue draft L2).
+		// today: "1 files", where the album headings say "1 file" (#1109).
 		{1, 1, "~/Spytify", "1 files in ~/Spytify"},
 		{3, 3, "~/Spytify", "3 files in ~/Spytify"},
 		{0, 3, "~/Spytify", "0 of 3 files in ~/Spytify"},

@@ -47,7 +47,7 @@ func TestScanAudioListsTheAudioFilesOfTheFolder(t *testing.T) {
 	want := []string{
 		".hidden.mp3",
 		filepath.Join("Artist", "Album", "k.flac"),
-		// today: a folder whose name ends in .flac is listed as a file (issue draft L3).
+		// today: a folder whose name ends in .flac is listed as a file (#1110).
 		"Live.flac",
 		filepath.Join("Live.flac", "j.mp3"),
 		"a.mp3", "b.FLAC", "c.M4a", "d.wav",

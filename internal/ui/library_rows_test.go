@@ -72,7 +72,7 @@ func TestALibraryRowShowsItsFileOrItsAlbum(t *testing.T) {
 		{file: true, lines: []string{"Playground Love", "Air"}},
 		{file: true, lines: []string{"Wait", "Air"}, badges: []string{lang.Partial, lang.Muted}},
 		{file: true, lines: []string{"Wait(partial)", "Air"}, badges: []string{lang.Partial}},
-		// today: the fourth mark has no badge (issue draft L1).
+		// today: the fourth mark has no badge (#1108).
 		{file: true, lines: []string{"Lune", "M83"}, badges: []string{lang.Partial, lang.PauseFade, lang.LowVolume}},
 		{file: true, lines: []string{"Intermission"}},
 		{file: true, lines: []string{"Midnight City", "M83"}},
