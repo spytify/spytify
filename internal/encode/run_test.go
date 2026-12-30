@@ -24,7 +24,7 @@ func TestARunThatDoesNotStart(t *testing.T) {
 		t.Fatalf("error %v (%T), want a RunError", err, err)
 	}
 	// today: the text ends with ": ", ffmpeg having written nothing
-	// (issue draft 1).
+	// (#1103).
 	if inner := re.Unwrap(); inner == nil || re.Error() != "what: "+inner.Error()+": " {
 		t.Errorf("text %q, want %q", re.Error(), "what: <why it did not start>: ")
 	}
@@ -175,8 +175,8 @@ func TestRunError(t *testing.T) {
 	if e.Error() != "ffmpeg: exit status 1: first\r\nsecond" || e.Unwrap() != cause || !errors.Is(e, cause) || e.Head != "first\nsecond" {
 		t.Errorf("%q, %v, head %q", e.Error(), e.Unwrap(), e.Head)
 	}
-	// today: with nothing from ffmpeg, the text ends with ": " (issue
-	// draft 1).
+	// today: with nothing from ffmpeg, the text ends with ": "
+	// (#1103).
 	if e := runError("ffmpeg", cause, " \n"); e.Error() != "ffmpeg: exit status 1: " || e.Head != "" {
 		t.Errorf("%q, head %q", e.Error(), e.Head)
 	}
@@ -230,7 +230,7 @@ func TestTail(t *testing.T) {
 			t.Errorf("%s: tail %q, want %q", c.name, got, c.want)
 		}
 	}
-	// today: the cut can leave half a character first (issue draft 2).
+	// today: the cut can leave half a character first (#1104).
 	if got := tail(strings.Repeat("é", 300) + "a"); utf8.ValidString(got) || len(got) != 603 {
 		t.Errorf("tail %q: want half an é after the dots, as today", got[:6])
 	}

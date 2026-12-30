@@ -291,7 +291,7 @@ func TestFindReadsTheVersionsFirstLine(t *testing.T) {
 		t.Errorf("an ffmpeg that fails: %v, %v; want missing only", f, err)
 	}
 	// today: ffmpeg's own words are not kept, where HasEncoder's error
-	// keeps its last line (issue draft 3).
+	// keeps its last line (#1105).
 	if want := "ffmpeg not found; install it or set SPYTIFY_FFMPEG: " + ff.Path + " -version: exit status 1"; err == nil || err.Error() != want {
 		t.Errorf("error %v, want %q", err, want)
 	}
@@ -378,7 +378,7 @@ func TestLastLine(t *testing.T) {
 		{"spaces", []byte("a\n  b  \n"), "b"},
 		{"200 bytes", []byte(strings.Repeat("x", 200)), strings.Repeat("x", 200)},
 		{"201 bytes", []byte(strings.Repeat("x", 201)), strings.Repeat("x", 200)},
-		// today: the cut can leave half a character last (issue draft 2).
+		// today: the cut can leave half a character last (#1104).
 		{"a character cut at 200 bytes", []byte(accents), accents[:200]},
 	} {
 		if got := lastLine(c.in); got != c.want {
