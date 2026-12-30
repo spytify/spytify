@@ -153,7 +153,7 @@ func replayTracker(t *testing.T, name string, steps []string) {
 // tracker turns the player's polls into what changed. Most cases start
 // with two polls: the first poll keeps neither its position's time nor
 // its report's date, so the clock measures from the second, and the
-// second sees the first's report as fresh (issue draft 1).
+// second sees the first's report as fresh (#1106).
 func TestTheTrackersRules(t *testing.T) {
 	// Item A, 200 s long, 100 s in, dated, then undated.
 	aDated := []string{
@@ -173,7 +173,7 @@ func TestTheTrackersRules(t *testing.T) {
 		{"the first poll of a player not running", []string{
 			"0 gone => track -:0@-1, Stopped@-1",
 			// today: the first poll keeps no status, so a player that
-			// appears stopped is said stopped again (issue draft 1).
+			// appears stopped is said stopped again (#1106).
 			"250 stopped - - => appeared, Stopped@-1",
 		}},
 		{"the first poll gives the item, the status and the volume", []string{
@@ -187,7 +187,7 @@ func TestTheTrackersRules(t *testing.T) {
 		}},
 		{"the first poll's position is not dated", []string{
 			"0 playing 10 A/200000 => track A:200000@10000, Playing@10000",
-			// today: a jump between the first two polls is no seek (issue draft 1).
+			// today: a jump between the first two polls is no seek (#1106).
 			"250 playing 90 A/200000 => ",
 			"500 playing 90.25 A/200000 => ",
 		}},
@@ -210,7 +210,7 @@ func TestTheTrackersRules(t *testing.T) {
 		{"the first poll's report is fresh again at the second", []string{
 			"0 playing 10 A/200000 rep=0@10 => track A:200000@10000, Playing@10000",
 			// The same report's date with another position: made up.
-			// today: the first poll keeps no report's date (issue draft 1).
+			// today: the first poll keeps no report's date (#1106).
 			"250 playing 30 A/200000 rep=0@30 => seek A@30000",
 		}},
 		{"a report seen again is not fresh", []string{

@@ -329,7 +329,7 @@ func TestTheMPRISPlayerBackUnread(t *testing.T) {
 			{Kind: StatusChanged, Status: Stopped, PositionMs: -1},
 		}},
 		// today: the item it had before it went is not said again, though
-		// the last item said is none (issue draft 2).
+		// the last item said is none (#1107).
 		{"the same item playing", propsBy(":1.43", mprisPlayer, playing), []Event{
 			{Kind: StatusChanged, Status: Playing, PositionMs: -1},
 		}},
