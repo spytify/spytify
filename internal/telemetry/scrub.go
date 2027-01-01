@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"cmp"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -199,9 +200,15 @@ func (c *Client) beforeSend(ev *sentry.Event, _ *sentry.EventHint) (out *sentry.
 		th.Name = s.String(th.Name)
 		frames(th.Stacktrace)
 	}
-	for _, b := range ev.Breadcrumbs {
-		c.beforeBreadcrumb(b, nil)
+	// The breadcrumbs are the scope's: every event sent from it holds the
+	// same ones, and another may be scrubbed or sent at this moment.
+	// Scrubbing writes copies, never theirs.
+	crumbs := make([]*sentry.Breadcrumb, len(ev.Breadcrumbs))
+	for i, b := range ev.Breadcrumbs {
+		crumbs[i] = copyBreadcrumb(b)
+		c.beforeBreadcrumb(crumbs[i], nil)
 	}
+	ev.Breadcrumbs = crumbs
 	for k, v := range ev.Tags {
 		ev.Tags[k] = s.String(v)
 	}
@@ -216,6 +223,16 @@ func (c *Client) beforeSend(ev *sentry.Event, _ *sentry.EventHint) (out *sentry.
 		sp.Description = s.String(sp.Description)
 	}
 	return ev
+}
+
+// copyBreadcrumb is b with a Data of its own.
+func copyBreadcrumb(b *sentry.Breadcrumb) *sentry.Breadcrumb {
+	if b == nil {
+		return nil
+	}
+	cp := *b
+	cp.Data = maps.Clone(b.Data)
+	return &cp
 }
 
 func (c *Client) beforeBreadcrumb(b *sentry.Breadcrumb, _ *sentry.BreadcrumbHint) (out *sentry.Breadcrumb) {
