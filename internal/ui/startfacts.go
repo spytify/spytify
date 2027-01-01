@@ -135,13 +135,16 @@ func logSince(path string, since time.Time) (string, bool) {
 	if fi, err := f.Stat(); err == nil && fi.Size() > most {
 		from = fi.Size() - most
 	}
-	b, err := io.ReadAll(io.NewSectionReader(f, from, most))
+	// With the byte before the 64 KiB, a newline when their first line is
+	// whole.
+	before := min(from, 1)
+	b, err := io.ReadAll(io.NewSectionReader(f, from-before, before+most))
 	if err != nil {
 		return "", false
 	}
 	lines := strings.Split(string(b), "\n")
-	if from > 0 {
-		// The first line read is cut.
+	if before > 0 {
+		// Up to that newline, or the part of a line the 64 KiB cut.
 		lines = lines[1:]
 	}
 	for i, l := range lines {
@@ -153,19 +156,23 @@ func logSince(path string, since time.Time) (string, bool) {
 	return "", true
 }
 
-// lastLines are the last n lines of s, their end kept to max bytes.
+// lastLines are the last n lines of s, their end kept to max bytes from
+// where a character starts: none when no character starts in them.
 func lastLines(s string, n, max int) string {
 	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")), "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
 	s = strings.Join(lines, "\n")
-	for cut := len(s) - max; cut > 0 && cut < len(s); cut++ {
+	if len(s) <= max {
+		return s
+	}
+	for cut := len(s) - max; cut < len(s); cut++ {
 		if utf8.RuneStart(s[cut]) {
 			return s[cut:]
 		}
 	}
-	return s
+	return ""
 }
 
 func startErrorKind(err error) string {

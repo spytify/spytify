@@ -207,13 +207,14 @@ func TestBesideTextNamesTheProgramsBesideTheApp(t *testing.T) {
 }
 
 // logSince is the log from its first line written at since or later on,
-// read from its last 64 KiB, whose first line, cut, is left out; ok is
-// false when it cannot be read.
+// read from its last 64 KiB, whose first line is left out when they cut
+// it; ok is false when it cannot be read.
 func TestLogSinceKeepsTheLinesOfTheStart(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "spytifyd.log")
 	old := logStamp(-time.Second, "info  saved Air - Playground Love")
 	const most = 64 << 10
+	first, second := logStamp(0, "info  first")+"\n", logStamp(0, "info  second")+"\n"
 	// filler is n bytes of old lines, the last one ending in a newline.
 	filler := func(n int) string {
 		var b strings.Builder
@@ -242,9 +243,16 @@ func TestLogSinceKeepsTheLinesOfTheStart(t *testing.T) {
 		{name: "a time with no zone", log: "2026-12-30T10:00:00 info  a\n", ok: true},
 		{name: "CRLF", log: old + "\r\n" + logStamp(0, "info  a") + "\r\n", want: logStamp(0, "info  a") + "\r\n", ok: true},
 		{name: "longer than 64 KiB", log: filler(80<<10) + logStamp(0, "info  a") + "\n", want: logStamp(0, "info  a") + "\n", ok: true},
-		// today: a line that starts the last 64 KiB is left out as if it were cut (#1113).
-		{name: "a line that starts the last 64 KiB", log: old + "\n" + logStamp(0, "info  first") + "\n" + logStamp(0, "info  second") + "\n" + filler(most-len(logStamp(0, "info  first")+"\n"+logStamp(0, "info  second")+"\n")),
-			want: logStamp(0, "info  second") + "\n" + filler(most-len(logStamp(0, "info  first")+"\n"+logStamp(0, "info  second")+"\n")), ok: true},
+		// The byte before the 64 KiB is a newline: their first line is whole (#1113).
+		{name: "a line that starts the last 64 KiB", log: old + "\n" + first + second + filler(most-len(first+second)),
+			want: first + second + filler(most-len(first+second)), ok: true},
+		{name: "a line that starts the log, 64 KiB and a byte long", log: "\n" + first + second + filler(most-len(first+second)),
+			want: first + second + filler(most-len(first+second)), ok: true},
+		// The 64 KiB begin a byte into a line: it is cut, and left out.
+		{name: "a line that the last 64 KiB cut", log: old + "\n" + first + second + filler(most-len(first+second)+1),
+			want: second + filler(most-len(first+second)+1), ok: true},
+		{name: "a CRLF that the last 64 KiB cut", log: old + "\r\n" + first + second + filler(most-len(first+second)-1),
+			want: first + second + filler(most-len(first+second)-1), ok: true},
 	} {
 		os.Remove(path)
 		if c.log != "" {
@@ -264,7 +272,8 @@ func TestLogSinceKeepsTheLinesOfTheStart(t *testing.T) {
 }
 
 // lastLines is the last n lines of a text, CRLF made LF and its ends
-// trimmed, then its last max bytes, cut where a character starts.
+// trimmed, then its last max bytes, cut where a character starts: never
+// more than max bytes.
 func TestLastLinesKeepsTheEndOfAText(t *testing.T) {
 	for _, c := range []struct {
 		s      string
@@ -284,10 +293,12 @@ func TestLastLinesKeepsTheEndOfAText(t *testing.T) {
 		{"aé", 5, 2, "é"},
 		{"aéb", 5, 2, "b"},
 		{"abc€", 5, 3, "€"},
-		// today: with no character starting in the last max bytes, all of it, over max (#1114).
-		{"aé", 5, 1, "aé"},
-		{"abc€", 5, 2, "abc€"},
-		{"a" + strings.Repeat("\x80", 1500), 5, 1000, "a" + strings.Repeat("\x80", 1500)},
+		// With no character starting in the last max bytes, none of it (#1114).
+		{"aé", 5, 1, ""},
+		{"abc€", 5, 2, ""},
+		{"a" + strings.Repeat("\x80", 1500), 5, 1000, ""},
+		{"a" + strings.Repeat("\x80", 999) + "b", 5, 1000, "b"},
+		{"a", 5, 0, ""},
 	} {
 		if got := lastLines(c.s, c.n, c.max); got != c.want {
 			t.Errorf("lastLines(%q, %d, %d) = %q, want %q", c.s, c.n, c.max, got, c.want)
