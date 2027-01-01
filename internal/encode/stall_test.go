@@ -17,9 +17,11 @@ import (
 // SPYTIFY_FAKE_FFMPEG, it hangs without a word, or moves slowly or quickly
 // through the audio, reporting its position as ffmpeg's -progress does.
 // A quick loudness pass ends with loudnorm's report. "version" answers
-// -version with the path it was started by.
+// -version with the path it was started by. "script" is scriptedFFmpeg.
 func TestMain(m *testing.M) {
 	switch os.Getenv("SPYTIFY_FAKE_FFMPEG") {
+	case "script":
+		os.Exit(scriptedFFmpeg())
 	case "version":
 		fmt.Println("ffmpeg version at " + os.Args[0])
 		os.Exit(0)

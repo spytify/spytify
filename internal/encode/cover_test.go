@@ -3,11 +3,14 @@ package encode
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spytify/spytify/internal/testkit"
@@ -50,5 +53,26 @@ func TestCoverComesOutAsStored(t *testing.T) {
 	}
 	if _, err := f.Cover(context.Background(), bare); err == nil {
 		t.Fatal("a file without art gave a cover")
+	}
+}
+
+// Characterization: the cover file Encode writes for ffmpeg, beside the
+// input, named for its type.
+func TestCoverFile(t *testing.T) {
+	dir := t.TempDir()
+	for mime, ext := range map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".jpg", "": ".jpg", "IMAGE/PNG": ".jpg"} {
+		path, err := coverFile(dir, []byte(mime+" data"), mime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Dir(path) != dir || !strings.HasPrefix(filepath.Base(path), ".cover-") || filepath.Ext(path) != ext {
+			t.Errorf("%q: %s, want %s/.cover-*%s", mime, path, dir, ext)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != mime+" data" {
+			t.Errorf("%q: %s holds %q, %v", mime, path, b, err)
+		}
+	}
+	if path, err := coverFile(filepath.Join(dir, "gone"), []byte("x"), "image/png"); path != "" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("in a folder that is gone: %q, %v", path, err)
 	}
 }
