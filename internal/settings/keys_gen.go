@@ -81,6 +81,8 @@ var (
 	RecorderPauseOnDiskFull = Key{"recorder.pause_on_disk_full"}
 	// PlayerMuteOutput is player.mute_output, "Mute the player on this computer while recording (macOS, Linux)" in Settings.
 	PlayerMuteOutput = Key{"player.mute_output"}
+	// DebugMediaSessionCapture is debug.media_session_capture, "Capture what the player tells Windows (Windows)" in Settings.
+	DebugMediaSessionCapture = Key{"debug.media_session_capture"}
 
 	// RecorderMuteAds is recorder.mute_ads, "Mute ads" in Settings.
 	RecorderMuteAds = Key{"recorder.mute_ads"}

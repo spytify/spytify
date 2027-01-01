@@ -25,6 +25,7 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 	}
 	m := meta.NewSMTC()
 	m.Logf = b.logf
+	m.Capture = b.SessionCapture
 	m.Running = func() bool { _, ok := target.FindProcess(t); return ok }
 	m.Target(t)
 	if helper, err := capture.FindTapHelper(b.TapHelper); err == nil {

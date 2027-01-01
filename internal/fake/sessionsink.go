@@ -36,6 +36,8 @@ type sessionSink struct {
 	now, next time.Time
 	open      bool
 	shown     shown
+	// replay, when the block has a capture, gives the reads.
+	replay *replay
 }
 
 // shown is what the session shows: what a read of it gives.
@@ -60,7 +62,8 @@ func newSessionSink(inner Sink, tl *Timeline) *sessionSink {
 	return &sessionSink{
 		inner: inner, b: *tl.session,
 		rep: rep, watch: meta.NewSessionWatch(),
-		now: sessionEpoch, next: sessionEpoch,
+		replay: tl.replay,
+		now:    sessionEpoch, next: sessionEpoch,
 	}
 }
 
@@ -187,6 +190,9 @@ func (s *sessionSink) show(reports []SessionReport, at time.Time) {
 
 // read is what a read of the session gives at t: nil when there is none.
 func (s *sessionSink) read(t time.Time) *meta.SessionRead {
+	if s.replay != nil {
+		return s.replay.at(t)
+	}
 	if !s.open {
 		return nil
 	}

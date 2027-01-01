@@ -143,6 +143,13 @@ go test -race -timeout 20m ./...    # unit tests, the fake-player scenarios, the
   go run ./internal/tools/gate1 export -dir ~/Gate1   # then play them, recording to WAV or FLAC with normalize off
   go run ./internal/tools/gate1 check -dir ~/Gate1 -out ~/Spytify
   ```
+- **The real player's media session.** A recording bug is proven on the real player, not on a fake one: the fake players tell their media session by a recipe (a title 150 ms late, a report every 4.5 s), and the player does things no recipe had, such as an ad renamed in place to the next track's title (#1132). On Windows, with `debug.media_session_capture` on (Settings, Advanced), the recorder writes each read of the player's media session that differs from the one before to `media-session.jsonl`, next to `spytifyd.log`: when the read answered, the status, the position and when the player dated it, the length, the title, artists, album and track number, or why the read gave nothing. Each cover it reads is a line with its size, and the picture is in `media-session-covers`. The file starts over at 16 MB, its lines kept in `media-session.1.jsonl`. Nothing sends it anywhere. Once a bug is proven, its regression test is a timeline made from that capture:
+
+  ```sh
+  go run ./internal/tools/sessiontimeline -capture media-session.jsonl -out testdata/timelines -name ad-renamed -from 2027-01-01T16:52:00-05:00 -to 2027-01-01T16:53:00-05:00 -standin-covers
+  ```
+
+  It writes `ad-renamed.json` and `ad-renamed.capture.jsonl`. The timeline's `"media_session": {"capture": …}` has the in-recorder fake player give the captured reads as they were, at the same times of the audio, in place of its own reports. Its items are the audio the reads tell of: each item lasts from the start the player dated to the next item's start, an item renamed in place stays one item, and a pause or a seek is kept where the position says. Each item's art is the cover the player gave for it. Without `-standin-covers`, the real covers are copied, for a local proof only. A committed timeline takes stand-ins of the same size and format, because a real cover is someone's artwork and an ad's shows the player's name. Write the items' kinds and the timeline's `expect` yourself. `cmd/fakeplayer` plays the items and ignores the capture: Windows dates what a session is told itself.
 
 ## Releases
 

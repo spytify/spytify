@@ -50,6 +50,9 @@ type Timeline struct {
 	// tells its media session what it plays as the block says, and the
 	// recorder hears it through the Windows watch (sessionSink).
 	session *Behavior
+	// replay is the block's capture, played in place of its reports; nil
+	// without one.
+	replay *replay
 
 	dir string
 }
@@ -168,6 +171,15 @@ func Load(path string) (*Timeline, error) {
 		return nil, err
 	}
 	tl.dir = dir
+	if tl.session != nil && tl.session.Capture != "" {
+		capture := tl.session.Capture
+		if !filepath.IsAbs(capture) {
+			capture = filepath.Join(dir, capture)
+		}
+		if tl.replay, err = loadReplay(capture, tl.session.CaptureFromMs); err != nil {
+			return nil, err
+		}
+	}
 	return &tl, tl.validate()
 }
 

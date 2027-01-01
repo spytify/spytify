@@ -48,6 +48,7 @@ var SettingTexts = map[string]Setting{
 	"recorder.target_lufs":             {Label: "Target loudness (LUFS)"},
 	"recorder.pause_on_disk_full":      {Label: "Pause player when disk is full"},
 	"player.mute_output":               {Label: "Mute the player on this computer while recording (macOS, Linux)", Note: "The files are recorded as usual; only the speakers stay silent."},
+	"debug.media_session_capture":      {Label: "Capture what the player tells Windows (Windows)", Note: "For a bug report: each change, with its covers, goes to media-session.jsonl next to the log. It stays on this computer."},
 	"recorder.mute_ads":                {Label: "Mute ads"},
 	"recorder.skip_short_untitled":     {Label: "Treat items shorter than N seconds with no album as ads (0 = off)", Note: "Podcast episodes are always recorded; 0 records short clips too."},
 	"privacy.bug_tracker":              {Label: TrackerSwitch},
