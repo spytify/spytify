@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/spytify/spytify/internal/meta"
+	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/tag"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -269,6 +270,9 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 	// the last one is not this one's.
 	s.trackStarted, s.trackHeard = time.Now(), false
 	s.pend = s.plan(s.ring, s.cur, info, at, restart, s.status == meta.Paused)
+	if v := s.deps.values(); v.Bool(settings.RecorderMuteAds) && isAd(info, v) {
+		s.deps.log.Debugf("%q is an ad, named at %d ms", info.Title, s.ring.Format().MsFromFrames(at))
+	}
 }
 
 func (s *Session) onStatus(st meta.Status, positionMs, at int64, first bool) {

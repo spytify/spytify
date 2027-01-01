@@ -306,12 +306,18 @@ func (s *Session) newSegment(info meta.TrackInfo, start int64) *segment {
 	return seg
 }
 
+// isAd tells whether item info is an ad: the player says so, or it is
+// short and has no album (recorder.skip_short_untitled).
+func isAd(info meta.TrackInfo, v settings.Values) bool {
+	short := v.Int(settings.RecorderSkipShortUntitled)
+	return info.IsAdvert() || (short > 0 && info.LengthMs > 0 && info.LengthMs < short*1000 && info.Album == "")
+}
+
 // classify decides whether a segment is recorded, and opens its temp file.
 func (s *Session) classify(seg *segment) {
 	v := s.deps.values()
 	seg.reason, seg.recorded = "", recordedFile{}
-	short := v.Int(settings.RecorderSkipShortUntitled)
-	if seg.info.IsAdvert() || (short > 0 && seg.info.LengthMs > 0 && seg.info.LengthMs < short*1000 && seg.info.Album == "") {
+	if isAd(seg.info, v) {
 		seg.reason = proto.SkipAd
 	}
 	if seg.reason == "" && v.Duplicates() == settings.DuplicatesSkip {
