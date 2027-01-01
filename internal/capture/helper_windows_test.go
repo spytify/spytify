@@ -3,7 +3,6 @@ package capture
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -131,38 +130,6 @@ func fakeTap(mode string) int {
 // missing.
 func standInArgs(target.Target) ([]string, bool) { return []string{"-test.run=^$"}, true }
 
-// linkTestBinary puts the test binary at path, as spytify-tap.exe: a hard
-// link to it rather than a copy (#1116). A copy is a new program, written
-// by the test, that an antivirus may run in a sandbox: Avast's AutoSandbox
-// did so in each run of TestAHelperThatCannotStartSaysWhy that got no
-// header in 10 s. The link is the file go test wrote and started, and it
-// appears whole, where a run started during a copy finds the file in use.
-// On a volume without hard links, it copies.
-func linkTestBinary(t *testing.T, path string) {
-	t.Helper()
-	err := os.Link(os.Args[0], path)
-	if err == nil {
-		return
-	}
-	t.Logf("no hard link, copying the test binary: %v", err)
-	in, err := os.Open(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	out, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // logLines keeps the lines a Helper logs.
 type logLines struct {
 	mu    sync.Mutex
@@ -245,11 +212,21 @@ func TestAFailingHelperIsRetriedLessOften(t *testing.T) {
 
 // A helper that cannot start says why, without its path, and counts the
 // run as exit 1; once a run starts, the reason goes away (#954).
+//
+// The helper is the test binary by a relative path, which Windows looks
+// for in the current folder: missing from an empty folder, then found in
+// the test binary's own. No program is written (#1116): a copy of the
+// test binary was a new program, which Avast's AutoSandbox ran in its
+// sandbox, with no header in 10 s; a hard link to it could not be
+// deleted while the test binary ran, on Windows Server 2022.
 func TestAHelperThatCannotStartSaysWhy(t *testing.T) {
-	dir := t.TempDir()
-	helper := filepath.Join(dir, "spytify-tap.exe")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
 	t.Setenv("SPYTIFY_FAKE_TAP", "stream")
-	h := newHelper(helper, standInArgs, t.Logf)
+	h := newHelper("."+string(filepath.Separator)+filepath.Base(exe), standInArgs, t.Logf)
 	h.retryFirst, h.retryLast = 20*time.Millisecond, 20*time.Millisecond
 	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
 		t.Fatal(err)
@@ -276,7 +253,7 @@ func TestAHelperThatCannotStartSaysWhy(t *testing.T) {
 	if want := "fork/exec: " + syscall.ERROR_FILE_NOT_FOUND.Error(); e != want {
 		t.Fatalf("capture.start_error = %q, want %q", e, want)
 	}
-	linkTestBinary(t, helper)
+	t.Chdir(filepath.Dir(exe))
 	deadline = time.Now().Add(10 * time.Second)
 	for {
 		hl := h.Health()
