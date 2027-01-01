@@ -1,0 +1,186 @@
+{
+  "name": "ads-muted-late",
+  "seed": 1,
+  "tail_ms": 2000,
+  "settings": {"recorder.mute_ads": true},
+  "start": {
+    "item": 0,
+    "at_ms": 327109
+  },
+  "media_session": {
+    "capture": "ads-muted-late.capture.jsonl",
+    "capture_from_ms": 3257
+  },
+  "expect": [
+    {"item": 1, "saved": true},
+    {"item": 2, "saved": false, "reason": "ad"},
+    {"item": 3, "saved": false, "reason": "ad"},
+    {"item": 4, "saved": true},
+    {"item": 5, "saved": true},
+    {"item": 6, "saved": false, "reason": "ad"},
+    {"item": 7, "saved": false, "reason": "ad"},
+    {"item": 8, "saved": true},
+    {"item": 9, "saved": true},
+    {"item": 10, "saved": true},
+    {"item": 11, "saved": false, "reason": "ad"},
+    {"item": 12, "saved": false, "reason": "ad"},
+    {"item": 13, "saved": true},
+    {"item": 14, "saved": true},
+    {"item": 15, "saved": false, "reason": "ad"},
+    {"item": 16, "saved": false, "reason": "ad"},
+    {"item": 17, "saved": false, "reason": "incomplete"}
+  ],
+  "items": [
+    {
+      "id": "item1",
+      "artist": "Velvet Comet",
+      "title": "Lantern Harbour",
+      "album": "Evening Balcony",
+      "track_number": 11,
+      "length_ms": 354415,
+      "art": "media-session-covers/04460a10b65d161a-standin.png"
+    },
+    {
+      "id": "item2",
+      "lead_ms": 297,
+      "artist": "Iris Calloway",
+      "title": "Copper Wire",
+      "album": "Scrapyard",
+      "track_number": 1,
+      "length_ms": 269706,
+      "art": "media-session-covers/38acef5a9b3abeac-standin.png"
+    },
+    {
+      "id": "item3",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 29593,
+      "art": "media-session-covers/8ca9f41b7aea4435-standin.png"
+    },
+    {
+      "id": "item4",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 26807,
+      "art": "media-session-covers/87d59468bd7a1c8e-standin.png"
+    },
+    {
+      "id": "item5",
+      "artist": "Thorn 'n' Ivy",
+      "title": "Winter Orchard",
+      "album": "Mirror Hall I",
+      "track_number": 10,
+      "length_ms": 536000,
+      "art": "media-session-covers/5bc54a4e39ad57bb-standin.png"
+    },
+    {
+      "id": "item6",
+      "lead_ms": 85,
+      "artist": "Ember Line",
+      "title": "Down the Long Road",
+      "album": "Live at the Depot",
+      "track_number": 16,
+      "length_ms": 220163,
+      "art": "media-session-covers/027bf0c31e6ff732-standin.png"
+    },
+    {
+      "id": "item7",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 25425,
+      "art": "media-session-covers/87d59468bd7a1c8e-standin.png"
+    },
+    {
+      "id": "item8",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 25011,
+      "art": "media-session-covers/16537cb9d9518770-standin.png"
+    },
+    {
+      "id": "item9",
+      "artist": "Pale Harbor",
+      "title": "Glass Antenna",
+      "album": "Undertow (Remastered)",
+      "track_number": 1,
+      "length_ms": 301922,
+      "art": "media-session-covers/0943e5fd67f4ce5e-standin.png"
+    },
+    {
+      "id": "item10",
+      "lead_ms": 80,
+      "artist": "Brass Alley",
+      "title": "Loud on the Avenue",
+      "album": "Iron Pulse",
+      "track_number": 2,
+      "length_ms": 290205,
+      "art": "media-session-covers/c469125eceab7a45-standin.png"
+    },
+    {
+      "id": "item11",
+      "lead_ms": 381,
+      "artist": "Velvet Comet",
+      "title": "Paper Crowns",
+      "album": "The Long Match",
+      "track_number": 3,
+      "length_ms": 214689,
+      "art": "media-session-covers/8556ffd7b3db7617-standin.png"
+    },
+    {
+      "id": "item12",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 24876,
+      "art": "media-session-covers/16537cb9d9518770-standin.png"
+    },
+    {
+      "id": "item13",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 25442,
+      "art": "media-session-covers/87d59468bd7a1c8e-standin.png"
+    },
+    {
+      "id": "item14",
+      "artist": "Dale Foster",
+      "title": "Neon Gravel - 2015 Remaster",
+      "album": "Dale Foster (Remastered)",
+      "track_number": 3,
+      "length_ms": 156101,
+      "art": "media-session-covers/a6734dd3cbcd9092-standin.png"
+    },
+    {
+      "id": "item15",
+      "lead_ms": 601,
+      "artist": "Thorn 'n' Ivy",
+      "title": "Slow Tide",
+      "album": "Hunger Lines (Super Deluxe Edition)",
+      "track_number": 7,
+      "length_ms": 354871,
+      "art": "media-session-covers/781c79912c7b9c5f-standin.png"
+    },
+    {
+      "id": "item16",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 25422,
+      "art": "media-session-covers/87d59468bd7a1c8e-standin.png"
+    },
+    {
+      "id": "item17",
+      "artist": "Player",
+      "title": "Listen to music, ad-free.",
+      "length_ms": 29607,
+      "art": "none"
+    },
+    {
+      "id": "item18",
+      "artist": "Volt/Ohm",
+      "title": "Midnight Switchyard",
+      "album": "Coal Hours",
+      "track_number": 7,
+      "length_ms": 1143,
+      "art": "media-session-covers/e7caa5a5039d8e9d-standin.png"
+    }
+  ]
+}
