@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -111,4 +112,11 @@ func setAlbumHeading(heading *fyne.Container, name, note string) {
 		nameSeg.Text, noteSeg.Text = name, "   "+note
 		text.Refresh()
 	}
+}
+
+func countFiles(n int) string {
+	if n == 1 {
+		return lang.OneFile
+	}
+	return fmt.Sprintf(lang.Files, n)
 }
