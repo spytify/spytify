@@ -52,7 +52,7 @@ func TestTheStartFactsOfEachStart(t *testing.T) {
 	}{
 		{"no start", link.Start{Found: "none", Started: true}, nil},
 		{"found next to the app", link.Start{At: startedAt, Found: "next to the app"}, base},
-		// today: spytifyd's size, which PRIVACY.md does not list (#1111).
+		// spytifyd found, its size, as PRIVACY.md says (#1111).
 		{"found on PATH, its size", link.Start{At: startedAt, Found: "PATH", ExeBytes: 9 << 20},
 			with(map[string]string{"start.found": "PATH", "start.exe_bytes": "9437184"})},
 		{"found nowhere", link.Start{At: startedAt, Found: "none", ExeBytes: 5},
@@ -72,7 +72,7 @@ func TestTheStartFactsOfEachStart(t *testing.T) {
 		// Only a start that ran has a stderr; the steps are read all the same.
 		{"a stderr, not started", link.Start{At: startedAt, Found: "next to the app", Stderr: slow},
 			with(map[string]string{"start.slow_steps": "records"})},
-		// today: why the last dial failed, which PRIVACY.md does not list (#1111).
+		// Why the last dial failed, with no path, as PRIVACY.md says (#1111).
 		{"in the temporary folder, its socket there, the dial refused",
 			link.Start{At: startedAt, Found: "next to the app", InTemp: true, SocketExists: true, DialErr: "connect: connection refused"},
 			with(map[string]string{"start.in_temp": "true", "start.socket_exists": "true", "start.dial_error": "connect: connection refused"})},
