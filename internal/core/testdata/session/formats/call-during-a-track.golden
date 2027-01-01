@@ -16,6 +16,7 @@
     1510ms  log error: the capture is s16le 16000 Hz 1ch: tracks will sound like a phone call
     1510ms  error capture_low_quality "the capture is s16le 16000 Hz 1ch: tracks will sound like a phone call" source=16000/1
     1510ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 16000 Hz 1ch
+    1510ms  capture.format {Source:{SampleRate:16000 Channels:1}}
     1510ms  log debug: "A" starts at its first sound, 0 ms
     1510ms  take t-001 "A" start=0(0ms) length=32048(2003ms) format=16000/1
     3500ms  > audio silence, 8000(500ms)
@@ -29,6 +30,7 @@
     5010ms  log info: the capture is s16le 44100 Hz 2ch, fit for music again
     5010ms  error capture_low_quality ""
     5010ms  log info: stream format changed from s16le 16000 Hz 1ch to s16le 44100 Hz 2ch
+    5010ms  capture.format {Source:{SampleRate:44100 Channels:2}}
     5010ms  log debug: "B" starts at its first sound, 0 ms
     5010ms  take t-002 "B" start=0(0ms) length=88288(2002ms)
     7000ms  > audio silence, 66150(1500ms)

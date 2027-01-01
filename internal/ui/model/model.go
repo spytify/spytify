@@ -42,7 +42,9 @@ type Row struct {
 	Album    string
 	LengthMs int64
 	CoverURL string
-	// SourceRate and SourceChannels describe the captured stream, when known.
+	// SourceRate and SourceChannels describe the captured stream, when
+	// known: track.started's source, then capture.format's once the stream
+	// was made again in another format, its take ended or not.
 	SourceRate     int
 	SourceChannels int
 	Started        time.Time
@@ -552,6 +554,14 @@ func (m *Model) apply(s *State, ev proto.Event) {
 			s.Current.SourceRate, s.Current.SourceChannels = e.Source.SampleRate, e.Source.Channels
 		}
 		m.trackPause(s)
+	case proto.EventCaptureFormat:
+		// The track playing is captured in the new format from now on,
+		// skipped or not: the card says it, not the format of a take that
+		// ended (#1120).
+		var e proto.CaptureFormatEvent
+		if ev.Decode(&e) == nil && s.Current != nil {
+			s.Current.SourceRate, s.Current.SourceChannels = e.Source.SampleRate, e.Source.Channels
+		}
 	case proto.EventTrackFinished:
 		var e proto.TrackFinishedEvent
 		if ev.Decode(&e) != nil {

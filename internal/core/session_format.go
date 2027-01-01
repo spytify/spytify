@@ -34,6 +34,9 @@ func (s *Session) formatChange(f pcm.Format) {
 		s.tryResolve(true)
 		s.ring = saved
 	}
+	// Said once the take the pending change named, which track.started
+	// announced in the old format, is the track playing.
+	s.sayFormat(f)
 	c := s.cur
 	if c == nil {
 		return
@@ -91,6 +94,13 @@ func (s *Session) formatChange(f pcm.Format) {
 	s.cur = next
 }
 
+// sayFormat tells clients that the capture is in format f from now on,
+// the track playing included, which track.started announced in another:
+// the window's card says the format captured now (#1120).
+func (s *Session) sayFormat(f pcm.Format) {
+	s.deps.emit(proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: f.Rate, Channels: f.Channels}})
+}
+
 // reformat replaces an empty ring with one in format f, carrying lengths
 // and windows over in milliseconds.
 func (s *Session) reformat(f pcm.Format) {
@@ -98,6 +108,8 @@ func (s *Session) reformat(f pcm.Format) {
 	conv := func(frames int64) int64 { return f.FramesFromMs(old.MsFromFrames(frames)) }
 	s.ring = NewRing(f, ringSeconds)
 	s.tune(f)
+	// A track named at its start was announced in the guessed format.
+	s.sayFormat(f)
 	if c := s.cur; c != nil {
 		c.format = f
 		c.length = conv(c.length)

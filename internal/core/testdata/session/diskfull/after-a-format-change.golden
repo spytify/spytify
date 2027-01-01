@@ -15,6 +15,7 @@
     4500ms  > the stream is now s16le 48000 Hz 2ch
     4500ms  > audio music 1 at 4000ms, 24000(500ms)
     4510ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
+    4510ms  capture.format {Source:{SampleRate:48000 Channels:2}}
     4510ms  take t-001+ "A" start=0(0ms) length=192000(4000ms) provisional format=48000/2
     5000ms  > player TrackChanged "A" id=/x/a length=8000ms pos=-1 (ring at 24000)
     5000ms  error disk_full "only 10 MB free in the output folder" free_mb=10

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -73,6 +74,8 @@ type rig struct {
 	levels   []proto.LevelEvent
 	errs     []proto.ErrorEvent
 	take     string
+	// wire is every event the session emitted, as a client reads it.
+	wire []proto.Event
 }
 
 func newRig(t *testing.T, extra map[string]any, opts SessionOptions) *rig {
@@ -147,6 +150,11 @@ func (r *rig) describe(format string, args ...any) {
 }
 
 func (r *rig) emit(method string, payload any) {
+	if raw, err := json.Marshal(payload); err == nil {
+		r.mu.Lock()
+		r.wire = append(r.wire, proto.Event{Method: method, Params: raw})
+		r.mu.Unlock()
+	}
 	var line string
 	switch p := payload.(type) {
 	case proto.LevelEvent:

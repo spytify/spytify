@@ -47,6 +47,7 @@ const (
 	EventLevel           = "level"
 	EventSettingsChanged = "settings.changed"
 	EventTargetState     = "target.state"
+	EventCaptureFormat   = "capture.format"
 	EventLog             = "log"
 	EventError           = "error"
 )
@@ -332,6 +333,15 @@ type TrackCut struct {
 type AudioSource struct {
 	SampleRate int `json:"sample_rate"`
 	Channels   int `json:"channels"`
+}
+
+// CaptureFormatEvent says the capture's stream was made again in another
+// format, in Source: the player moved to another output, a call took the
+// headset, or the first audio came in another format than the one
+// guessed. The track playing is captured in it from now on, whether its
+// take goes on or ended there.
+type CaptureFormatEvent struct {
+	Source AudioSource `json:"source"`
 }
 
 type TrackFinishedEvent struct {

@@ -842,6 +842,51 @@ func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	}
 }
 
+// The player moved from an output of one channel at 44.1 kHz to one of two
+// at 48 kHz mid-track: the take in mono ended there, too short to keep,
+// and the track plays on. The card says the format captured now beside
+// "Playing, not recorded: incomplete", not the take's, and follows the
+// player back (#1120).
+func TestTheCardSaysTheFormatCapturedAfterAnOutputChange(t *testing.T) {
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
+	feedSession(t, m)
+	chat := &proto.PlayerOutput{Name: usbChat.Name, Rate: 44100, Kind: "headset", Bus: "usb", Channels: 1}
+	game := &proto.PlayerOutput{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000, Kind: "headphones", Bus: "usb", Channels: 2}
+	m.SetInfo(windowsInfo(proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions", OK: true, Detail: "reads what plays through the media session API"}))
+	m.Apply(playsTo(t, chat))
+	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-004", Path: `C:\Users\listener\Music\Spytify\M83\Midnight City.flac`, DurationMs: 243000, Bytes: 31_400_000, Tagged: true, TaggedBy: "lastfm"}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-005", Artist: "M83", Title: "Outro", Album: "Hurry Up, We're Dreaming", LengthMs: 247000, CoverURL: generatedCover(t, 5)},
+		Source: &proto.AudioSource{SampleRate: 44100, Channels: 1}}))
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	if r.rate.text != "44.1 kHz" || r.channels.text != lang.Mono {
+		t.Fatalf("before the change, the card says %q %q", r.rate.text, r.channels.text)
+	}
+
+	m.Apply(playsTo(t, game))
+	m.Apply(event(t, proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: 48000, Channels: 2}}))
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-005", Reason: proto.SkipIncomplete}))
+	a.render()
+	if want := fmt.Sprintf(lang.StateNotRecorded, model.ReasonText(proto.SkipIncomplete)); r.state.text != want {
+		t.Errorf("the card says %q, want %q", r.state.text, want)
+	}
+	if !r.rate.Visible() || r.rate.text != "48 kHz" || !r.channels.Visible() || r.channels.text != lang.Stereo || r.fileRate.Visible() {
+		t.Fatalf("after the change, the card says %q %q (file %v), shown %v %v; want 48 kHz, %s", r.rate.text, r.channels.text, r.fileRate.Visible(), r.rate.Visible(), r.channels.Visible(), lang.Stereo)
+	}
+	if r.outputRow.Visible() {
+		t.Errorf("the mono banner still shows: %q", r.outputAlert.String())
+	}
+	snapshot(t, a, "record-format-after-output-change")
+
+	m.Apply(playsTo(t, chat))
+	m.Apply(event(t, proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: 44100, Channels: 1}}))
+	a.render()
+	if r.rate.text != "44.1 kHz" || r.channels.text != lang.Mono {
+		t.Errorf("back on the chat output, the card says %q %q", r.rate.text, r.channels.text)
+	}
+}
+
 // Diagnostics say a mono output in the player output check, by name in the
 // picture's blur, once Don't show this again kept it off the Record tab,
 // and offer to show it there again. On Linux, no banner, as for a low rate.
