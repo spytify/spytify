@@ -123,10 +123,11 @@ func TestATimelinePlaysItsCapturedMediaSession(t *testing.T) {
 		}
 	}
 	// The audio starts at the capture's first read, 20 ms in: the ad, read
-	// 3010 ms in, is 2990 ms into the audio, and the watch's next read, on
-	// its 250 ms grid, is at 3000 ms.
-	if adAt < 3000 || adAt > 3250 {
-		t.Errorf("the ad is named %d ms into the audio, want at 3000", adAt)
+	// 3010 ms in, is 2990 ms into the audio, where the watch reads it, as
+	// the capture's poller did, and not at 3000 ms on a 250 ms grid of its
+	// own.
+	if adAt < 2990 || adAt >= 3000 {
+		t.Errorf("the ad is named %d ms into the audio, want at 2990, when the capture read it", adAt)
 	}
 }
 
@@ -165,5 +166,44 @@ func TestAReplayMovesTheCapturedDatesWithTheAudio(t *testing.T) {
 	writeCapture(t, empty, []meta.SessionLine{{At: t0, Kind: meta.LineCover}})
 	if _, err := loadReplay(empty, 0); err == nil || !strings.Contains(err.Error(), "no read") {
 		t.Errorf("a capture with no read: %v", err)
+	}
+}
+
+// A replay reads when the capture's poller did: at each of its lines, and
+// between two of them at even steps, as the poller read on while nothing
+// changed; after its last line, every so often.
+func TestAReplayReadsWhenTheCaptureDid(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2027, 1, 1, 16, 52, 0, 0, time.Local)
+	path := filepath.Join(dir, "capture.jsonl")
+	writeCapture(t, path, capturedAdRenamed(t0))
+	r, err := loadReplay(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The lines are 20, 3010, 3260 and 5010 ms in; the audio starts at the
+	// first: 2990 ms between the first two is 12 steps of 249.17 ms.
+	var got []time.Duration
+	for at := sessionEpoch; at.Sub(sessionEpoch) < 5500*time.Millisecond; {
+		at = r.next(at, readEvery)
+		got = append(got, at.Sub(sessionEpoch))
+	}
+	step := 2990 * time.Millisecond / 12
+	for i, want := range []time.Duration{step, 2 * step} {
+		if got[i] != want {
+			t.Errorf("read %d at %v, want %v", i+1, got[i], want)
+		}
+	}
+	for _, line := range []time.Duration{2990, 3240, 4990} {
+		hit := false
+		for _, g := range got {
+			hit = hit || g == line*time.Millisecond
+		}
+		if !hit {
+			t.Errorf("no read at the capture's line %d ms into the audio: %v", line, got)
+		}
+	}
+	if n := len(got); got[n-1]-got[n-2] != readEvery {
+		t.Errorf("after the last line, reads %v apart, want %v", got[n-1]-got[n-2], readEvery)
 	}
 }

@@ -10,7 +10,12 @@
 // items are the audio those reads tell of: one item from where the player
 // said an item started (its dated position) to where the next started, with
 // a pause or a seek when the position says so. An item renamed in place, as
-// an ad renamed to the next track's title, is still one item. Each item's
+// an ad renamed to the next track's title, is still one item, under its
+// first name; one that began under the title of the item before it takes
+// the name that came: Windows may give a track's length before its title.
+// The files hold no player name: the session's app is left out, and the
+// name it ends with is "Player" wherever the player wrote it, as the artist
+// of its ads. Each item's
 // art is the cover the player gave for it, copied from the capture's covers
 // folder; with -standin-covers, a plain picture of the same size and format
 // in its place, for a timeline to commit: a real cover is someone's
@@ -33,6 +38,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -123,6 +129,10 @@ type item struct {
 	// pauseFrom is when a pause began, zero while it plays.
 	pauseFrom time.Time
 	pausePos  int64
+	// lastPos is the position its last read gave; carried says it began
+	// under the title of the item before it.
+	lastPos int64
+	carried bool
 }
 
 // moved is how far a dated position must be from where the item should be
@@ -135,6 +145,7 @@ func convert(capturePath, out string, o options) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	maskPlayer(lines)
 	var reads []meta.SessionLine
 	var kept []meta.SessionLine
 	for _, l := range lines {
@@ -225,16 +236,24 @@ func itemsOf(reads []meta.SessionLine) []item {
 		began := r.Updated.Add(-time.Duration(r.PositionMs) * time.Millisecond)
 		same := cur != nil && cur.Title == r.Title && cur.Artist == r.Artist
 		var drift time.Duration
+		// back: the position went back since the last read.
+		back := false
 		if cur != nil {
 			drift = began.Sub(cur.begin) - cur.paused
+			back = r.PositionMs < cur.lastPos
+			cur.lastPos = r.PositionMs
 		}
 		switch {
 		case cur == nil:
 		case !same && abs(drift) < moved:
-			// Renamed in place: the same audio under another name.
+			// Renamed in place: the same audio under another name. One
+			// that began under the last item's title had not its own yet.
+			if cur.carried {
+				cur.Artist, cur.Title, cur.Album, cur.TrackNumber, cur.carried = r.Artist, r.Title, r.Album, r.TrackNumber, false
+			}
 			cur.end = r.At
 			continue
-		case !same, r.PositionMs < moved.Milliseconds() && drift > moved && cur.pauseFrom.IsZero():
+		case !same, r.PositionMs < moved.Milliseconds() && back && drift > moved && cur.pauseFrom.IsZero():
 			// Another item, or the same started over.
 		case r.Status == "paused":
 			if cur.pauseFrom.IsZero() {
@@ -251,9 +270,10 @@ func itemsOf(reads []meta.SessionLine) []item {
 			cur.pauseFrom = time.Time{}
 			cur.end = r.At
 			continue
-		case abs(drift) >= moved:
+		case abs(drift) >= moved && (drift < 0 || back):
 			// Dragged: the audio jumped from where it was to the new
-			// position.
+			// position. A position that runs slower than the clock, as
+			// the player's at a track's end, was not dragged.
 			if cur.SeekToMs == 0 && cur.SeekAtMs == 0 {
 				at := r.Updated.Sub(cur.begin) - cur.paused
 				cur.SeekAtMs, cur.SeekToMs = at.Milliseconds(), r.PositionMs
@@ -267,10 +287,34 @@ func itemsOf(reads []meta.SessionLine) []item {
 		if r.Status == "paused" {
 			continue
 		}
-		items = append(items, item{Artist: r.Artist, Title: r.Title, Album: r.Album, TrackNumber: r.TrackNumber, begin: began, end: r.At})
+		items = append(items, item{Artist: r.Artist, Title: r.Title, Album: r.Album, TrackNumber: r.TrackNumber, begin: began, end: r.At, lastPos: r.PositionMs, carried: same})
 		cur = &items[len(items)-1]
 	}
 	return items
+}
+
+// maskPlayer takes the player's name out of lines: the session's app, an
+// id that ends with it, is left out, and the name is "Player" wherever the
+// player wrote it.
+func maskPlayer(lines []meta.SessionLine) {
+	var name *regexp.Regexp
+	for _, l := range lines {
+		app := strings.TrimSuffix(strings.ToLower(l.App), ".exe")
+		if i := strings.LastIndexAny(app, `!\`); i+1 < len(app) && app != "" {
+			name = regexp.MustCompile(`(?i)` + regexp.QuoteMeta(app[i+1:]))
+			break
+		}
+	}
+	for i := range lines {
+		l := &lines[i]
+		l.App = ""
+		if name == nil {
+			continue
+		}
+		for _, s := range []*string{&l.Title, &l.Artist, &l.Album, &l.AlbumArtist} {
+			*s = name.ReplaceAllString(*s, "Player")
+		}
+	}
 }
 
 // coverOf is the art of it: the cover the player gave for its title while

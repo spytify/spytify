@@ -83,8 +83,8 @@ type Behavior struct {
 	// Capture, when set, is a capture of the real player's media session
 	// (debug.media_session_capture), relative to the timeline: the
 	// in-recorder fake player gives its reads as they were, at the same
-	// times of the audio, in place of its own reports, and the fields above
-	// but Restart do nothing there. CaptureFromMs is the time after the
+	// times of the audio, in place of its own reports, read when the
+	// capture read them, and the fields above but Restart do nothing there. CaptureFromMs is the time after the
 	// capture's first read that starts the timeline's audio. cmd/fakeplayer
 	// plays the items alone: Windows dates what a session is told itself.
 	// internal/tools/sessiontimeline writes both, with the items.

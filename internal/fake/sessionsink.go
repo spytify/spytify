@@ -144,6 +144,9 @@ func (s *sessionSink) readUntil(ctx context.Context, end time.Time) error {
 		}
 		at := s.next
 		s.next = s.next.Add(readEvery)
+		if s.replay != nil {
+			s.next = s.replay.next(at, readEvery)
+		}
 		s.publishUntil(at)
 		evs := s.watch.Read(at, s.read(at))
 		s.mu.Unlock()

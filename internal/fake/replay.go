@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"time"
@@ -66,4 +67,29 @@ func (r *replay) at(t time.Time) *meta.SessionRead {
 		read.Updated = sessionEpoch.Add(read.Updated.Sub(r.from))
 	}
 	return read
+}
+
+// next is the stream's time of the read that followed t, as the poller the
+// capture came from read, every so often: the recorder sees each read when
+// that poller did, not up to one read later. The capture writes a read only
+// when it changed, so the reads between two of its lines are spread evenly
+// between them; after its last, they come every so often.
+func (r *replay) next(t time.Time, every time.Duration) time.Time {
+	want := r.from.Add(t.Sub(sessionEpoch))
+	i := sort.Search(len(r.reads), func(i int) bool { return r.reads[i].At.After(want) })
+	switch i {
+	case 0:
+		return t.Add(r.reads[0].At.Sub(want))
+	case len(r.reads):
+		return t.Add(every)
+	}
+	a, b := r.reads[i-1].At, r.reads[i].At
+	n := max(1, time.Duration(math.Round(float64(b.Sub(a))/float64(every))))
+	step := b.Sub(a) / n
+	k := want.Sub(a)/step + 1
+	next := b
+	if k < n {
+		next = a.Add(k * step)
+	}
+	return t.Add(next.Sub(want))
 }

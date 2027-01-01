@@ -182,3 +182,81 @@ func TestACaptureSpanBecomesATimeline(t *testing.T) {
 		t.Errorf("the fake player does not load it: %v", err)
 	}
 }
+
+// The reads of a real ad break, 2027-01-01 18:00:54 to 18:01:57, the
+// player's name made up: the position runs slower than the clock at the
+// track's end, an ad comes, a second ad of the same title starts at 0 with
+// its own length, and the next track's length comes one read before its
+// title.
+func TestARealAdBreakBecomesItsItems(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	t0 := time.Date(2027, 1, 1, 18, 0, 54, 0, time.Local)
+	at := func(msec int64) time.Time { return t0.Add(time.Duration(msec) * time.Millisecond) }
+	read := func(atMs int64, title, artist string, posMs, updatedMs, lengthMs int64) meta.SessionLine {
+		u := at(updatedMs)
+		return meta.SessionLine{At: at(atMs), Kind: meta.LineRead, Status: "playing", Title: title, Artist: artist,
+			PositionMs: posMs, Updated: &u, LengthMs: lengthMs, App: "Vendor.TunesMusic_0abc!Tunes"}
+	}
+	const ad = "Listen to Tunes, ad-free."
+	lines := []meta.SessionLine{
+		read(251, "Poison", "Alice Cooper", 266872, 130, 269713),
+		read(2252, "Poison", "Alice Cooper", 268745, 2005, 269713),
+		read(3002, "Poison", "Alice Cooper", 268761, 2916, 269713),
+		read(3252, ad, "Tunes", 14, 3026, 29597),
+		read(31752, ad, "Tunes", 28632, 31676, 29597),
+		read(32753, ad, "Tunes", 18, 32623, 26776),
+		read(58753, ad, "Tunes", 25825, 58729, 26776),
+		read(59503, ad, "Tunes", 19, 59432, 536067),
+		read(59753, "November Rain", "Guns N' Roses", 19, 59432, 536067),
+		read(63254, "November Rain", "Guns N' Roses", 3821, 63234, 536067),
+	}
+	var b bytes.Buffer
+	for _, l := range lines {
+		j, _ := json.Marshal(l)
+		b.Write(append(j, '\n'))
+	}
+	path := filepath.Join(src, "media-session.jsonl")
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tlPath, err := convert(path, out, options{name: "break"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tl timeline
+	data, _ := os.ReadFile(tlPath)
+	if err := json.Unmarshal(data, &tl); err != nil {
+		t.Fatal(err)
+	}
+	type want struct {
+		title, artist string
+		length        int64
+		seekAt        int64
+	}
+	var got []want
+	for _, it := range tl.Items {
+		got = append(got, want{it.Title, it.Artist, it.LengthMs, it.SeekAtMs})
+	}
+	// Each item from where the player dated its start to where it dated
+	// the next one's, the last up to its last read.
+	exp := []want{
+		{"Poison", "Alice Cooper", 269754, 0},
+		{"Listen to Player, ad-free.", "Player", 29593, 0},
+		{"Listen to Player, ad-free.", "Player", 26808, 0},
+		{"November Rain", "Guns N' Roses", 3841, 0},
+	}
+	if len(got) != len(exp) {
+		t.Fatalf("items %+v, want %+v", got, exp)
+	}
+	for i := range exp {
+		if got[i] != exp[i] {
+			t.Errorf("item %d = %+v, want %+v", i, got[i], exp[i])
+		}
+	}
+	for _, f := range []string{tlPath, filepath.Join(out, "break.capture.jsonl")} {
+		data, _ := os.ReadFile(f)
+		if bytes.Contains(bytes.ToLower(data), []byte("tunes")) {
+			t.Errorf("%s holds the player's name:\n%s", filepath.Base(f), data)
+		}
+	}
+}
