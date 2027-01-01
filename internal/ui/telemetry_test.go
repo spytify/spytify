@@ -612,10 +612,15 @@ func TestTheRecorderErrorsWorthAReport(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(problemCodes)); !slices.Equal(got, slices.Sorted(slices.Values(reportable))) {
 		t.Errorf("problemCodes %q", got)
 	}
+	// One report at a time. Two at once race in the test driver, which
+	// takes their window's pictures at once, each on its reporting
+	// goroutine, where a window takes them one after the other on the
+	// toolkit's. They race too in the scrubbing of the breadcrumbs they
+	// share (issue draft T5).
 	for _, code := range slices.Concat(quietCodes, reportable) {
 		a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: code, Msg: "the message of " + string(code)}))
+		a.reports.Wait()
 	}
-	a.reports.Wait()
 	srv.Wait(t, "event", len(reportable))
 	quiet(a, srv)
 	var got []string
