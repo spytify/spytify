@@ -150,10 +150,9 @@ func replayTracker(t *testing.T, name string, steps []string) {
 }
 
 // Every rule of the tracker, in its order, input by input, as it is: the
-// tracker turns the player's polls into what changed. Most cases start
-// with two polls: the first poll keeps neither its position's time nor
-// its report's date, so the clock measures from the second, and the
-// second sees the first's report as fresh (#1106).
+// tracker turns the player's polls into what changed. The first poll keeps
+// its position's time, its report's date and its status, as every other
+// poll does, so the second is measured against it (#1106).
 func TestTheTrackersRules(t *testing.T) {
 	// Item A, 200 s long, 100 s in, dated, then undated.
 	aDated := []string{
@@ -172,9 +171,8 @@ func TestTheTrackersRules(t *testing.T) {
 		// The first poll.
 		{"the first poll of a player not running", []string{
 			"0 gone => track -:0@-1, Stopped@-1",
-			// today: the first poll keeps no status, so a player that
-			// appears stopped is said stopped again (#1106).
-			"250 stopped - - => appeared, Stopped@-1",
+			// Stopped is said once, as after a player gone mid-watch.
+			"250 stopped - - => appeared",
 		}},
 		{"the first poll gives the item, the status and the volume", []string{
 			"0 playing 12.5 A/200000 vol=40 => track A:200000@12500, Playing@12500, volume 0.4",
@@ -185,11 +183,14 @@ func TestTheTrackersRules(t *testing.T) {
 		{"a position rounds to the millisecond", []string{
 			"0 playing 0.0006 A/200000 => track A:200000@1, Playing@1",
 		}},
-		{"the first poll's position is not dated", []string{
+		{"a jump between the first two polls: a seek", []string{
 			"0 playing 10 A/200000 => track A:200000@10000, Playing@10000",
-			// today: a jump between the first two polls is no seek (#1106).
-			"250 playing 90 A/200000 => ",
+			"250 playing 90 A/200000 => seek A@90000",
 			"500 playing 90.25 A/200000 => ",
+		}},
+		{"the first two polls 2 s ahead of the clock", []string{
+			"0 playing 10 A/200000 => track A:200000@10000, Playing@10000",
+			"250 playing 12.25 A/200000 => ",
 		}},
 		{"the first poll's report measures the next", []string{
 			"0 playing 10 A/200000 rep=0@10 => track A:200000@10000, Playing@10000",
@@ -207,11 +208,10 @@ func TestTheTrackersRules(t *testing.T) {
 		}},
 
 		// Dated and fresh reports.
-		{"the first poll's report is fresh again at the second", []string{
+		{"the first poll's report seen again is not fresh", []string{
 			"0 playing 10 A/200000 rep=0@10 => track A:200000@10000, Playing@10000",
 			// The same report's date with another position: made up.
-			// today: the first poll keeps no report's date (#1106).
-			"250 playing 30 A/200000 rep=0@30 => seek A@30000",
+			"250 playing 30 A/200000 rep=0@30 => ",
 		}},
 		{"a report seen again is not fresh", []string{
 			"0 playing 10 A/200000 rep=0@10 => track A:200000@10000, Playing@10000",

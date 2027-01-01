@@ -159,6 +159,11 @@ func (m *MPRIS) snapshot(conn *dbus.Conn, at time.Time) []Event {
 	obj := conn.Object(name, mprisPath)
 	var props map[string]dbus.Variant
 	if err := obj.Call(propsInterface+".GetAll", 0, mprisPlayer).Store(&props); err != nil {
+		// Nothing read: no item, as reported, so the item the player says
+		// next is a new one, even the one it had before (#1107).
+		m.mu.Lock()
+		m.last = TrackInfo{}
+		m.mu.Unlock()
 		return []Event{{Kind: TrackChanged, PositionMs: -1}, {Kind: StatusChanged, Status: Stopped, PositionMs: -1}}
 	}
 	info := ParseMetadata(props["Metadata"])

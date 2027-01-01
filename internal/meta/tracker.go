@@ -95,12 +95,18 @@ func (k *pollTracker) next(p playerPoll) []Event {
 	fell := k.fell
 	k.fell = 0
 	if !k.started {
+		// The first poll keeps what every other poll keeps, so the second
+		// is measured against it (#1106).
 		k.started = true
 		k.running = p.Running
 		if !p.Running {
+			k.status = Stopped
 			return []Event{{Kind: TrackChanged, PositionMs: -1}, {Kind: StatusChanged, Status: Stopped, PositionMs: -1}}
 		}
-		k.last, k.status, k.lastPos = p.info(k.unit), p.status(), pos
+		k.last, k.status, k.lastPos, k.lastAt = p.info(k.unit), p.status(), pos, p.at
+		if !p.reported.IsZero() {
+			k.reported = p.reported
+		}
 		k.noteReport(p, k.last)
 		return append([]Event{{Kind: TrackChanged, Track: k.last, PositionMs: pos}, {Kind: StatusChanged, Status: k.status, PositionMs: pos}}, k.volumeChange(p)...)
 	}

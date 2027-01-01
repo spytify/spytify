@@ -305,7 +305,8 @@ func TestTheSameItem(t *testing.T) {
 }
 
 // The player back on the bus before its properties can be read: no item
-// and stopped, as at a watch's start.
+// and stopped, as at a watch's start. The item it then says is a new one,
+// even the one it had before it went (#1107).
 func TestTheMPRISPlayerBackUnread(t *testing.T) {
 	bus := newFakeBus()
 	bus.fail["GetAll"] = "org.freedesktop.DBus.Error.UnknownObject"
@@ -328,9 +329,8 @@ func TestTheMPRISPlayerBackUnread(t *testing.T) {
 			{Kind: TrackChanged, PositionMs: -1},
 			{Kind: StatusChanged, Status: Stopped, PositionMs: -1},
 		}},
-		// today: the item it had before it went is not said again, though
-		// the last item said is none (#1107).
 		{"the same item playing", propsBy(":1.43", mprisPlayer, playing), []Event{
+			{Kind: TrackChanged, Track: song, PositionMs: -1},
 			{Kind: StatusChanged, Status: Playing, PositionMs: -1},
 		}},
 	} {
