@@ -41,8 +41,13 @@ func scanAudio(root string) []libraryFile {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && d.Name() == ".spytify" {
-			return filepath.SkipDir
+		// A folder is walked, never listed, even one whose name ends in an
+		// audio extension; the recorder's own, .spytify, is not walked.
+		if d.IsDir() {
+			if d.Name() == ".spytify" {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".mp3", ".flac", ".m4a", ".wav":

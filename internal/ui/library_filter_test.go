@@ -167,8 +167,8 @@ func TestTheLibraryCountSaysHowManyFilesShow(t *testing.T) {
 		{3, 3, "", ""},
 		{0, 0, "", ""},
 		{0, 0, "~/Spytify", "0 files in ~/Spytify"},
-		// today: "1 files", where the album headings say "1 file" (#1109).
-		{1, 1, "~/Spytify", "1 files in ~/Spytify"},
+		// One file, as the album headings say it.
+		{1, 1, "~/Spytify", "1 file in ~/Spytify"},
 		{3, 3, "~/Spytify", "3 files in ~/Spytify"},
 		{0, 3, "~/Spytify", "0 of 3 files in ~/Spytify"},
 		{1, 3, "~/Spytify", "1 of 3 files in ~/Spytify"},
@@ -291,7 +291,7 @@ func TestTheEmptyLibrarySaysWhy(t *testing.T) {
 		{"Complete and Partial ticked, only volume issues", []string{"A - B (muted).flac"}, []string{takeComplete, takePartial}, "", lang.OnlyTakes, "0 of 1 files in %s"},
 		{"a search that matches nothing", []string{"A - B.flac"}, takeKinds, "  Zz ", fmt.Sprintf(lang.NothingMatches, "  Zz "), "0 of 1 files in %s"},
 		{"a search that matches a file left out", []string{"A - B (partial).flac"}, []string{takeComplete}, "b", fmt.Sprintf(lang.NothingMatches, "b"), "0 of 1 files in %s"},
-		{"a file shown", []string{"A - B.flac"}, takeKinds, "", "", "1 files in %s"},
+		{"a file shown", []string{"A - B.flac"}, takeKinds, "", "", "1 file in %s"},
 		{"a file shown, searched", []string{"A - B.flac", "C - D.flac"}, takeKinds, " a - b ", "", "1 of 2 files in %s"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

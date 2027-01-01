@@ -180,6 +180,7 @@ const (
 	NothingMatches  = `Nothing matches "%s".`
 	OneFile         = "1 file"
 	Files           = "%d files"
+	OneFileIn       = "1 file in %s"
 	FilesIn         = "%d files in %s"
 	SomeFilesIn     = "%d of %d files in %s"
 )

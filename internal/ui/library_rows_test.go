@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/ui/lang"
 )
 
@@ -52,7 +53,7 @@ func drawRow(l *libraryScreen, id int) fyne.CanvasObject {
 }
 
 // A file's row shows its title, out of its marks, over its artists, and a
-// badge per mark, three at most; an album's row its heading alone. A row
+// badge per mark, four at most; an album's row its heading alone. A row
 // drawn for an id past the rows stays as it was.
 func TestALibraryRowShowsItsFileOrItsAlbum(t *testing.T) {
 	order := []string{
@@ -72,8 +73,7 @@ func TestALibraryRowShowsItsFileOrItsAlbum(t *testing.T) {
 		{file: true, lines: []string{"Playground Love", "Air"}},
 		{file: true, lines: []string{"Wait", "Air"}, badges: []string{lang.Partial, lang.Muted}},
 		{file: true, lines: []string{"Wait(partial)", "Air"}, badges: []string{lang.Partial}},
-		// today: the fourth mark has no badge (#1108).
-		{file: true, lines: []string{"Lune", "M83"}, badges: []string{lang.Partial, lang.PauseFade, lang.LowVolume}},
+		{file: true, lines: []string{"Lune", "M83"}, badges: []string{lang.Partial, lang.PauseFade, lang.LowVolume, lang.Muted}},
 		{file: true, lines: []string{"Intermission"}},
 		{file: true, lines: []string{"Midnight City", "M83"}},
 	} {
@@ -100,6 +100,42 @@ func TestALibraryRowShowsItsFileOrItsAlbum(t *testing.T) {
 			t.Errorf("row %d of %d: %+v, it was %+v", id, len(lib.rows), got, before)
 		}
 	}
+}
+
+// A Library of one take with the four marks a name can carry: the count
+// says one file, and at the narrowest the window goes, the row keeps its
+// four badges and its buttons in the row, after its title.
+func TestALibraryOfOneTakeWithFourMarks(t *testing.T) {
+	name := "M83 - Lune (partial) (pause fade) (low volume) (muted).flac"
+	a, lib, dir, _ := libraryOf(t, map[string]string{name: ""}, name)
+	if got, want := lib.count.Segments[0].(*widget.TextSegment).Text, "1 file in "+settings.ShortHome(dir); got != want {
+		t.Errorf("the count says %q, want %q", got, want)
+	}
+	// The pictures show a listener's folder, not this test's.
+	setCaption(lib.count, pluralFiles(1, 1, "/Users/listener/Music/Spytify"))
+	snapshot(t, a, "library-four-marks")
+
+	a.win.Resize(a.win.Content().MinSize())
+	a.render()
+	all := drawnRows(t, lib.list)
+	row, ok := all["Lune"]
+	if !ok {
+		t.Fatalf("no row for Lune at the narrowest: %d rows", len(all))
+	}
+	var badges []string
+	for _, o := range row.row.Objects[2].(*fyne.Container).Objects[0].(*fyne.Container).Objects {
+		if o.Visible() {
+			badges = append(badges, o.(*fyne.Container).Objects[0].(*badge).text)
+		}
+	}
+	if want := []string{lang.Partial, lang.PauseFade, lang.LowVolume, lang.Muted}; !slices.Equal(badges, want) {
+		t.Errorf("at the narrowest, the badges %q, want %q", badges, want)
+	}
+	if got := words(row.lines); len(got) != 2 || got[0] == "" || got[1] == "" {
+		t.Errorf("at the narrowest, the row says %q", got)
+	}
+	insideRows(t, all)
+	snapshot(t, a, "library-four-marks-narrow")
 }
 
 // A file's buttons show it in its folder, play it and move it to the trash,
