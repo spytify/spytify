@@ -256,6 +256,13 @@ func newRecordScreen(a *App) *recordScreen {
 
 	r.list = newCardList(
 		func() int { return len(r.items) },
+		func(id widget.ListItemID) string {
+			// An ad break's pill takes its last ad's ID, as that ad's line.
+			if it := r.items[id]; it.kind == itemBreak {
+				return "break " + it.brk
+			}
+			return r.items[id].row.ID
+		},
 		func() fyne.CanvasObject {
 			status := newBadge(fmt.Sprintf(lang.SkippedFor, lang.ReasonDuplicate), colorSkippedBadge, "", colorOnSkippedBadge)
 			keep := container.NewCenter(newRowButton(lang.KeepAnyway, theme.DocumentSaveIcon()))

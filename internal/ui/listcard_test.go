@@ -17,7 +17,7 @@ import (
 func testCardList(t *testing.T, n *int) (*cardList, fyne.Window) {
 	t.Helper()
 	test.NewTempApp(t).Settings().SetTheme(spytifyTheme{mode: "light"})
-	l := newCardList(func() int { return *n },
+	l := newCardList(func() int { return *n }, strconv.Itoa,
 		func() fyne.CanvasObject { return widget.NewLabel("row") },
 		func(id widget.ListItemID, o fyne.CanvasObject) { o.(*widget.Label).SetText(strconv.Itoa(id)) })
 	w := test.NewTempWindow(t, l)
@@ -170,7 +170,7 @@ func TestTheArrowsMoveAHighlightThroughTheList(t *testing.T) {
 func TestTheArrowsReachARowsButtons(t *testing.T) {
 	test.NewTempApp(t).Settings().SetTheme(spytifyTheme{mode: "light"})
 	var pressed []string
-	l := newCardList(func() int { return 100 },
+	l := newCardList(func() int { return 100 }, strconv.Itoa,
 		func() fyne.CanvasObject {
 			show, play := newRowButton("", theme.SearchIcon()), newRowButton("", theme.MediaPlayIcon())
 			play.main = true
