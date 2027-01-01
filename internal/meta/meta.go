@@ -142,3 +142,17 @@ var (
 	// an ErrNoPlayer too.
 	ErrNoAppID = fmt.Errorf("%w: Windows lists a media session with no app id, which cannot be matched to the player", ErrNoPlayer)
 )
+
+func equalInfo(a, b TrackInfo) bool {
+	return a.ID == b.ID && a.Title == b.Title && a.Album == b.Album && a.LengthMs == b.LengthMs &&
+		strings.Join(a.Artists, "\x00") == strings.Join(b.Artists, "\x00") && a.ArtURL == b.ArtURL
+}
+
+// sameItem tells whether two infos name the same item, whatever their cover
+// or length says.
+func sameItem(a, b TrackInfo) bool {
+	if a.ID != "" || b.ID != "" {
+		return a.ID == b.ID
+	}
+	return a.Title == b.Title && a.Album == b.Album && strings.Join(a.Artists, "\x00") == strings.Join(b.Artists, "\x00")
+}
