@@ -188,7 +188,10 @@ func pluralFiles(shown, all int, folder string) string {
 	if folder == "" {
 		return ""
 	}
-	if shown == all {
+	switch {
+	case shown == all && all == 1:
+		return fmt.Sprintf(lang.OneFileIn, folder)
+	case shown == all:
 		return fmt.Sprintf(lang.FilesIn, all, folder)
 	}
 	return fmt.Sprintf(lang.SomeFilesIn, shown, all, folder)

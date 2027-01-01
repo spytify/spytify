@@ -132,13 +132,14 @@ func newLibraryScreen(a *App) *libraryScreen {
 		func() fyne.CanvasObject {
 			// The title and the artists, as the player lists a track; or in
 			// the Album view, an album's heading. A take Keep anyway saved,
-			// or one with an issue, says which in a badge per kind, as the
-			// Record screen's rows say theirs: three at most, as Keep anyway
-			// marks a take partial or in low quality, not both.
+			// or one with an issue, says which in a badge per mark in its
+			// name: four at most, as Keep anyway marks a take partial or in
+			// low quality, not both, and a pause fade, a low volume and a
+			// mute each add their own.
 			reveal, play, bin := newRowButton("", theme.SearchIcon()), newRowButton("", theme.MediaPlayIcon()), newRowButton("", theme.DeleteIcon())
 			play.main = true
 			badges := container.NewHBox()
-			for range 3 {
+			for range 4 {
 				badges.Add(container.NewCenter(newBadge("", colorSkippedBadge, "", colorOnSkippedBadge)))
 			}
 			return container.NewStack(trackRow(2, container.NewHBox(badges,

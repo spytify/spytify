@@ -17,7 +17,8 @@ import (
 
 // scanAudio lists the MP3, FLAC, M4A and WAV files under the folder, the
 // extension's case aside, in the order the walk finds them, but for what a
-// folder named .spytify holds, the recorder's own, at any depth.
+// folder named .spytify holds, the recorder's own, at any depth. A folder
+// is never listed, even one named like an audio file.
 func TestScanAudioListsTheAudioFilesOfTheFolder(t *testing.T) {
 	root := t.TempDir()
 	for name, data := range map[string]string{
@@ -47,8 +48,7 @@ func TestScanAudioListsTheAudioFilesOfTheFolder(t *testing.T) {
 	want := []string{
 		".hidden.mp3",
 		filepath.Join("Artist", "Album", "k.flac"),
-		// today: a folder whose name ends in .flac is listed as a file (#1110).
-		"Live.flac",
+		// The folder Live.flac is walked, not listed.
 		filepath.Join("Live.flac", "j.mp3"),
 		"a.mp3", "b.FLAC", "c.M4a", "d.wav",
 		// Only a folder named .spytify, case and all, is the recorder's.
@@ -58,15 +58,13 @@ func TestScanAudioListsTheAudioFilesOfTheFolder(t *testing.T) {
 	if !slices.Equal(rels, want) {
 		t.Fatalf("scanAudio lists %q, want %q", rels, want)
 	}
-	// A file's size and time are the ones on disk. Not a folder's time: on
-	// Windows, the time in its parent's listing, which the walk reads, can
-	// lag behind its own.
+	// Each is a file, its size and time the ones on disk.
 	for _, f := range got {
 		info, err := os.Stat(f.path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.path != filepath.Join(root, f.rel) || (!info.IsDir() && (!f.modTime.Equal(info.ModTime()) || f.size != info.Size())) {
+		if f.path != filepath.Join(root, f.rel) || info.IsDir() || !f.modTime.Equal(info.ModTime()) || f.size != info.Size() {
 			t.Errorf("%s: %+v, on disk %d bytes at %v", f.rel, f, info.Size(), info.ModTime())
 		}
 	}
