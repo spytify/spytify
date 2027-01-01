@@ -138,8 +138,15 @@ func (e *RunError) Error() string { return e.msg }
 
 func (e *RunError) Unwrap() error { return e.err }
 
+// runError's text is what, the cause, then the end of ffmpeg's stderr when
+// it wrote something: an ffmpeg that did not start, or was stopped before
+// it wrote, ends the text with the cause (#1103).
 func runError(what string, err error, stderr string) *RunError {
-	return &RunError{msg: fmt.Sprintf("%s: %v: %s", what, err, tail(stderr)), err: err, Head: head(stderr)}
+	msg := fmt.Sprintf("%s: %v", what, err)
+	if t := tail(stderr); t != "" {
+		msg += ": " + t
+	}
+	return &RunError{msg: msg, err: err, Head: head(stderr)}
 }
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -163,10 +170,13 @@ func head(s string) string {
 	return s
 }
 
+// tail is the last 600 bytes of s, with CRLF made LF and cut between
+// characters, as head does: ffmpeg names the files, whose names often
+// have accents (#1104).
 func tail(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 	if len(s) > 600 {
-		return "..." + s[len(s)-600:]
+		return "..." + strings.ToValidUTF8(s[len(s)-600:], "")
 	}
 	return s
 }

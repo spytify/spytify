@@ -14,7 +14,8 @@ import (
 )
 
 // Characterization: an ffmpeg that does not start is a RunError named for
-// the run, which ffmpeg never reports on.
+// the run, which ffmpeg never reports on. Its text ends with why, ffmpeg
+// having written nothing (#1103).
 func TestARunThatDoesNotStart(t *testing.T) {
 	ff := &FFmpeg{Path: filepath.Join(t.TempDir(), "gone", "ffmpeg.exe")}
 	reported := 0
@@ -23,10 +24,8 @@ func TestARunThatDoesNotStart(t *testing.T) {
 	if !errors.As(err, &re) {
 		t.Fatalf("error %v (%T), want a RunError", err, err)
 	}
-	// today: the text ends with ": ", ffmpeg having written nothing
-	// (#1103).
-	if inner := re.Unwrap(); inner == nil || re.Error() != "what: "+inner.Error()+": " {
-		t.Errorf("text %q, want %q", re.Error(), "what: <why it did not start>: ")
+	if inner := re.Unwrap(); inner == nil || re.Error() != "what: "+inner.Error() {
+		t.Errorf("text %q, want %q", re.Error(), "what: <why it did not start>")
 	}
 	if out != "" || re.Head != "" || reported != 0 {
 		t.Errorf("out %q, head %q, %d reports; want none", out, re.Head, reported)
@@ -75,9 +74,9 @@ func TestStallAfterOverridesTheWindow(t *testing.T) {
 		global, own time.Duration
 		want        string
 	}{
-		{time.Minute, 1500 * time.Millisecond, "what: ffmpeg made no progress for 1.5s, stopped: "},
-		{time.Second, 0, "what: ffmpeg made no progress for 1s, stopped: "},
-		{time.Second, -time.Minute, "what: ffmpeg made no progress for 1s, stopped: "},
+		{time.Minute, 1500 * time.Millisecond, "what: ffmpeg made no progress for 1.5s, stopped"},
+		{time.Second, 0, "what: ffmpeg made no progress for 1s, stopped"},
+		{time.Second, -time.Minute, "what: ffmpeg made no progress for 1s, stopped"},
 	} {
 		stallAfter = c.global
 		start := time.Now()
@@ -105,7 +104,7 @@ func TestARunItsCallerCancelsIsNoStall(t *testing.T) {
 	start := time.Now()
 	_, err = (&FFmpeg{Path: exe}).run(ctx, "what", nil, nil)
 	var exit *exec.ExitError
-	if errors.Is(err, ErrStalled) || errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &exit) || err.Error() != "what: "+exit.Error()+": " {
+	if errors.Is(err, ErrStalled) || errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &exit) || err.Error() != "what: "+exit.Error() {
 		t.Errorf("error %v, want ffmpeg's exit once stopped", err)
 	}
 	if took := time.Since(start); took > 20*time.Second {
@@ -168,17 +167,18 @@ func TestProgressReadsOutTimeUs(t *testing.T) {
 	}
 }
 
-// Characterization: a RunError's text, cause and head.
+// Characterization: a RunError's text, cause and head. With nothing from
+// ffmpeg, the text ends with the cause (#1103).
 func TestRunError(t *testing.T) {
 	cause := errors.New("exit status 1")
 	e := runError("ffmpeg", cause, "first\r\nsecond\r\n")
-	if e.Error() != "ffmpeg: exit status 1: first\r\nsecond" || e.Unwrap() != cause || !errors.Is(e, cause) || e.Head != "first\nsecond" {
+	if e.Error() != "ffmpeg: exit status 1: first\nsecond" || e.Unwrap() != cause || !errors.Is(e, cause) || e.Head != "first\nsecond" {
 		t.Errorf("%q, %v, head %q", e.Error(), e.Unwrap(), e.Head)
 	}
-	// today: with nothing from ffmpeg, the text ends with ": "
-	// (#1103).
-	if e := runError("ffmpeg", cause, " \n"); e.Error() != "ffmpeg: exit status 1: " || e.Head != "" {
-		t.Errorf("%q, head %q", e.Error(), e.Head)
+	for _, stderr := range []string{"", " \n", "\r\n\r\n"} {
+		if e := runError("ffmpeg", cause, stderr); e.Error() != "ffmpeg: exit status 1" || e.Head != "" {
+			t.Errorf("stderr %q: %q, head %q", stderr, e.Error(), e.Head)
+		}
 	}
 }
 
@@ -216,23 +216,28 @@ func TestHead(t *testing.T) {
 	}
 }
 
-// Characterization: tail keeps the last 600 bytes.
+// Characterization: tail keeps the last 600 bytes, cut between characters
+// and with CRLF made LF, as head does (#1104).
 func TestTail(t *testing.T) {
+	accents := strings.Repeat("é", 300) + "a"
 	for _, c := range []struct{ name, in, want string }{
 		{"nothing", "", ""},
 		{"spaces", "  x \n", "x"},
-		// today: CRLF stays, where head makes it LF.
-		{"CRLF", "a\r\nb\r\n", "a\r\nb"},
+		{"CRLF", "a\r\nb\r\n", "a\nb"},
 		{"600 bytes", strings.Repeat("x", 600), strings.Repeat("x", 600)},
 		{"601 bytes", "a" + strings.Repeat("b", 600), "..." + strings.Repeat("b", 600)},
+		{"749 bytes, 499 once CRLF is LF", strings.Repeat("x\r\n", 250), strings.Repeat("x\n", 249) + "x"},
+		{"a character cut at 600 bytes", accents, "..." + accents[2:]},
 	} {
 		if got := tail(c.in); got != c.want {
 			t.Errorf("%s: tail %q, want %q", c.name, got, c.want)
 		}
 	}
-	// today: the cut can leave half a character first (#1104).
-	if got := tail(strings.Repeat("é", 300) + "a"); utf8.ValidString(got) || len(got) != 603 {
-		t.Errorf("tail %q: want half an é after the dots, as today", got[:6])
+	if len(accents)-600 != 1 || utf8.ValidString(accents[len(accents)-600:]) {
+		t.Error("600 bytes from the end cut no character: the case shows nothing")
+	}
+	if !utf8.ValidString(tail(accents)) {
+		t.Error("tail cut a character")
 	}
 }
 

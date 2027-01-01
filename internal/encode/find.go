@@ -51,12 +51,15 @@ func (e alsoMissing) Unwrap() error { return e.error }
 func (alsoMissing) Is(target error) bool { return target == ErrMissing }
 
 // probeFailed is Find's error when running path -version failed: ErrMissing,
-// and ErrBlocked when application control refused to start it.
+// and ErrBlocked when application control refused to start it. It keeps
+// the last line ffmpeg wrote to stderr, as runFailed does (#1105): a
+// missing library, say, that the loader names before the exit.
 func probeFailed(path string, err error) error {
-	if errors.Is(err, errPolicyBlocked) {
-		return alsoMissing{fmt.Errorf("%w: %s -version: %w", ErrBlocked, path, err)}
+	err = runFailed(path, "-version", err)
+	if errors.Is(err, ErrBlocked) {
+		return alsoMissing{err}
 	}
-	return fmt.Errorf("%w: %s -version: %v", ErrMissing, path, err)
+	return fmt.Errorf("%w: %v", ErrMissing, err)
 }
 
 // besideProgram is the copy the macOS app and the Windows zip ship, in
@@ -178,12 +181,13 @@ func runFailed(path, arg string, err error) error {
 	return fmt.Errorf("%s %s: %w", path, arg, err)
 }
 
-// lastLine is the last line of out that is not blank, at most 200 bytes.
+// lastLine is the last line of out that is not blank, at most 200 bytes,
+// cut between characters, as head does (#1104).
 func lastLine(out []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	line := strings.TrimSpace(lines[len(lines)-1])
 	if len(line) > 200 {
-		line = line[:200]
+		line = strings.ToValidUTF8(line[:200], "")
 	}
 	return line
 }
