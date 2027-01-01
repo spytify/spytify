@@ -23,6 +23,9 @@ import (
 type cardList struct {
 	widget.BaseWidget
 	length func() int
+	// key names a row, for the highlight to stay on it as rows come and go
+	// before it.
+	key    func(id widget.ListItemID) string
 	create func() fyne.CanvasObject
 	update func(id widget.ListItemID, o fyne.CanvasObject)
 	// height, when set, gives a row a height of its own, 0 keeping the
@@ -43,10 +46,11 @@ type cardList struct {
 	// look is the theme's text and background the spare rows were drawn in.
 	look [2]color.Color
 	// cursor is the row the arrows highlight while the list has the focus,
-	// col where on it: 0 the row itself, then its buttons left to right.
-	// lit is the button col shows focused.
+	// at its key, col where on it: 0 the row itself, then its buttons left
+	// to right. lit is the button col shows focused.
 	focused bool
 	cursor  widget.ListItemID
+	at      string
 	col     int
 	lit     *rowButton
 }
@@ -58,8 +62,8 @@ type shownRow struct {
 	row *cardRow
 }
 
-func newCardList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject)) *cardList {
-	l := &cardList{length: length, create: create, update: update}
+func newCardList(length func() int, key func(widget.ListItemID) string, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject)) *cardList {
+	l := &cardList{length: length, key: key, create: create, update: update}
 	l.ExtendBaseWidget(l)
 	return l
 }
@@ -260,7 +264,32 @@ func (l *cardList) spareRow() *cardRow {
 // FocusGained highlights the row the arrows last left, as widget.List does.
 func (l *cardList) FocusGained() {
 	l.focused = true
+	l.mark()
 	l.place(false)
+}
+
+// mark keeps the key of the cursor's row, for follow to find it again.
+func (l *cardList) mark() {
+	if l.cursor < l.length() {
+		l.at = l.key(l.cursor)
+	}
+}
+
+// follow moves the cursor with its row once rows came or went before it.
+// The Record list's newest row comes at the top: the highlight stayed in
+// its place, and the button the arrows had reached became the new row's,
+// Keep anyway for a take cut short, for Space to press (#1136). On a row
+// that went, the cursor keeps its place, on no button.
+func (l *cardList) follow() {
+	n := l.length()
+	for id := range n {
+		if l.key(id) == l.at {
+			l.cursor = id
+			return
+		}
+	}
+	l.cursor, l.col = max(0, min(l.cursor, n-1)), 0
+	l.mark()
 }
 
 // FocusLost leaves the highlight on the row, for Tab back to start there.
@@ -294,6 +323,7 @@ func (l *cardList) TypedKey(e *fyne.KeyEvent) {
 	default:
 		return
 	}
+	l.mark()
 	l.ScrollTo(l.cursor)
 }
 
@@ -368,8 +398,8 @@ func (r *cardListRenderer) MinSize() fyne.Size {
 	return fyne.NewSize(r.l.itemMin.Width+2*rowSide(), r.l.itemMin.Height)
 }
 
-// Refresh sizes the page to the rows, keeps the scroll and the highlight
-// in range and updates every row in view.
+// Refresh sizes the page to the rows, keeps the scroll, keeps the
+// highlight on its row and updates every row in view.
 func (r *cardListRenderer) Refresh() {
 	l := r.l
 	// The rows put aside missed the refresh a new theme gives the rows in
@@ -380,7 +410,7 @@ func (r *cardListRenderer) Refresh() {
 	}
 	l.card.FillColor = theme.ColorForWidget(colorCard, l)
 	l.card.Refresh()
-	l.cursor = max(0, min(l.cursor, l.length()-1))
+	l.follow()
 	l.scroll.Refresh()
 	l.place(true)
 	canvas.Refresh(l)

@@ -129,6 +129,12 @@ func newLibraryScreen(a *App) *libraryScreen {
 	l.empty = emptyState(lang.NoRecordingsYet, l.hint)
 	l.list = newCardList(
 		func() int { return len(l.rows) },
+		func(id widget.ListItemID) string {
+			if r := l.rows[id]; r.heading != "" {
+				return "album " + r.heading
+			}
+			return l.rows[id].file.path
+		},
 		func() fyne.CanvasObject {
 			// The title and the artists, as the player lists a track; or in
 			// the Album view, an album's heading. A take Keep anyway saved,

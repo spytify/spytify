@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -407,6 +408,59 @@ func TestTheArrowsReachTheLibraryRowsButtons(t *testing.T) {
 	tabTo(t, a, "list", 1)
 	lib := a.screens[tabLibrary].(*libraryScreen)
 	arrowsThroughRow(t, a, lib.list, 0, theme.SearchIcon(), theme.MediaPlayIcon(), theme.DeleteIcon())
+}
+
+// The highlight stays on its row as a take's row comes at the top of the
+// Record list: Space presses the button the arrows reached, not the Keep
+// anyway of the take cut short that came in its place (#1136).
+func TestTheHighlightStaysOnItsRowAsATakeComesAtTheTop(t *testing.T) {
+	revealed, _ := fakeOS(t)
+	a, m, core := connectedApp(t)
+	ferry := "/Users/listener/Music/Spytify/Neon Harbor/Midnight Ferry.mp3"
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-1", Artist: "Neon Harbor", Title: "Midnight Ferry", LengthMs: 200000}}))
+	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-1", Path: ferry, DurationMs: 200000}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-2", Artist: "Juno Vale", Title: "Paper Lanterns", LengthMs: 200000}}))
+	a.render()
+	// Show in folder, on the file saved.
+	tabTo(t, a, "list", 1)
+	c := a.win.Canvas()
+	pressKey(c, fyne.KeyRight)
+	// The track playing starts over: its first take is held, at the top.
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-2", Reason: proto.SkipIncomplete}))
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-2", Keepable: true}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-3", Artist: "Juno Vale", Title: "Paper Lanterns", LengthMs: 200000}}))
+	a.render()
+	pressSpace(c)
+	a.calls.Wait()
+	if kept := core.called(proto.MethodTrackKeep); kept || !slices.Equal(*revealed, []string{ferry}) {
+		t.Fatalf("Space sent track.keep %v and showed %q, want %s shown", kept, *revealed, ferry)
+	}
+}
+
+// The highlight stays on its file as a newer one comes at the top of the
+// Library: Space presses the file's button the arrows reached, not the
+// newer file's.
+func TestTheHighlightStaysOnItsFileAsANewerOneComes(t *testing.T) {
+	revealed, _ := fakeOS(t)
+	a, _, _, _ := recorded(t)
+	a.showTab(tabLibrary)
+	a.render()
+	lib := a.screens[tabLibrary].(*libraryScreen)
+	older := lib.all[0]
+	tabTo(t, a, "list", 1)
+	c := a.win.Canvas()
+	pressKey(c, fyne.KeyRight)
+	newer := libraryFile{path: filepath.Join(filepath.Dir(older.path), "M83 - Outro.flac"), rel: "M83 - Outro.flac", modTime: older.modTime.Add(time.Minute)}
+	lib.all = append(lib.all, newer)
+	lib.filter()
+	if lib.rows[0].file.path != newer.path {
+		t.Fatalf("the newer file is not at the top: %+v", lib.rows)
+	}
+	pressSpace(c)
+	if !slices.Equal(*revealed, []string{older.path}) {
+		t.Fatalf("Space showed %q, want %s", *revealed, older.path)
+	}
 }
 
 // settingsOrder is the Settings screen's Tab order: each card's Reset, its
