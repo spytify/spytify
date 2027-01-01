@@ -199,3 +199,100 @@ func TestSeekedTakeIsKeptWhole(t *testing.T) {
 		t.Fatalf("Skip Ahead keepable %v: the next take held should replace it", got)
 	}
 }
+
+// A take skipped once it recorded something says how long it recorded, as
+// long as the file Keep anyway saves plays: in its track.skipped when the
+// recorder skipped it with all of it in hand, as when the player moved on
+// mid-way, and in its track.keepable when it was skipped as it played, as
+// by Stop or a jump along its track bar (#1121).
+func TestASkippedTakeSaysHowLongItRecorded(t *testing.T) {
+	for name, c := range map[string]struct {
+		timeline, title string
+		stopAtMs        int64
+		// whole is a take the recorder skipped with all of it in hand.
+		whole        bool
+		minMs, maxMs int64
+	}{
+		// Next 10 s into Fast Forward: 9.5 s of its 30 s played.
+		"left mid-way": {timeline: "control", title: "Fast Forward", whole: true, minMs: 8500, maxMs: 9600},
+		// Paper Lanterns starts at 6.5 s: stop 2 s into it.
+		"stopped": {timeline: "basic", title: "Paper Lanterns", stopAtMs: 8500, minMs: 1000, maxMs: 2100},
+		// Skip Ahead jumps from 2 s to 5 s of its 8 s.
+		"moved along its track bar": {timeline: "seek", title: "Skip Ahead", minMs: 4500, maxMs: 5100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tl := loadTimeline(t, c.timeline)
+			s := newScenario(t, tl, nil)
+			// Kept as soon as it is held, the take's file plays as long as
+			// Keep anyway's.
+			var kept atomic.Bool
+			s.events.onEvent = func(ev proto.Event) {
+				var k proto.TrackKeepableEvent
+				if ev.Method != proto.EventTrackKeepable || ev.Decode(&k) != nil || !k.Keepable || k.ID != idOf(s, c.title) || !kept.CompareAndSwap(false, true) {
+					return
+				}
+				if err := s.core.Keep(k.ID); err != nil {
+					t.Errorf("keep: %v", err)
+				}
+			}
+			if c.stopAtMs > 0 {
+				s.player.At(c.stopAtMs, func() { _, _ = s.core.StopSession(true) })
+			}
+			s.run(t, tl)
+			id := idOf(s, c.title)
+			f := finished(t, s, id)
+			skipped, held := int64(-1), int64(-1)
+			for _, ev := range s.events.all() {
+				var sk proto.TrackSkippedEvent
+				var k proto.TrackKeepableEvent
+				switch {
+				case ev.Method == proto.EventTrackSkipped && ev.Decode(&sk) == nil && sk.ID == id:
+					skipped = sk.RecordedMs
+				case ev.Method == proto.EventTrackKeepable && ev.Decode(&k) == nil && k.ID == id && k.Keepable:
+					held = k.RecordedMs
+				}
+			}
+			if !f.Partial || f.DurationMs < c.minMs || f.DurationMs > c.maxMs {
+				t.Fatalf("kept %+v, want %d to %d ms", f, c.minMs, c.maxMs)
+			}
+			want := int64(0)
+			if c.whole {
+				want = f.DurationMs
+			}
+			if skipped != want || held != f.DurationMs {
+				t.Fatalf("track.skipped says %d ms and track.keepable %d ms, want %d and %d: the file plays %d ms", skipped, held, want, f.DurationMs, f.DurationMs)
+			}
+		})
+	}
+}
+
+// A track that recorded nothing, an ad or a track already recorded, says
+// no length with its track.skipped: the window shows its track's.
+func TestATrackThatRecordedNothingSaysNoLength(t *testing.T) {
+	for _, c := range []struct {
+		timeline string
+		extra    map[string]any
+		reason   proto.SkipReason
+	}{
+		{"ads", nil, proto.SkipAd},
+		{"duplicate", map[string]any{"recorder.duplicates": "skip"}, proto.SkipDuplicate},
+	} {
+		tl := loadTimeline(t, c.timeline)
+		s := newScenario(t, tl, c.extra)
+		s.run(t, tl)
+		n := 0
+		for _, ev := range s.events.all() {
+			var sk proto.TrackSkippedEvent
+			if ev.Method != proto.EventTrackSkipped || ev.Decode(&sk) != nil {
+				continue
+			}
+			n++
+			if sk.Reason != c.reason || sk.RecordedMs != 0 {
+				t.Errorf("%s: skipped %+v", c.timeline, sk)
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: nothing skipped", c.timeline)
+		}
+	}
+}

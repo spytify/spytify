@@ -150,6 +150,16 @@ func skippedAs(id string, why proto.SkipReason) func(proto.Event) bool {
 	}
 }
 
+// recordedOf is how long the take of the track.skipped at i recorded.
+func recordedOf(t *testing.T, s *scenario, i int) int64 {
+	t.Helper()
+	var e proto.TrackSkippedEvent
+	if err := s.events.all()[i].Decode(&e); err != nil {
+		t.Fatal(err)
+	}
+	return e.RecordedMs
+}
+
 // filesOf are the files under dir whose names hold title, temp WAVs
 // included.
 func filesOf(t *testing.T, dir, title string) []string {
@@ -208,7 +218,11 @@ func TestStoppingAnEncodeLeavesNoFile(t *testing.T) {
 	if err := call(t, s.core, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: id}, nil); err != nil {
 		t.Fatal(err)
 	}
-	awaitEvent(t, s, "Midnight Ferry skipped", skippedAs(id, proto.SkipEncodeStopped))
+	i := awaitEvent(t, s, "Midnight Ferry skipped", skippedAs(id, proto.SkipEncodeStopped))
+	// It says how long it recorded: all of its 5 s (#1121).
+	if ms := recordedOf(t, s, i); ms < 4500 || ms > 5100 {
+		t.Errorf("skipped as recording %d ms, want its 5 s", ms)
+	}
 	ff.open(t)
 	s.core.Wait()
 	if files := filesOf(t, s.out, "Midnight Ferry"); len(files) != 0 {
@@ -273,7 +287,13 @@ func TestAWaitingTakeCanBeStopped(t *testing.T) {
 	if err := call(t, s.core, proto.MethodTrackStopEncode, proto.TrackStopEncodeParams{ID: id}, nil); err != nil {
 		t.Fatal(err)
 	}
-	awaitEvent(t, s, "Paper Lanterns skipped", skippedAs(id, proto.SkipEncodeStopped))
+	i := awaitEvent(t, s, "Paper Lanterns skipped", skippedAs(id, proto.SkipEncodeStopped))
+	// Stopped before it was read, it says no length: what it played runs
+	// into the gap after the track, and the window shows the track's
+	// (#1121).
+	if ms := recordedOf(t, s, i); ms != 0 {
+		t.Errorf("skipped as recording %d ms before it was read", ms)
+	}
 	for _, ev := range s.events.all() {
 		if ev.Method == proto.EventTrackFinished {
 			t.Fatal("the take ahead was done before the one behind it was stopped")
