@@ -13,6 +13,10 @@ type Backends struct {
 	// KeepAwake reads recorder.keep_awake when a session starts, for the
 	// macOS capture helper, which keeps the computer awake there.
 	KeepAwake func() bool
+	// ProtectOutput reads player.protect_output when a session starts; on
+	// Windows and macOS, StateDir keeps the user's own output meanwhile.
+	ProtectOutput func() bool
+	StateDir      string
 }
 
 func (b Backends) mute() bool { return b.MuteOutput != nil && b.MuteOutput() }

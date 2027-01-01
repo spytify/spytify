@@ -39,6 +39,17 @@ int main() {
     } else if (op == "moved") {
       in >> a >> b >> c >> d;
       std::cout << (moved(id(a), id(b), id(c), id(d)) ? "moved" : "stays") << "\n";
+    } else if (op == "routed") {
+      in >> a;
+      std::vector<std::wstring> sessions;
+      while (in >> c) sessions.push_back(id(c));
+      std::cout << text(routedTo(id(a), sessions)) << "\n";
+    } else if (op == "hear") {
+      // The output it had is taken as written, - for the default one;
+      // none is none.
+      int there = 0;
+      in >> a >> there >> c >> d;
+      std::cout << text(hearOn(a == "none" ? std::wstring() : std::wstring(a.begin(), a.end()), there != 0, id(c), id(d))) << "\n";
     } else {
       std::cout << "?\n";
     }
@@ -101,6 +112,22 @@ func TestTapRateFollowsThePlayersDevice(t *testing.T) {
 		{"paused, the default device unchanged", "moved - A D D", "stays"},
 		{"paused, another default device", "moved - A E D", "moved"},
 		{"still plays there after the default changed", "moved A A E D", "stays"},
+
+		// Sent to the cable C by player.protect_output: a player with no session
+		// yet will play there, and a paused one only if it has a session there.
+		{"no session yet: where it was sent", "routed C", "C"},
+		{"paused with a session where it was sent", "routed C H c", "C"},
+		{"paused with its sessions on its own output: not moved yet", "routed C H", "-"},
+		{"sent nowhere", "routed - H", "-"},
+
+		// What goes to the cable C is played again on the output the player had.
+		{"the output it had", "hear H 1 C D", "H"},
+		{"the default output when it had that one", "hear - 1 C D", "D"},
+		{"the default output once its own is gone", "hear H 0 C D", "D"},
+		{"nothing when the user had put it on the cable", "hear none 1 C D", "-"},
+		{"nothing when the output it had is the cable", "hear c 1 C D", "-"},
+		{"nothing when the default output it had is the cable", "hear - 1 C c", "-"},
+		{"nothing when its own is gone and the default output is the cable", "hear H 0 C C", "-"},
 	}
 	var in strings.Builder
 	for _, c := range cases {

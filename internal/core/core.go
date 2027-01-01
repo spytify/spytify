@@ -271,6 +271,7 @@ func (c *Core) sweepTemp(now time.Time) {
 
 // WatchTarget reports the player process appearing and exiting.
 func (c *Core) WatchTarget(ctx context.Context) {
+	c.recoverAtLaunch()
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
@@ -284,6 +285,28 @@ func (c *Core) WatchTarget(ctx context.Context) {
 				c.log.Infof("the computer woke after about %s asleep", slept.Round(time.Minute))
 			}
 		}
+	}
+}
+
+// recoverer is a backend that changes something of the player the system
+// remembers, as its output on Windows, and can put it back after a crash.
+type recoverer interface{ Recover(target.Target) }
+
+// launchRecoverer is a backend that changes something no process owns, as
+// the system's default output on macOS: what a crash left is put back as
+// the recorder starts, whether or not the player runs.
+type launchRecoverer interface{ RecoverAtLaunch() }
+
+func (c *Core) recoverAtLaunch() {
+	r, can := c.backends.(launchRecoverer)
+	if !can {
+		return
+	}
+	c.mu.Lock()
+	idle := c.sess == nil && !c.starting
+	c.mu.Unlock()
+	if idle {
+		go r.RecoverAtLaunch()
 	}
 }
 
@@ -301,8 +324,13 @@ func (c *Core) pollTarget() {
 	c.mu.Lock()
 	changed := ok != c.running || p.PID != c.pid
 	c.running, c.pid = ok, p.PID
+	idle := c.sess == nil && !c.starting
 	c.mu.Unlock()
 	if changed {
+		// What a crash changed of the player waits until it runs.
+		if r, can := c.backends.(recoverer); can && ok && idle {
+			go r.Recover(c.env.Target)
+		}
 		c.emitTarget()
 	}
 }
