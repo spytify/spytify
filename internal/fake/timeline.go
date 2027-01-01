@@ -106,6 +106,15 @@ type Item struct {
 	// zeros. Its media session keeps dating its reports at 0:00 meanwhile,
 	// as the player did with an ad that took 90 s to come.
 	StallMs int64 `json:"stall_ms"`
+	// RenameAtMs and RenameTo give the item another item's name RenameAtMs
+	// into its audio: from then on the player shows item RenameTo's title,
+	// artists, album, track number and cover, while the item plays on, its
+	// length and position its own, as the player did with an ad, which took
+	// the next track's name 5 s in (#1132). The item keeps its id, so a
+	// player that says ids (MPRIS) says the same item was renamed; a
+	// media session ("media_session") says no id.
+	RenameAtMs int64 `json:"rename_at_ms"`
+	RenameTo   int   `json:"rename_to"`
 	// Art is the item's cover, relative to the timeline, or "none". Left
 	// empty, a track gets one of the covers in ../covers, picked from the
 	// timeline's seed; an ad gets none.
@@ -248,6 +257,9 @@ func (tl *Timeline) validate() error {
 		if it.StallMs < 0 {
 			return fmt.Errorf("item %d: stall_ms cannot be negative", i)
 		}
+		if err := tl.checkRename(i); err != nil {
+			return err
+		}
 		if it.ID == "" {
 			kind := "track"
 			if it.Kind == "ad" {
@@ -331,6 +343,26 @@ func (tl *Timeline) checkStart() error {
 	}
 	if it := tl.Items[st.Item]; st.AtMs < 0 || (it.LengthMs > 0 && st.AtMs >= it.LengthMs) {
 		return fmt.Errorf("start: at_ms must be within item %d", st.Item)
+	}
+	return nil
+}
+
+// checkRename says whether item i's rename, if any, names another item of
+// the timeline within the item's audio. A pause or a seek would move where
+// it lands: an item that renames itself has neither.
+func (tl *Timeline) checkRename(i int) error {
+	it := tl.Items[i]
+	switch {
+	case it.RenameAtMs < 0:
+		return fmt.Errorf("item %d: rename_at_ms cannot be negative", i)
+	case it.RenameAtMs == 0:
+		return nil
+	case it.RenameTo < 0 || it.RenameTo >= len(tl.Items) || it.RenameTo == i:
+		return fmt.Errorf("item %d: rename_to must be another item of the timeline", i)
+	case it.WAV == "" && it.RenameAtMs >= it.LengthMs:
+		return fmt.Errorf("item %d: rename_at_ms must be under length_ms", i)
+	case it.PauseMs > 0 || it.SeekAtMs > 0:
+		return fmt.Errorf("item %d: rename_at_ms cannot be used with a pause or a seek", i)
 	}
 	return nil
 }

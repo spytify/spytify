@@ -322,6 +322,14 @@ func (r *Reporter) started(t meta.TrackInfo, now time.Time) {
 
 // Heard takes an event the player made heard at now.
 func (r *Reporter) Heard(ev meta.Event, now time.Time) {
+	if ev.Kind == meta.TrackChanged && !ev.Restart && ev.Track.ID != "" && ev.Track.ID == r.truth.track.ID {
+		// The same item under another name (rename_at_ms): the session
+		// shows the name, and its timeline goes on, as the player's did
+		// with an ad (#1132).
+		r.truth.track, r.last = ev.Track, ev.Track
+		r.add(now, SessionReport{Kind: ReportDisplay, Track: ev.Track})
+		return
+	}
 	was, from := r.truth.status, r.truth.positionMs(now)
 	r.truth.apply(ev, now)
 	switch ev.Kind {

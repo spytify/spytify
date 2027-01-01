@@ -1,0 +1,20 @@
+{
+  "name": "renamed-ad",
+  "seed": 23,
+  "lead_in_ms": 500,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Marlow Keys", "title": "Rain on the Pier", "album": "Low Tide", "track_number": 3, "length_ms": 12000, "gap_ms": 500},
+    {"kind": "ad", "artist": "Sponsor", "title": "Listen without ads.", "length_ms": 26776, "rename_at_ms": 5100, "rename_to": 3},
+    {"kind": "ad", "artist": "Sponsor", "title": "Listen without ads.", "length_ms": 24800, "gap_ms": 300},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Paper Lanterns", "track_number": 1, "length_ms": 30000}
+  ],
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150, "resume_lag_ms": 280, "late_repeat": true},
+  "takes": 4,
+  "expect": [
+    {"item": 0, "saved": true},
+    {"item": 1, "saved": false, "reason": "ad"},
+    {"item": 2, "saved": false, "reason": "ad"},
+    {"item": 3, "saved": true}
+  ]
+}

@@ -29,6 +29,8 @@ type MPRISServer struct {
 	itemStart time.Time
 	paused    time.Duration
 	pausedAt  time.Time
+	// trackID is the id of the item the metadata names.
+	trackID string
 }
 
 // ServeMPRIS registers the player on conn under name.
@@ -119,7 +121,12 @@ func (s *MPRISServer) Update(ev meta.Event) {
 	switch ev.Kind {
 	case meta.TrackChanged:
 		s.mu.Lock()
-		s.itemStart, s.paused = time.Now(), 0
+		// The same item under another name (rename_at_ms) plays on: only
+		// its metadata changes.
+		if ev.Restart || ev.Track.ID == "" || ev.Track.ID != s.trackID {
+			s.itemStart, s.paused = time.Now(), 0
+		}
+		s.trackID = ev.Track.ID
 		s.mu.Unlock()
 		if ev.Restart {
 			// The metadata is unchanged; MPRIS says it with Seeked.
