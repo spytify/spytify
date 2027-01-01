@@ -1,10 +1,12 @@
 package capture
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,9 +48,28 @@ int main() {
 }
 `
 
+// channelsDriver prints the channels a recording takes from an output that
+// mixes each number of channels read from stdin (recordChannels).
+const channelsDriver = `#include "rate.h"
+
+#include <iostream>
+
+int main() {
+  unsigned mix;
+  while (std::cin >> mix) std::cout << recordChannels(mix) << "\n";
+}
+`
+
 // rateProgram builds rateDriver with this computer's C++ compiler and the
 // flags of scripts/build-windows.sh: rate.h calls no Windows API.
 func rateProgram(t *testing.T) string {
+	t.Helper()
+	return rateHeaderProgram(t, rateDriver)
+}
+
+// rateHeaderProgram builds driver, a program that includes rate.h, as
+// rateProgram builds rateDriver.
+func rateHeaderProgram(t *testing.T, driver string) string {
 	t.Helper()
 	var cxx string
 	for _, name := range []string{"c++", "clang++", "g++"} {
@@ -62,7 +83,7 @@ func rateProgram(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "rate.cpp")
-	if err := os.WriteFile(src, []byte(rateDriver), 0o644); err != nil {
+	if err := os.WriteFile(src, []byte(driver), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "rate")
@@ -120,6 +141,43 @@ func TestTapRateFollowsThePlayersDevice(t *testing.T) {
 		// A Windows build writes \r\n.
 		if g := strings.TrimSpace(got[i]); g != c.want {
 			t.Errorf("%s: %q gives %q, want %q", c.name, c.in, g, c.want)
+		}
+	}
+}
+
+// From an output that mixes one channel, such as a USB headset's chat
+// output, what the player plays reaches process loopback in one channel:
+// recorded in stereo, it was that channel copied to both sides, which the
+// window called stereo (#1081). Such an output is recorded in mono; any
+// other in stereo, which Windows mixes an output of more channels down to.
+func TestTapRecordsInMonoFromAnOutputThatMixesOneChannel(t *testing.T) {
+	cases := []struct {
+		name     string
+		mix, out int
+	}{
+		{"an output that mixes one channel", 1, 1},
+		{"a stereo output", 2, 2},
+		{"5.1 speakers", 6, 2},
+		{"7.1 speakers", 8, 2},
+		{"an output that gives no mix format", 0, 2},
+	}
+	var in strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&in, "%d\n", c.mix)
+	}
+	cmd := exec.Command(rateHeaderProgram(t, channelsDriver))
+	cmd.Stdin = strings.NewReader(in.String())
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(out))
+	if len(got) != len(cases) {
+		t.Fatalf("%d answers for %d cases:\n%s", len(got), len(cases), out)
+	}
+	for i, c := range cases {
+		if want := strconv.Itoa(c.out); got[i] != want {
+			t.Errorf("%s, mixing %d channels, is recorded in %s, want %s", c.name, c.mix, got[i], want)
 		}
 	}
 }

@@ -773,3 +773,112 @@ func TestSentChecksSayNothingOfAnOutputThatCanDisappear(t *testing.T) {
 		t.Errorf("the checks sent leave out the player heard check: %s", ev.Payload)
 	}
 }
+
+// usbChat is a USB headset's chat output, which mixes one channel: the
+// Windows recorder records the player in mono from it (#1081, #1082).
+var usbChat = &proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
+
+// monoSaid is the Record tab's banner for usbChat.
+const monoSaid = `Player audio goes through "Headset Earphone (Arctis Pro Wireless Chat)" in mono instead of stereo: a sound on one side alone can be lost.`
+
+// monoWarned is a Windows recorder's session whose player plays to usbChat:
+// its next track is recorded in mono, which the recorder warns of as a
+// capture in low quality.
+func monoWarned(t *testing.T, m *model.Model) {
+	t.Helper()
+	m.SetInfo(windowsInfo(proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions", OK: true, Detail: "reads what plays through the media session API"}))
+	m.Apply(playsTo(t, usbChat))
+	m.Apply(event(t, proto.EventTrackFinished, proto.TrackFinishedEvent{ID: "s-004", Path: `C:\Users\listener\Music\Spytify\M83\Midnight City.flac`, DurationMs: 243000, Bytes: 31_400_000, Tagged: true, TaggedBy: "lastfm"}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-005", Artist: "M83", Title: "Outro", Album: "Hurry Up, We're Dreaming", LengthMs: 247000, CoverURL: generatedCover(t, 5)},
+		Source: &proto.AudioSource{SampleRate: 48000, Channels: 1}}))
+	m.Apply(event(t, proto.EventLevel, proto.LevelEvent{PeakDBFS: -6, RMSDBFS: -18, Channels: []proto.ChannelLevel{{PeakDBFS: -6, RMSDBFS: -18}}}))
+	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: "the capture is f32le 48000 Hz 1ch: tracks will sound like a phone call",
+		Source: &proto.AudioSource{SampleRate: 48000, Channels: 1}}))
+}
+
+// On Windows, an output that mixes one channel is said on the Record tab
+// by name: the track is recorded in mono, which the card says, and a sound
+// on one side of the stereo can be lost. The banner offers another output,
+// or a virtual device for lossless sound, with a link to VB-Cable's site,
+// in place of the warning of a capture in low quality, and goes once the
+// player plays to a stereo output.
+func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
+	opened := fakeBrowser(t)
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
+	feedSession(t, m)
+	monoWarned(t, m)
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	want := monoSaid + " Use another output device, or for lossless sound use VB-Cable."
+	if !r.outputRow.Visible() || r.outputAlert.String() != want {
+		t.Fatalf("the banner shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
+	}
+	if r.alertRow.Visible() {
+		t.Errorf("the warning of a capture in low quality shows as well: %q", r.alert.String())
+	}
+	if !r.channels.Visible() || r.channels.text != lang.Mono {
+		t.Errorf("the card says %q of the channels, shown %v; want %q", r.channels.text, r.channels.Visible(), lang.Mono)
+	}
+	snapshot(t, a, "player-output-mono")
+	links := visible[*widget.Hyperlink](r.outputAlert)
+	if len(links) != 1 || links[0].Text != lang.VBCable {
+		t.Fatalf("the banner's links: %d", len(links))
+	}
+	h := links[0]
+	test.TapAt(h, fyne.NewPos(h.MinSize().Width/2, h.Size().Height/2))
+	if !slices.Equal(*opened, []string{"https://vb-cable.com"}) {
+		t.Fatalf("the browser opened %q, want VB-Cable's site", *opened)
+	}
+
+	m.Apply(playsTo(t, &proto.PlayerOutput{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000, Kind: "headphones", Bus: "usb"}))
+	a.render()
+	if r.outputRow.Visible() {
+		t.Fatalf("the banner still says %q with a stereo output", r.outputAlert.String())
+	}
+	// Until the recorder withdraws it, its own warning shows.
+	if !r.alertRow.Visible() {
+		t.Error("the warning of a capture in low quality is hidden with no banner in its place")
+	}
+}
+
+// Diagnostics say a mono output in the player output check, by name in the
+// picture's blur, once Don't show this again kept it off the Record tab,
+// and offer to show it there again. On Linux, no banner, as for a low rate.
+func TestDiagnosticsSayAMonoOutput(t *testing.T) {
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "windows"
+	a.win.Resize(fyne.NewSize(920, 900))
+	feedSession(t, m)
+	monoWarned(t, m)
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	if !r.outputRow.Visible() || r.outputKind != model.OutputMono || !r.dontShow.Visible() {
+		t.Fatalf("the alert shows %v, of kind %v, Don't show this again %v", r.outputRow.Visible(), r.outputKind, r.dontShow.Visible())
+	}
+	tapText(r.dontShow)
+	a.render()
+	if r.outputRow.Visible() || r.alertRow.Visible() {
+		t.Fatalf("after Don't show this again, the alert shows %v, the warning %v saying %q", r.outputRow.Visible(), r.alertRow.Visible(), r.alert.String())
+	}
+	if !a.fa.Preferences().Bool("mono-output-hidden") || a.fa.Preferences().Bool("low-rate-output-hidden") {
+		t.Error("the choice is not kept for a mono output alone")
+	}
+	all := texts(diagnostics(t, a))
+	if !contains(all, lang.CheckMonoOutput) || !contains(all, monoSaid) || !contains(all, lang.AnotherOutput+" ") || !contains(all, lang.ShowAgain) {
+		t.Fatalf("diagnostics without the mono output and %q: %q", lang.ShowAgain, all)
+	}
+	l := a.screens[tabLogs].(*logsScreen)
+	if img := a.picture(); img == nil || !covered(a, img, l.outputDetail) {
+		t.Fatal("the player output's detail shows in the picture")
+	}
+	snapshot(t, a, "diagnostics-player-output-mono")
+	tapButton(t, overlay(t, a), lang.Close)
+
+	a.goos = "linux"
+	a.fa.Preferences().SetBool("mono-output-hidden", false)
+	a.render()
+	if r.outputRow.Visible() || !r.alertRow.Visible() {
+		t.Errorf("on Linux, the banner shows %v, the recorder's warning %v", r.outputRow.Visible(), r.alertRow.Visible())
+	}
+}

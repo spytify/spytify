@@ -109,8 +109,8 @@ func (outputBackends) Probe(target.Target) []proto.Check { return nil }
 // While a session records, target.state says the output device its capture
 // says the player plays to, the latest one: the default output while the
 // player has no audio session, then its own, which wins, with its kind and
-// bus. Once the session ended, nothing reads the output: target.state says
-// none.
+// bus, and the channels it mixes. Once the session ended, nothing
+// reads the output: target.state says none.
 func TestTargetStateSaysTheOutputThePlayerPlaysTo(t *testing.T) {
 	testkit.Need(t, "ffmpeg", encode.Find)
 	dir := t.TempDir()
@@ -146,8 +146,9 @@ func TestTargetStateSaysTheOutputThePlayerPlaysTo(t *testing.T) {
 		}
 		return out
 	}
-	byDefault := "running true pid 7 output {Name:Desk Speakers Rate:48000 Default:true Kind: Bus:}"
-	own := "running true pid 7 output {Name:Headset (Hands-Free) Rate:16000 Default:false Kind:headset Bus:bluetooth}"
+	byDefault := "running true pid 7 output {Name:Desk Speakers Rate:48000 Default:true Kind: Bus: Channels:0}"
+	own := "running true pid 7 output {Name:Headset (Hands-Free) Rate:16000 Default:false Kind:headset Bus:bluetooth Channels:0}"
+	chat := "running true pid 7 output {Name:Headset Earphone (Arctis Pro Wireless Chat) Rate:48000 Default:false Kind:headset Bus:usb Channels:1}"
 	none := "running true pid 7 output none"
 	waitSaid := func(want []string) {
 		t.Helper()
@@ -167,10 +168,12 @@ func TestTargetStateSaysTheOutputThePlayerPlaysTo(t *testing.T) {
 	waitSaid([]string{none, byDefault})
 	b.outputs <- capture.Output{Name: "Headset (Hands-Free)", Rate: 16000, Kind: "headset", Bus: "bluetooth"}
 	waitSaid([]string{none, byDefault, own})
+	b.outputs <- capture.Output{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
+	waitSaid([]string{none, byDefault, own, chat})
 	stop, _ := json.Marshal(proto.SessionStopParams{Now: true})
 	if _, err := c.Handle(context.Background(), proto.MethodSessionStop, stop); err != nil {
 		t.Fatal(err)
 	}
 	c.Wait()
-	waitSaid([]string{none, byDefault, own, none})
+	waitSaid([]string{none, byDefault, own, chat, none})
 }

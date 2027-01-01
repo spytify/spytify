@@ -326,3 +326,62 @@ func TestTheLastOutputIsKept(t *testing.T) {
 		t.Errorf("output %+v, last %+v, played to %q", s.Target.Output, s.LastOutput, s.PlayedTo)
 	}
 }
+
+// On Windows, an output that mixes one channel, which the recorder says, is
+// one the player is recorded from in mono (#1081, #1082); a stereo one, one not
+// known, and any output on Linux are not.
+func TestAnOutputOfOneChannelIsSaidMono(t *testing.T) {
+	chat := &proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
+	game := &proto.PlayerOutput{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000, Kind: "headphones", Bus: "usb"}
+	for _, c := range []struct {
+		o    *proto.PlayerOutput
+		goos string
+		want OutputAlert
+	}{
+		{chat, "windows", OutputMono},
+		{game, "windows", OutputFine},
+		{nil, "windows", OutputFine},
+		{chat, "linux", OutputFine},
+	} {
+		if got := OutputAlertOf(c.o, false, c.goos); got != c.want {
+			t.Errorf("%s, %+v: alert %v, want %v", c.goos, c.o, got, c.want)
+		}
+	}
+	// A Bluetooth headset in a call has one channel at 16 kHz: its rate
+	// says more. While only silence is heard, no output comes first.
+	call := &proto.PlayerOutput{Name: "Headset (Bose QC45 Hands-Free)", Rate: 16000, Kind: "headset", Bus: "bluetooth", Channels: 1}
+	if got := OutputAlertOf(call, false, "windows"); got != OutputLowRate {
+		t.Errorf("a headset in a call: alert %v, want the low rate's", got)
+	}
+	byDefault := *chat
+	byDefault.Default = true
+	if got := OutputAlertOf(&byDefault, true, "windows"); got != OutputNone {
+		t.Errorf("no output while only silence is heard: alert %v, want no output's", got)
+	}
+}
+
+// The banner names the player and the device, says the tracks are recorded
+// in mono and what can be lost, then offers another output, or a virtual
+// device for lossless sound. The player output check says it as advice,
+// naming no device.
+func TestAMonoOutputOffersAnotherOutputOrAVirtualDevice(t *testing.T) {
+	o := proto.PlayerOutput{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
+	found, advice := AlertText(OutputMono, o, "", "Player")
+	const said = `Player audio goes through "Headset Earphone (Arctis Pro Wireless Chat)" in mono instead of stereo: a sound on one side alone can be lost.`
+	if found != said {
+		t.Errorf("the banner says %q, want %q", found, said)
+	}
+	if advice+" "+lang.VBCable+"." != "Use another output device, or for lossless sound use VB-Cable." {
+		t.Errorf("the advice reads %q", advice+" "+lang.VBCable+".")
+	}
+	check, ok := OutputCheck(&o, false, "windows")
+	if !ok || check.OK || !check.Advice || OutputCheckAlert(check) != OutputMono || CheckName(check) != lang.CheckMonoOutput ||
+		check.Detail != "the player's output mixes one channel: it is recorded in mono" || strings.Join(check.Args, " ") != "48000 mono" {
+		t.Errorf("check %+v, alert %v, named %q", check, OutputCheckAlert(check), CheckName(check))
+	}
+	for _, word := range strings.Fields(o.Name) {
+		if strings.Contains(check.Name+check.Detail+strings.Join(check.Args, " "), word) {
+			t.Errorf("the check says %q of the device: %+v", word, check)
+		}
+	}
+}

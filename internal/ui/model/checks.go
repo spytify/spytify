@@ -58,6 +58,8 @@ func CheckName(c proto.Check) string {
 		name = lang.CheckNoOutput
 	case c.ID == CheckPlayerOutput && OutputCheckAlert(c) == OutputCanVanish:
 		name = lang.CheckOutputCanVanish
+	case c.ID == CheckPlayerOutput && OutputCheckAlert(c) == OutputMono:
+		name = lang.CheckMonoOutput
 	}
 	return name
 }

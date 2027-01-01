@@ -499,22 +499,34 @@ func outputKind(line string) (kind, bus string, ok bool) {
 	return outputKinds[m[1]], strings.ToLower(m[2] + m[3]), true
 }
 
+// outputChannelsLine is the line the Windows helper says after the output's
+// kind: "the output mixes 1 channel: recording in mono", or "the output
+// mixes 2 channels: recording in stereo". It names no device.
+var outputChannelsLine = regexp.MustCompile(`^the output mixes (\d+) channels?: recording in (?:mono|stereo)$`)
+
 // outputReader follows the output device a running helper says it records
 // from, line after line: a mix rate or tap line says the device, the tap
-// line its bus too, and the line after a mix rate line, on Windows, its kind
-// and bus.
+// line its bus too, and the lines after a mix rate line, on Windows, its
+// kind and bus, then the channels it mixes.
 type outputReader struct{ last Output }
 
 // line gives the output device line says, or completes, and true; false
-// when the line says nothing of one. A kind and bus said of no known
-// output say nothing.
+// when the line says nothing of one. A kind and bus, or channels, said of
+// no known output say nothing.
 func (r *outputReader) line(line string) (Output, bool) {
 	if o, ok := outputLine(line); ok {
 		r.last = o
 		return o, true
 	}
-	if kind, bus, ok := outputKind(line); ok && r.last.Name != "" {
+	if r.last.Name == "" {
+		return Output{}, false
+	}
+	if kind, bus, ok := outputKind(line); ok {
 		r.last.Kind, r.last.Bus = kind, bus
+		return r.last, true
+	}
+	if m := outputChannelsLine.FindStringSubmatch(line); m != nil {
+		r.last.Channels, _ = strconv.Atoi(m[1])
 		return r.last, true
 	}
 	return Output{}, false

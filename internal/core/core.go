@@ -343,7 +343,7 @@ func (c *Core) followOutputs(ctx context.Context, outputs <-chan capture.Output)
 				c.setOutput(nil)
 				continue
 			}
-			c.setOutput(&proto.PlayerOutput{Name: o.Name, Rate: o.Rate, Default: o.Default, Kind: o.Kind, Bus: o.Bus})
+			c.setOutput(&proto.PlayerOutput{Name: o.Name, Rate: o.Rate, Default: o.Default, Kind: o.Kind, Bus: o.Bus, Channels: o.Channels})
 		}
 	}
 }

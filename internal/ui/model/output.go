@@ -47,6 +47,24 @@ func LowRateText(o proto.PlayerOutput, player string) string {
 	return fmt.Sprintf(lang.LowRateOutput, player, o.Name, KHz(o.Rate))
 }
 
+// Mono says whether the player's output device, nil when not known, mixes
+// one channel on goos, which the Record tab's banner then says: the
+// recorder records it in mono, and a sound on one side of the stereo can be
+// lost, as from a USB headset's chat output, which gives the recording its
+// left channel alone (#1081, #1082). Windows alone says it; never on Linux, as
+// LowRate.
+func Mono(o *proto.PlayerOutput, goos string) bool {
+	return goos != "linux" && o != nil && o.Channels == 1
+}
+
+// MonoText is the Record tab's banner for an output device that mixes one
+// channel: what it found, which the advice to play to another output or,
+// for lossless sound, to a virtual device, lang.AnotherOutput, and a link
+// to one follow.
+func MonoText(o proto.PlayerOutput, player string) string {
+	return fmt.Sprintf(lang.MonoOutput, player, o.Name)
+}
+
 // NoOutput says whether, on goos, the player plays to no output while only
 // silence is heard: the recorder records from the default output when the
 // player has no audio session on any output that is on, as when the one it
@@ -69,6 +87,8 @@ const (
 	// OutputCanVanish is an output that can disappear (CanVanish), which
 	// Diagnostics alone says: OutputAlertOf, the Record tab's, never is.
 	OutputCanVanish
+	// OutputMono is an output that mixes one channel (Mono).
+	OutputMono
 )
 
 // CanVanish says whether the player's output device, nil when not known,
@@ -130,13 +150,17 @@ func VanishText(o proto.PlayerOutput, player string) string {
 
 // OutputAlertOf is what is wrong with the player's output o, nil when not
 // known, on goos, silent being whether only silence is heard. No output
-// comes first: it is why nothing is heard.
+// comes first: it is why nothing is heard. A low rate comes before one
+// channel, as a Bluetooth headset in a call has both, and its rate says
+// more.
 func OutputAlertOf(o *proto.PlayerOutput, silent bool, goos string) OutputAlert {
 	switch {
 	case NoOutput(o, silent, goos):
 		return OutputNone
 	case LowRate(o, goos):
 		return OutputLowRate
+	case Mono(o, goos):
+		return OutputMono
 	}
 	return OutputFine
 }
@@ -151,6 +175,8 @@ func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string)
 	switch alert {
 	case OutputLowRate:
 		return LowRateText(o, player), lang.VirtualDevice
+	case OutputMono:
+		return MonoText(o, player), lang.AnotherOutput
 	case OutputNone:
 		found = fmt.Sprintf(lang.NoOutputDefault, player, o.Name)
 		if playedTo != "" && playedTo != o.Name {
@@ -168,16 +194,16 @@ func AlertText(alert OutputAlert, o proto.PlayerOutput, playedTo, player string)
 const CheckPlayerOutput proto.CheckID = "player_output"
 
 // outputAlertArg is what OutputCheck says went wrong, in its second Arg.
-var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output", OutputCanVanish: "can_vanish"}
+var outputAlertArg = map[OutputAlert]string{OutputFine: "", OutputLowRate: "low_rate", OutputNone: "no_output", OutputCanVanish: "can_vanish", OutputMono: "mono"}
 
 // OutputCheck is the player output check, out of the output the recorder
 // said last, nil for none yet, false then, and whether only silence is
-// heard. It fails as advice: recording works at a lower quality, the
-// player heard check fails as well, or recording works until the output
-// disappears. It names no device, as a check may be sent to the
+// heard. It fails as advice: recording works at a lower quality or in
+// mono, the player heard check fails as well, or recording works until the
+// output disappears. It names no device, as a check may be sent to the
 // developers: the window says the device beside it. Its Args are the
-// output's rate and what went wrong (low_rate, no_output, can_vanish),
-// then, for an output that can disappear, its kind and bus.
+// output's rate and what went wrong (low_rate, no_output, can_vanish,
+// mono), then, for an output that can disappear, its kind and bus.
 func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, bool) {
 	if o == nil {
 		return proto.Check{}, false
@@ -193,6 +219,8 @@ func OutputCheck(o *proto.PlayerOutput, silent bool, goos string) (proto.Check, 
 		c.Detail = fmt.Sprintf("the player's output mixes at %d Hz, under %d Hz", o.Rate, LosslessRate)
 	case OutputNone:
 		c.Detail = "the player plays to no output that is on while only silence is heard"
+	case OutputMono:
+		c.Detail = "the player's output mixes one channel: it is recorded in mono"
 	case OutputCanVanish:
 		c.Detail = fmt.Sprintf("the player's output, %s on %s, can disappear", cmp.Or(o.Kind, "unknown"), cmp.Or(o.Bus, "an unknown bus"))
 		c.Args = append(c.Args, o.Kind, o.Bus)

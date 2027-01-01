@@ -21,8 +21,8 @@ static std::string utf8(const wchar_t *s) {
   return out;
 }
 
-// Output is an output device: its endpoint id, its name, its mix rate, 0
-// when it gives none, its kind (EndpointFormFactor), the bus its device is
+// Output is an output device: its endpoint id, its name, its mix rate and
+// the channels it mixes, 0 when it gives none, its kind (EndpointFormFactor), the bus its device is
 // on, "" when it gives none, and its state. The bus is the name of its
 // device's enumerator (PKEY_Device_EnumeratorName), which Windows gives in
 // the endpoint's properties: USB, BTHENUM or BTHHFENUM for Bluetooth,
@@ -32,6 +32,7 @@ struct Output {
   std::wstring id;
   std::string name;
   DWORD rate = 0;
+  unsigned channels = 0;
   UINT kind = 10;  // UnknownFormFactor
   std::string bus;
   DWORD state = 0;
@@ -79,7 +80,7 @@ static const char *stateText(DWORD state) {
 }
 
 // describe fills o from device and returns the result of reading its mix
-// rate.
+// format.
 static HRESULT describe(IMMDevice *device, Output &o) {
   LPWSTR id = nullptr;
   if (SUCCEEDED(device->GetId(&id))) {
@@ -109,6 +110,7 @@ static HRESULT describe(IMMDevice *device, Output &o) {
   if (SUCCEEDED(hr)) hr = client->GetMixFormat(&mix);
   if (SUCCEEDED(hr)) {
     o.rate = mix->nSamplesPerSec;
+    o.channels = mix->nChannels;
     CoTaskMemFree(mix);
   }
   if (client) client->Release();

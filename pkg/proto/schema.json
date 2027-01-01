@@ -323,6 +323,9 @@
         "bus": {
           "type": "string"
         },
+        "channels": {
+          "type": "integer"
+        },
         "default": {
           "type": "boolean"
         },

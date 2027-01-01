@@ -20,6 +20,7 @@ import (
 var outputHiddenKeys = map[model.OutputAlert]string{
 	model.OutputLowRate: "low-rate-output-hidden",
 	model.OutputNone:    "no-output-hidden",
+	model.OutputMono:    "mono-output-hidden",
 }
 
 // outputAlertHidden says whether the user chose not to see alert on the
