@@ -863,18 +863,29 @@ func (c *Core) newFinisher() *finisher {
 // cut short, stopped, moved along its track bar or recorded in low
 // quality, until the next track is saved. id names it; empty takes the one
 // there is.
+//
+// Each call is logged. The protocol does not say which client asked: the
+// window app names the take of the row pressed, spytify-cli keep names one
+// only when given it (#1136).
 func (c *Core) Keep(id string) error {
+	asked := "track.keep for take " + id
+	if id == "" {
+		asked = "track.keep with no take named"
+	}
 	if c.ffErr != nil {
+		c.log.Infof("%s: nothing saved, ffmpeg is missing", asked)
 		return proto.Errorf(proto.CodeFFmpegMissing, "%v", c.ffErr)
 	}
 	j, ok := c.keep.claim(id)
 	if !ok {
+		c.log.Infof("%s: nothing saved, no such take is held", asked)
 		return proto.Errorf(proto.CodeNotAvailable, "this take can no longer be saved: only the last one cut short or in low quality can, until the next track is saved")
 	}
 	suffix := " (partial)"
 	if j.rejected == proto.SkipLowQuality {
 		suffix = " (low quality)"
 	}
+	c.log.Infof("%s: saving %s %q%s", asked, j.id, j.info.Title, suffix)
 	j.keep, j.partial, j.rejected = true, true, ""
 	j.suffix = suffix
 	// Counted in the running session, or the last one, as it is saved now,

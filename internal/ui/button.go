@@ -69,6 +69,9 @@ type rowButton struct {
 	// fyne.Focusable, the one thing Tab looks for.
 	FocusGained struct{}
 	main        bool
+	// byKey is set while the list's Space presses the button, for its
+	// action to say how the press came: a click leaves it unset.
+	byKey bool
 }
 
 func newRowButton(text string, icon fyne.Resource) *rowButton {

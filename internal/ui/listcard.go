@@ -308,7 +308,9 @@ func (l *cardList) press() {
 		}
 	}
 	if b != nil && b.OnTapped != nil {
+		b.byKey = true
 		b.OnTapped()
+		b.byKey = false
 	}
 }
 
