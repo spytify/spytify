@@ -15,8 +15,9 @@
 # Cross-compiles from Linux or macOS with Go and MinGW-w64
 # (x86_64-w64-mingw32-gcc, -g++ and -windres; Debian: apt install
 # mingw-w64), builds ffmpeg with make and nasm, and unpacks Mesa with 7-Zip
-# (7z or 7zz; Debian: apt install 7zip). Spytify.exe carries the logo as its
-# icon; every program carries its version and a manifest.
+# (7z or 7zz; Debian: apt install 7zip). On Windows itself, it runs in Git
+# Bash with MSYS2's MinGW-w64 (CONTRIBUTING.md). Spytify.exe carries the
+# logo as its icon; every program carries its version and a manifest.
 #
 # The player recorded when none is chosen comes from SPYTIFY_DEFAULT_PROCESS,
 # from the environment or an untracked build.env; without it the app asks
@@ -99,7 +100,11 @@ cp -R "$gl/v2.1" "$tmp/go-gl/"
 chmod -R u+w "$tmp/go-gl"
 cp windows/go-gl-procaddr.go.in "$tmp/go-gl/v2.1/gl/procaddr.go"
 cp go.mod go.sum "$tmp/"
-echo "replace github.com/go-gl/gl => $tmp/go-gl" >> "$tmp/go.mod"
+# Go reads the copy's path from go.mod. On Windows, Git Bash's /tmp/... is
+# none it knows: cygpath gives it as C:/..., quoted for a space.
+gogl="$tmp/go-gl"
+command -v cygpath >/dev/null && gogl="\"$(cygpath -m "$gogl")\""
+echo "replace github.com/go-gl/gl => $gogl" >> "$tmp/go.mod"
 
 export GOOS=windows GOARCH=amd64
 # -tags release leaves out what only the tests and a run from source use:

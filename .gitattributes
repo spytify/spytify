@@ -1,3 +1,7 @@
 # A batch file runs as cmd.exe reads it: CRLF, wherever it is checked out
 # (the release builds the Windows zip on Linux).
 *.cmd text eol=crlf
+# What scripts/build-windows.sh puts in the programs or the folder as it is:
+# LF, as in the release, wherever it is checked out.
+windows/*.manifest text eol=lf
+windows/mesa-LICENSES.txt text eol=lf
