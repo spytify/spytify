@@ -346,6 +346,13 @@ func (f *finisher) skipJob(j finishJob, reason proto.SkipReason) {
 	f.skippedIn(j.tally, proto.TrackSkippedEvent{ID: j.id, Reason: reason})
 }
 
+// skipTake is skipJob for a take the finisher read, with how long its file
+// plays once kept. One not read yet says no length: what it played runs
+// into the gap after the track.
+func (f *finisher) skipTake(t *take, reason proto.SkipReason) {
+	f.skippedIn(t.tally, proto.TrackSkippedEvent{ID: t.id, Reason: reason, RecordedMs: t.recordedMs()})
+}
+
 // skippedIn counts a take skipped in t and reports it.
 func (f *finisher) skippedIn(t *tally, ev proto.TrackSkippedEvent) {
 	if t == nil {
@@ -500,7 +507,7 @@ func (f *finisher) stopped(ctx context.Context, t *take) bool {
 		os.Remove(t.part + ".json")
 	}
 	f.log.Infof("%q: stopped on its way to its file, not saved", t.info.Title)
-	f.skipJob(t.finishJob, proto.SkipEncodeStopped)
+	f.skipTake(t, proto.SkipEncodeStopped)
 	return true
 }
 
@@ -515,6 +522,21 @@ func (t *take) tooShort(frames int64) bool {
 
 // minTakeMs is recorder.min_take_s, in milliseconds.
 func (t *take) minTakeMs() int64 { return t.v.Int(settings.RecorderMinTakeS) * 1000 }
+
+// recordedMs is how long the take's file plays, or would once kept with
+// track.keep: what trim keeps of it, or, before trim, from its first sound
+// to its last with recorder.trim_silence on; all that played without, or
+// with only silence.
+func (t *take) recordedMs() int64 {
+	frames := t.played
+	switch {
+	case t.keptFrames > 0:
+		frames = t.keptFrames
+	case t.soundEnd > t.soundStart && t.v.Bool(settings.RecorderTrimSilence):
+		frames = t.soundEnd - t.soundStart
+	}
+	return t.format.MsFromFrames(frames)
+}
 
 // autoSave saves a take cut short as "<title> (partial)" without waiting
 // for track.keep, when recorder.auto_save_partial is on and at least
@@ -547,7 +569,7 @@ func (f *finisher) complete(t *take) bool {
 		if err == nil && (t.rejected == proto.SkipIncomplete || t.rejected == proto.SkipSeeked) && f.autoSave(t) {
 			return true
 		}
-		t.held = f.keep.hold(t.finishJob, t.rejected)
+		t.held = f.keep.hold(t.finishJob, t.rejected, t.recordedMs())
 		return false
 	}
 	if err != nil {
@@ -556,7 +578,7 @@ func (f *finisher) complete(t *take) bool {
 	}
 	if !heard {
 		f.log.Infof("%q: only silence, not kept", t.info.Title)
-		f.skipJob(t.finishJob, proto.SkipSilent)
+		f.skipTake(t, proto.SkipSilent)
 		return false
 	}
 	if !t.keep && (t.partial || (t.length > 0 && t.played < t.length-t.format.FramesFromMs(completeToleranceMs))) {
@@ -564,13 +586,13 @@ func (f *finisher) complete(t *take) bool {
 			return true
 		}
 		f.log.Infof("%q: only %d of %d ms played, not kept", t.info.Title, playedMs, t.format.MsFromFrames(t.length))
-		f.skipJob(t.finishJob, proto.SkipIncomplete)
-		t.held = f.keep.hold(t.finishJob, proto.SkipIncomplete)
+		f.skipTake(t, proto.SkipIncomplete)
+		t.held = f.keep.hold(t.finishJob, proto.SkipIncomplete, t.recordedMs())
 		return false
 	}
 	if t.tooShort(t.played) {
 		f.log.Infof("%q: %d ms of an item with no length, under %d s", t.info.Title, playedMs, t.minTakeMs()/1000)
-		f.skipJob(t.finishJob, proto.SkipTooShort)
+		f.skipTake(t, proto.SkipTooShort)
 		return false
 	}
 	return true
@@ -649,7 +671,7 @@ func (f *finisher) trim(t *take) bool {
 	}
 	t.trimStart, t.trimEnd, t.keptFrames = t.soundStart, t.soundEnd, t.soundEnd-t.soundStart
 	if t.tooShort(t.keptFrames) {
-		f.skipJob(t.finishJob, proto.SkipTooShort)
+		f.skipTake(t, proto.SkipTooShort)
 		return false
 	}
 	return true
@@ -662,8 +684,8 @@ func (f *finisher) trim(t *take) bool {
 func (f *finisher) goodQuality(t *take) bool {
 	if (!t.keep || t.auto) && poorFormat(t.format) {
 		f.log.Infof("%q: recorded at %s, too poor for music, not kept", t.info.Title, t.format)
-		f.skipJob(t.finishJob, proto.SkipLowQuality)
-		t.held = f.keep.hold(t.finishJob, proto.SkipLowQuality)
+		f.skipTake(t, proto.SkipLowQuality)
+		t.held = f.keep.hold(t.finishJob, proto.SkipLowQuality, t.recordedMs())
 		return false
 	}
 	return true

@@ -381,6 +381,13 @@ type TrackSkippedEvent struct {
 	// take's ID instead, and its track.finished names the file.
 	Path string `json:"path,omitempty"`
 	Of   string `json:"of,omitempty"`
+	// RecordedMs is how long the take recorded, when the recorder skipped
+	// it once it read all of it: as long as its file plays once kept with
+	// track.keep. It is absent for a track that recorded nothing, such as
+	// an ad or a track already recorded, for a take stopped before it was
+	// read, and for a take skipped as it played, such as by a seek or
+	// Stop: its track.keepable says it then.
+	RecordedMs int64 `json:"recorded_ms,omitempty"`
 }
 
 // TrackKeepableEvent says whether a skipped take can still be saved with
@@ -390,6 +397,9 @@ type TrackSkippedEvent struct {
 type TrackKeepableEvent struct {
 	ID       string `json:"id"`
 	Keepable bool   `json:"keepable"`
+	// RecordedMs is how long the take recorded, with Keepable: as long as
+	// the file track.keep saves plays.
+	RecordedMs int64 `json:"recorded_ms,omitempty"`
 }
 
 // EncodePhase is where a take is on its way to its file.

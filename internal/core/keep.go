@@ -22,10 +22,10 @@ type keeper struct {
 }
 
 // hold keeps j's audio, skipped for why, in place of the take held before;
-// it tells whether it did. A nil keeper holds nothing. A file cover is read
-// now: the session removes its covers as it ends, and the take may be kept
-// after that.
-func (k *keeper) hold(j finishJob, why proto.SkipReason) bool {
+// it tells whether it did. ms is how long its file plays once kept. A nil
+// keeper holds nothing. A file cover is read now: the session removes its
+// covers as it ends, and the take may be kept after that.
+func (k *keeper) hold(j finishJob, why proto.SkipReason, ms int64) bool {
 	if k == nil || j.played <= 0 {
 		return false
 	}
@@ -38,7 +38,7 @@ func (k *keeper) hold(j finishJob, why proto.SkipReason) bool {
 	k.take = &j
 	k.mu.Unlock()
 	k.release(old)
-	k.emit(proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: j.id, Keepable: true})
+	k.emit(proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: j.id, Keepable: true, RecordedMs: ms})
 	return true
 }
 

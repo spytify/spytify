@@ -53,6 +53,8 @@ type Row struct {
 	// file that is, while it is still being saved.
 	Path       string
 	RecordedBy string
+	// DurationMs is how long the row's file plays, or, for a take skipped,
+	// how long it recorded: as long as Keep anyway's file would play.
 	DurationMs int64
 	Bytes      int64
 	TaggedBy   string
@@ -581,7 +583,10 @@ func (m *Model) apply(s *State, ev proto.Event) {
 				}
 			})
 		}
-		m.edit(s, e.ID, func(r *Row) { r.Status, r.Reason, r.Path, r.RecordedBy = Skipped, e.Reason, path, e.Of })
+		m.edit(s, e.ID, func(r *Row) {
+			r.Status, r.Reason, r.Path, r.RecordedBy = Skipped, e.Reason, path, e.Of
+			recorded(r, e.RecordedMs)
+		})
 	case proto.EventTrackEncoding:
 		var e proto.TrackEncodingEvent
 		if ev.Decode(&e) != nil {
@@ -606,7 +611,12 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		if ev.Decode(&e) != nil {
 			return
 		}
-		m.edit(s, e.ID, func(r *Row) { r.Keepable = e.Keepable && r.Status == Skipped })
+		m.edit(s, e.ID, func(r *Row) {
+			r.Keepable = e.Keepable && r.Status == Skipped
+			if r.Keepable {
+				recorded(r, e.RecordedMs)
+			}
+		})
 	case proto.EventLevel:
 		s.Level = proto.LevelEvent{}
 		_ = ev.Decode(&s.Level)
@@ -705,6 +715,15 @@ func (m *Model) edit(s *State, id string, fn func(*Row)) {
 			fn(&s.Rows[i])
 			return
 		}
+	}
+}
+
+// recorded sets how long a skipped take recorded, when the recorder says:
+// one older than recorded_ms does not, and the row keeps its track's
+// length.
+func recorded(r *Row, ms int64) {
+	if ms > 0 {
+		r.DurationMs = ms
 	}
 }
 

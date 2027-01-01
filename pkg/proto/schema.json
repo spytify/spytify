@@ -666,6 +666,9 @@
         },
         "keepable": {
           "type": "boolean"
+        },
+        "recorded_ms": {
+          "type": "integer"
         }
       },
       "required": [
@@ -687,6 +690,9 @@
         },
         "reason": {
           "type": "string"
+        },
+        "recorded_ms": {
+          "type": "integer"
         }
       },
       "required": [

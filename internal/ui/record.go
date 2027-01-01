@@ -389,7 +389,8 @@ func rowDetails(r model.Row) string {
 	return strings.Join(parts, lang.Separator)
 }
 
-// rowLength is how long a row's file plays, or its track when it has none.
+// rowLength is how long a row's file plays, or its take recorded when it
+// was skipped, or its track when neither is known.
 func rowLength(r model.Row) int64 {
 	if r.DurationMs > 0 {
 		return r.DurationMs
