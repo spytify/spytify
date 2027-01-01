@@ -131,9 +131,20 @@ func fakeTap(mode string) int {
 // missing.
 func standInArgs(target.Target) ([]string, bool) { return []string{"-test.run=^$"}, true }
 
-// copyTestBinary puts the test binary at path, as spytify-tap.exe.
-func copyTestBinary(t *testing.T, path string) {
+// linkTestBinary puts the test binary at path, as spytify-tap.exe: a hard
+// link to it rather than a copy (#1116). A copy is a new program, written
+// by the test, that an antivirus may run in a sandbox: Avast's AutoSandbox
+// did so in each run of TestAHelperThatCannotStartSaysWhy that got no
+// header in 10 s. The link is the file go test wrote and started, and it
+// appears whole, where a run started during a copy finds the file in use.
+// On a volume without hard links, it copies.
+func linkTestBinary(t *testing.T, path string) {
 	t.Helper()
+	err := os.Link(os.Args[0], path)
+	if err == nil {
+		return
+	}
+	t.Logf("no hard link, copying the test binary: %v", err)
 	in, err := os.Open(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +276,7 @@ func TestAHelperThatCannotStartSaysWhy(t *testing.T) {
 	if want := "fork/exec: " + syscall.ERROR_FILE_NOT_FOUND.Error(); e != want {
 		t.Fatalf("capture.start_error = %q, want %q", e, want)
 	}
-	copyTestBinary(t, helper)
+	linkTestBinary(t, helper)
 	deadline = time.Now().Add(10 * time.Second)
 	for {
 		hl := h.Health()
