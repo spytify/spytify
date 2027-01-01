@@ -290,9 +290,8 @@ func TestFindReadsTheVersionsFirstLine(t *testing.T) {
 	if f != nil || !errors.Is(err, ErrMissing) || errors.Is(err, ErrBlocked) {
 		t.Errorf("an ffmpeg that fails: %v, %v; want missing only", f, err)
 	}
-	// today: ffmpeg's own words are not kept, where HasEncoder's error
-	// keeps its last line (#1105).
-	if want := "ffmpeg not found; install it or set SPYTIFY_FFMPEG: " + ff.Path + " -version: exit status 1"; err == nil || err.Error() != want {
+	// ffmpeg's last line is kept, as in HasEncoder's error (#1105).
+	if want := "ffmpeg not found; install it or set SPYTIFY_FFMPEG: " + ff.Path + " -version: exit status 1: fake failure"; err == nil || err.Error() != want {
 		t.Errorf("error %v, want %q", err, want)
 	}
 
@@ -362,7 +361,7 @@ func TestRunFailed(t *testing.T) {
 }
 
 // Characterization: the last line of what ffmpeg wrote, at most 200
-// bytes.
+// bytes, cut between characters (#1104).
 func TestLastLine(t *testing.T) {
 	accents := "a" + strings.Repeat("é", 150)
 	for _, c := range []struct {
@@ -378,14 +377,16 @@ func TestLastLine(t *testing.T) {
 		{"spaces", []byte("a\n  b  \n"), "b"},
 		{"200 bytes", []byte(strings.Repeat("x", 200)), strings.Repeat("x", 200)},
 		{"201 bytes", []byte(strings.Repeat("x", 201)), strings.Repeat("x", 200)},
-		// today: the cut can leave half a character last (#1104).
-		{"a character cut at 200 bytes", []byte(accents), accents[:200]},
+		{"a character cut at 200 bytes", []byte(accents), accents[:199]},
 	} {
 		if got := lastLine(c.in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if utf8.ValidString(lastLine([]byte(accents))) {
-		t.Error("the cut left whole characters: the case shows nothing")
+	if utf8.ValidString(accents[:200]) {
+		t.Error("200 bytes cut no character: the case shows nothing")
+	}
+	if !utf8.ValidString(lastLine([]byte(accents))) {
+		t.Error("lastLine cut a character")
 	}
 }
