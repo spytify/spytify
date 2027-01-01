@@ -616,7 +616,7 @@ func TestTheRecorderErrorsWorthAReport(t *testing.T) {
 	// takes their window's pictures at once, each on its reporting
 	// goroutine, where a window takes them one after the other on the
 	// toolkit's. They race too in the scrubbing of the breadcrumbs they
-	// share (issue draft T5).
+	// share (#1115).
 	for _, code := range slices.Concat(quietCodes, reportable) {
 		a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: code, Msg: "the message of " + string(code)}))
 		a.reports.Wait()
