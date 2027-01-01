@@ -314,7 +314,7 @@ func newRecordScreen(a *App) *recordScreen {
 			case row.Keepable:
 				keepBtn.SetText(lang.KeepAnyway)
 				keepBtn.SetIcon(theme.DocumentSaveIcon())
-				keepBtn.OnTapped = func() { a.keep(take) }
+				keepBtn.OnTapped = func() { a.keep(take, id, keepBtn.byKey) }
 				keep.Show()
 			default:
 				keep.Hide()
@@ -450,9 +450,11 @@ func (a *App) stopEncode(id string) {
 
 // keep saves a take cut short after all, the part that played: the row
 // shows Saving until its file is made, or skipped again if the take is
-// gone.
-func (a *App) keep(id string) {
-	a.noteAction("keep anyway")
+// gone. Its breadcrumb says how Keep anyway was pressed, by a click or by
+// the list's Space, and on which row of the list, 0 the top: two takes
+// were saved with no press the user knew of (#1136).
+func (a *App) keep(id string, row widget.ListItemID, byKey bool) {
+	a.tel.Breadcrumb("ui", "keep anyway", map[string]any{"by": map[bool]string{false: "pointer", true: "key"}[byKey], "row": row})
 	a.m.Keeping(id, true)
 	a.calls.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

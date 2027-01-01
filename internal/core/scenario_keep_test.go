@@ -50,6 +50,36 @@ func TestStopNowTakeCanBeKept(t *testing.T) {
 	}
 }
 
+// Each track.keep says in the log the take it named, or none, and what it
+// did: two takes were saved with no Keep anyway press the user knew of,
+// and nothing said who asked (#1136).
+func TestEachKeepIsLogged(t *testing.T) {
+	tl := loadTimeline(t, "basic")
+	s := newScenario(t, tl, nil)
+	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
+	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
+	runWith(t, s, SessionOptions{EndOnStop: true})
+	id := idOf(s, "Paper Lanterns")
+	for _, asked := range []string{"another", id, ""} {
+		_ = s.core.Keep(asked)
+	}
+	finished(t, s, id)
+	var got []string
+	for line := range strings.Lines(s.logs.String()) {
+		if _, keep, ok := strings.Cut(line, "info  track.keep "); ok {
+			got = append(got, "track.keep "+strings.TrimSpace(keep))
+		}
+	}
+	want := []string{
+		"track.keep for take another: nothing saved, no such take is held",
+		"track.keep for take " + id + ": saving " + id + ` "Paper Lanterns" (partial)`,
+		"track.keep with no take named: nothing saved, no such take is held",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // A take kept once its session ended still gets its cover, though the
 // session removed its copies of the player's cover files as it ended.
 func TestATakeKeptAfterTheSessionHasItsCover(t *testing.T) {

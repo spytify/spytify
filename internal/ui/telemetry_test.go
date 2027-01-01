@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/spytify/spytify/internal/place"
@@ -774,6 +775,53 @@ func TestTheNotesOfWhatTheUserDid(t *testing.T) {
 	quiet(a, srv)
 	if got, want := stepsOf(srv), []string{"first_record", "ready"}; !slices.Equal(got, want) {
 		t.Errorf("steps %q, want %q", got, want)
+	}
+}
+
+// A press of Keep anyway leaves a breadcrumb that says how it came, by the
+// list's Space or a click, and its row: two takes were saved with no press
+// the user knew of, and nothing said how (#1136).
+func TestAKeepAnywayPressSaysHowItCameAndItsRow(t *testing.T) {
+	a, srv := trackerApp(t)
+	a.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	for _, id := range []string{"s-1", "s-2"} {
+		a.m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: id, Artist: "Neon Harbor", Title: "Midnight Ferry", LengthMs: 200000}}))
+	}
+	a.m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-1", Reason: proto.SkipIncomplete}))
+	a.m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-2", Reason: proto.SkipDuplicate}))
+	a.m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
+	keepable := func() {
+		a.m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-1", Keepable: true}))
+		a.render()
+	}
+	keepable()
+	// The take cut short is the second row, under the duplicate: Down
+	// reaches it, Right its first button, Keep anyway.
+	c := a.win.Canvas()
+	c.Focus(a.screens[tabRecord].(*recordScreen).list)
+	pressKey(c, fyne.KeyDown)
+	pressKey(c, fyne.KeyRight)
+	pressSpace(c)
+	c.Unfocus()
+	// No recorder answers: the take is held again.
+	a.calls.Wait()
+	keepable()
+	_, keep := takeRow(t, a, "s-1")
+	if keep == nil {
+		t.Fatal("no Keep anyway on the take cut short")
+	}
+	test.Tap(keep)
+	a.calls.Wait()
+	a.feedTracker(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureStalled}))
+	var got []crumb
+	for _, c := range crumbsOf(reported(t, a, srv).JSON(), "ui") {
+		if c.message == "keep anyway" {
+			got = append(got, c)
+		}
+	}
+	want := []crumb{{"ui", "keep anyway", `{"by":"key","row":1}`}, {"ui", "keep anyway", `{"by":"pointer","row":1}`}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Keep anyway breadcrumbs %q, want %q", got, want)
 	}
 }
 
