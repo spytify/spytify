@@ -8,8 +8,10 @@
 //     and now-playing through a media session that obeys its buttons, both
 //     under the name of its own binary. The session is told what plays as
 //     the player tells it, or as the timeline's "media_session" block says
-//     (behave.go). It plays with no output for a while as the timeline's
-//     "audio_output" block says (outage.go).
+//     (internal/fake/mediasession.go). It plays with no output for a while
+//     as the timeline's "audio_output" block says (outage.go). An item's
+//     stall_ms plays zeros while its session moves on: only the in-recorder
+//     player holds its session at 0:00 meanwhile.
 //
 // With --recorder, it sends the timeline's actions through the recorder as
 // a client would, and on every OS it does the timeline's "player_actions"

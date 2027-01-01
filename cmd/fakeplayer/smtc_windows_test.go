@@ -19,6 +19,7 @@ import (
 	"github.com/saltosystems/winrt-go/windows/media/control"
 	"golang.org/x/sys/windows"
 
+	"github.com/spytify/spytify/internal/fake"
 	"github.com/spytify/spytify/internal/meta"
 )
 
@@ -42,7 +43,7 @@ func TestTheMediaSessionSaysWhatPlaysAndObeysTheButtons(t *testing.T) {
 	// The player follows play and pause at once, as a player does: Windows
 	// hands no Pause to a session that says it is paused.
 	var published atomic.Pointer[mediaSession]
-	s, err := openSession(behavior{}, func(c string) error {
+	s, err := openSession(fake.Behavior{}, func(c string) error {
 		cmds <- c
 		if st := map[string]meta.Status{"play": meta.Playing, "pause": meta.Paused}[c]; st != "" {
 			published.Load().update(meta.Event{Kind: meta.StatusChanged, Status: st, PositionMs: -1})
@@ -411,7 +412,7 @@ func TestALateSessionTellsWhereThePlayerIsWhenItOpens(t *testing.T) {
 	}
 	const lag = 1500 * time.Millisecond
 	began := time.Now()
-	s, err := openSession(behavior{SessionLagMs: lag.Milliseconds()}, func(string) error { return nil })
+	s, err := openSession(fake.Behavior{SessionLagMs: lag.Milliseconds()}, func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

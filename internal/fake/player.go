@@ -49,6 +49,13 @@ type Sink interface {
 	Event(ctx context.Context, e meta.Event) error
 }
 
+// Idler is a sink told of the time that passes with no audio to hand it:
+// a pause or a gap in which the player's stream goes idle. A media session
+// keeps reporting meanwhile.
+type Idler interface {
+	Idle(ctx context.Context, d time.Duration) error
+}
+
 // Player plays a timeline. It is driven by Run; Control may be called from
 // any goroutine.
 type Player struct {
@@ -222,6 +229,13 @@ func (p *Player) scheduleItems(from int, base int64, first, restart bool, into i
 			playing = true
 		}
 		p.push(notify, meta.Event{Kind: meta.TrackChanged, Track: p.Info(i), PositionMs: f.MsFromFrames(skip), Restart: restart && i == from})
+		if it.StallMs > 0 && skip == 0 {
+			// Named, it stands at its start, saying it plays: zeros, then
+			// its audio. Its media session says 0:00 meanwhile (sessionSink).
+			n := f.FramesFromMs(it.StallMs)
+			p.spans = append(p.spans, span{format: f, frames: n, owner: i})
+			pos += n
+		}
 		pauseAt := f.FramesFromMs(it.PauseAtMs)
 		if it.PauseMs > 0 && pauseAt > skip && pauseAt < total {
 			p.spans = append(p.spans, span{format: f, frames: pauseAt - skip, owner: i, audio: true, from: skip})
@@ -439,13 +453,8 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			}
 			p.mu.Unlock()
 			if !p.tl.PauseSilence {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case cmd := <-p.cmds:
-					if err := p.apply(ctx, sink, cmd); err != nil {
-						return err
-					}
+				if err := p.waitPaused(ctx, sink); err != nil {
+					return err
 				}
 				start, played = time.Now(), 0
 				continue
@@ -500,7 +509,8 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 		}
 		p.mu.Unlock()
 
-		played += time.Duration(sp.format.MsFromFrames(n)) * time.Millisecond
+		d := time.Duration(sp.format.MsFromFrames(n)) * time.Millisecond
+		played += d
 		if data != nil {
 			if err := sink.Chunk(ctx, capture.Chunk{Data: data, Format: sp.format}); err != nil {
 				return err
@@ -508,8 +518,49 @@ func (p *Player) Run(ctx context.Context, sink Sink) error {
 			p.mu.Lock()
 			p.pos += n
 			p.mu.Unlock()
+		} else if idler, ok := sink.(Idler); ok {
+			if err := idler.Idle(ctx, d); err != nil {
+				return err
+			}
 		}
 		p.pace(ctx, start, played)
+	}
+}
+
+// waitPaused waits for the command that ends a pause in which the stream
+// goes idle. An Idler is told the time that passes: in real time as it
+// passes, otherwise once, as long as a media session takes to tell it.
+func (p *Player) waitPaused(ctx context.Context, sink Sink) error {
+	idler, ok := sink.(Idler)
+	if !ok {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case cmd := <-p.cmds:
+			return p.apply(ctx, sink, cmd)
+		}
+	}
+	const tick = 250 * time.Millisecond
+	if !p.realtime {
+		if err := idler.Idle(ctx, 2*time.Second); err != nil {
+			return err
+		}
+	}
+	for {
+		var wait <-chan time.Time
+		if p.realtime {
+			wait = time.After(tick)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case cmd := <-p.cmds:
+			return p.apply(ctx, sink, cmd)
+		case <-wait:
+			if err := idler.Idle(ctx, tick); err != nil {
+				return err
+			}
+		}
 	}
 }
 
@@ -568,6 +619,10 @@ type Backend struct {
 	p      *Player
 	frames chan capture.Chunk
 	events chan meta.Event
+	// session is the player's media session when the timeline has a
+	// "media_session" block: its events reach the recorder through the
+	// Windows watch.
+	session *sessionSink
 
 	mu      sync.Mutex
 	opened  bool
@@ -578,7 +633,11 @@ type Backend struct {
 
 // NewBackend wraps p.
 func NewBackend(p *Player) *Backend {
-	return &Backend{p: p, frames: make(chan capture.Chunk), events: make(chan meta.Event), done: make(chan struct{})}
+	b := &Backend{p: p, frames: make(chan capture.Chunk), events: make(chan meta.Event), done: make(chan struct{})}
+	if p.tl.session != nil {
+		b.session = newSessionSink(chanSink{b}, p.tl)
+	}
+	return b
 }
 
 // Player is the wrapped player.
@@ -611,15 +670,28 @@ func (b *Backend) maybeStart() {
 	go func() {
 		defer close(b.done)
 		defer close(b.frames)
-		_ = b.p.Run(ctx, chanSink{b})
+		if b.session == nil {
+			_ = b.p.Run(ctx, chanSink{b})
+			return
+		}
+		if b.p.Run(ctx, b.session) == nil {
+			_ = b.session.flush(ctx)
+		}
 	}()
 }
 
-func (b *Backend) Frames() <-chan capture.Chunk      { return b.frames }
-func (b *Backend) Overruns() int64                   { return 0 }
-func (b *Backend) Control(cmd proto.PlayerCmd) error { return b.p.Control(string(cmd)) }
-func (b *Backend) Volume() (float64, error)          { return b.p.Volume() }
-func (b *Backend) SetVolume(v float64) error         { return b.p.SetVolume(v) }
+func (b *Backend) Frames() <-chan capture.Chunk { return b.frames }
+func (b *Backend) Overruns() int64              { return 0 }
+
+func (b *Backend) Control(cmd proto.PlayerCmd) error {
+	if b.session != nil && !b.session.sent(string(cmd)) {
+		return nil
+	}
+	return b.p.Control(string(cmd))
+}
+
+func (b *Backend) Volume() (float64, error)  { return b.p.Volume() }
+func (b *Backend) SetVolume(v float64) error { return b.p.SetVolume(v) }
 
 func (b *Backend) Close() error {
 	b.mu.Lock()

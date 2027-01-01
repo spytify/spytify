@@ -230,6 +230,14 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 			restart = true
 		}
 	}
+	// Started over before any of it was heard, the item did not start
+	// over: nothing of it played. The player stood at its start saying it
+	// played, as with an ad it took 90 s to load, while its media session
+	// dated a report at 0:00 every 4.5 s. Its take goes on, from here.
+	if c := s.cur; restart && s.pend == nil && c != nil && sameItem(c.info, info) && s.unheard(c, at) {
+		s.takeAgain(c, info, at)
+		return
+	}
 	if !restart {
 		if c := s.cur; c != nil && s.pend == nil && sameItem(c.info, info) {
 			if c.provisional {
