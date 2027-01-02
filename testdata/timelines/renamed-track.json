@@ -1,0 +1,18 @@
+{
+  "name": "renamed-track",
+  "seed": 31,
+  "lead_in_ms": 500,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Marlow Keys", "title": "Rain on the Pier", "album": "Low Tide", "track_number": 3, "length_ms": 20000},
+    {"artist": "Marlow Keys", "title": "Kelvane Hours", "album": "Low Tide", "track_number": 4, "length_ms": 30000, "rename_at_ms": 12000, "rename_to": 2},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Paper Lanterns", "track_number": 1, "length_ms": 20000}
+  ],
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150},
+  "takes": 3,
+  "expect": [
+    {"item": 0, "saved": true},
+    {"item": 1, "saved": true},
+    {"item": 2, "saved": true}
+  ]
+}

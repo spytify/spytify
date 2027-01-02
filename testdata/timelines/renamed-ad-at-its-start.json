@@ -1,0 +1,20 @@
+{
+  "name": "renamed-ad-at-its-start",
+  "seed": 29,
+  "lead_in_ms": 500,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Harbor Kite", "title": "Lantern Steps", "album": "Osterhaze", "track_number": 2, "length_ms": 15000, "gap_ms": 812},
+    {"kind": "ad", "artist": "Sponsor", "title": "Listen without ads.", "length_ms": 26776, "notify_offset_ms": -267, "rename_at_ms": 30, "rename_to": 3},
+    {"kind": "ad", "artist": "Sponsor", "title": "Listen without ads.", "length_ms": 24627, "notify_offset_ms": 57},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Paper Lanterns", "track_number": 1, "length_ms": 30000, "notify_offset_ms": 180}
+  ],
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150, "resume_lag_ms": 280, "late_repeat": true},
+  "takes": 4,
+  "expect": [
+    {"item": 0, "saved": true},
+    {"item": 1, "saved": false, "reason": "ad"},
+    {"item": 2, "saved": false, "reason": "ad"},
+    {"item": 3, "saved": true}
+  ]
+}

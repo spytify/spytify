@@ -167,6 +167,16 @@ func trackInfo(it Item) meta.TrackInfo {
 	}
 }
 
+// renamed is item i under the name of the item its rename_to gives: that
+// item's title, artists, album, track number and cover, with item i's own
+// id and length.
+func (p *Player) renamed(i int) meta.TrackInfo {
+	t := p.Info(p.tl.Items[i].RenameTo)
+	own := p.Info(i)
+	t.ID, t.LengthMs = own.ID, own.LengthMs
+	return t
+}
+
 // fileURL is a file's URL, file:///C:/... on Windows.
 func fileURL(path string) string {
 	if path == "" {
@@ -256,6 +266,11 @@ func (p *Player) scheduleItems(from int, base int64, first, restart bool, into i
 			n := f.FramesFromMs(p.tl.session.VideoStartMs)
 			p.spans = append(p.spans, span{format: f, frames: n, owner: i, noData: true})
 			pos += n
+		}
+		if at := f.FramesFromMs(it.RenameAtMs); it.RenameAtMs > 0 && at > skip {
+			// Under another item's name, the item plays on: its audio,
+			// length and position stay its own (#1132).
+			p.push(pos+at-skip, meta.Event{Kind: meta.TrackChanged, Track: p.renamed(i), PositionMs: it.RenameAtMs})
 		}
 		pauseAt := f.FramesFromMs(it.PauseAtMs)
 		if it.PauseMs > 0 && pauseAt > skip && pauseAt < total {

@@ -114,8 +114,8 @@ func TestATimelinePlaysItsCapturedMediaSession(t *testing.T) {
 			adAt = got.at[i]
 		}
 	}
-	if len(named) < 3 || named[0] != (naming{"Song", 3000}) || named[1] != (naming{"Advertisement", 2000}) || named[2] != (naming{"Next Song", 2000}) {
-		t.Errorf("the watch named %+v, want Song, the ad, then Next Song with the ad's length, as captured", named)
+	if len(named) < 3 || named[0] != (naming{"Song", 3000}) || named[1] != (naming{"Advertisement", 2000}) || named[2] != (naming{"Next Song", 0}) {
+		t.Errorf("the watch named %+v, want Song, the ad, then Next Song with no length: the ad, 2 s long, is at its end", named)
 	}
 	for _, n := range named {
 		if n.title == "x" || n.title == "y" || n.title == "z" {
