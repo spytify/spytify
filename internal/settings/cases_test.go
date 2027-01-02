@@ -50,6 +50,7 @@ var cases = map[string][]string{
 	"recorder.target_lufs":             {"internal/core:TestLoudnessSettings"},
 	"recorder.pause_on_disk_full":      {"internal/core:TestAFullDiskStopsTheRecording"},
 	"player.mute_output":               {"internal/core:TestScenarios"},
+	"debug.media_session_capture":      {"cmd/spytifyd:TestTheMediaSessionCaptureFollowsItsSetting", "internal/meta:TestTheMediaSessionWatchWritesItsCapture"},
 	"recorder.mute_ads":                {"internal/core:TestMuteAdsSilencesThePlayerDuringTheAd"},
 	"recorder.skip_short_untitled":     {"internal/core:TestShortItemsWithNoAlbum"},
 	"privacy.bug_tracker":              {"internal/ui:TestNothingLeavesWhenTheBugTrackerIsOff", "internal/ui:TestTheBugTrackerFollowsTheSetting"},

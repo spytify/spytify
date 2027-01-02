@@ -13,6 +13,10 @@ type Backends struct {
 	// KeepAwake reads recorder.keep_awake when a session starts, for the
 	// macOS capture helper, which keeps the computer awake there.
 	KeepAwake func() bool
+	// SessionCapture names the file the Windows watch writes each read of
+	// the player's media session to, "" for none: debug.media_session_capture,
+	// asked at each read.
+	SessionCapture func() string
 }
 
 func (b Backends) mute() bool { return b.MuteOutput != nil && b.MuteOutput() }

@@ -75,6 +75,10 @@ type SMTC struct {
 	// session then tells Windows nothing of what it plays. Nil, a missing
 	// session is never said.
 	Running func() bool
+	// Capture names the file each read of the session is written to,
+	// debug.media_session_capture's; "" (or nil) writes none. It is asked
+	// at each read, so the setting takes effect at once.
+	Capture func() string
 
 	mu    sync.Mutex
 	names []string
@@ -111,6 +115,9 @@ func (m *SMTC) Watch(ctx context.Context, t target.Target) (<-chan Event, error)
 	api, err := openSMTC()
 	if err != nil {
 		return nil, err
+	}
+	if m.Capture != nil {
+		api = captureAPI{smtcAPI: api, c: &sessionCapture{path: m.Capture, logf: m.Logf, now: time.Now}}
 	}
 	interval := m.Interval
 	if interval <= 0 {

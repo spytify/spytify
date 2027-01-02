@@ -79,6 +79,17 @@ type Behavior struct {
 	// Restart is how a seek to 0 from the session is met: obey (or
 	// empty), echo or refuse.
 	Restart string `json:"restart"`
+
+	// Capture, when set, is a capture of the real player's media session
+	// (debug.media_session_capture), relative to the timeline: the
+	// in-recorder fake player gives its reads as they were, at the same
+	// times of the audio, in place of its own reports, read when the
+	// capture read them, and the fields above but Restart do nothing there. CaptureFromMs is the time after the
+	// capture's first read that starts the timeline's audio. cmd/fakeplayer
+	// plays the items alone: Windows dates what a session is told itself.
+	// internal/tools/sessiontimeline writes both, with the items.
+	Capture       string `json:"capture"`
+	CaptureFromMs int64  `json:"capture_from_ms"`
 }
 
 // Moment is a while from a time of the timeline's audio.
@@ -131,7 +142,7 @@ func parseBehavior(data []byte) (b Behavior, ok bool, err error) {
 	if !slices.Contains([]string{"", RestartObey, RestartEcho, RestartRefuse}, b.Restart) {
 		return b, true, fmt.Errorf("media_session: restart %q is none of obey, echo, refuse", b.Restart)
 	}
-	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs} {
+	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs, b.CaptureFromMs} {
 		if v < 0 {
 			return b, true, fmt.Errorf("media_session: a time is negative")
 		}

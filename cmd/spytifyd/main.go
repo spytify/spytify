@@ -117,8 +117,9 @@ func run() int {
 	if backends == nil {
 		keepAwake = awake.Hold
 		backends = platform.Backends{Logf: log.Infof, TapHelper: env.TapHelper,
-			MuteOutput: func() bool { return store.Values().Bool(settings.PlayerMuteOutput) },
-			KeepAwake:  func() bool { return store.Values().Bool(settings.RecorderKeepAwake) }}
+			MuteOutput:     func() bool { return store.Values().Bool(settings.PlayerMuteOutput) },
+			KeepAwake:      func() bool { return store.Values().Bool(settings.RecorderKeepAwake) },
+			SessionCapture: sessionCapture(store, env.StateDir)}
 	}
 
 	c = core.New(core.Options{Env: env, Store: store, Log: log, Crashed: crashed, Backends: backends, FindProcess: findProcess, KeepAwake: keepAwake})
@@ -238,4 +239,17 @@ func eventSink(path string) (func(string, any), func(), error) {
 			f.Close()
 			mu.Unlock()
 		}, nil
+}
+
+// sessionCapture names the file the Windows watch writes each read of the
+// player's media session to, in dir next to the log, while
+// debug.media_session_capture is on, and none while it is off: the watch
+// asks at each read.
+func sessionCapture(store *settings.Store, dir string) func() string {
+	return func() string {
+		if !store.Values().Bool(settings.DebugMediaSessionCapture) {
+			return ""
+		}
+		return filepath.Join(dir, "media-session.jsonl")
+	}
 }
