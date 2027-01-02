@@ -46,6 +46,7 @@ var cases = map[string][]string{
 	"recorder.boundary_window_ms":      {"internal/core:TestScenarios"},
 	"recorder.pause_fade_db":           {"internal/core:TestThePauseFadeThresholdSetting"},
 	"recorder.min_take_s":              {"internal/core:TestTheShortestTakeToSaveFloorsItemsWithNoLength", "internal/core:TestAutoSavePartialSavesATrackCutShort", "internal/core:TestAutoSavePartialSavesATakeStoppedNow"},
+	"recorder.keepable_takes":          {"internal/core:TestKeepAnywayHoldsTheLastTakes", "internal/core:TestFewerKeepableTakesLetTheOldestGo"},
 	"recorder.session_timer":           {"internal/core:TestTheSessionTimerEndsTheSession"},
 	"recorder.target_lufs":             {"internal/core:TestLoudnessSettings"},
 	"recorder.pause_on_disk_full":      {"internal/core:TestAFullDiskStopsTheRecording"},

@@ -457,7 +457,7 @@ func (a *app) launchCmd() *cobra.Command {
 func (a *app) keepCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "keep [id]",
-		Short: "Save the last track cut short, stopped or moved along its track bar, as \"<title> (partial)\"",
+		Short: "Save a track cut short, stopped or moved along its track bar, as \"<title> (partial)\": the one id names, or the last one",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var p proto.TrackKeepParams

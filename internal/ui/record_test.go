@@ -255,7 +255,7 @@ func TestARecordRowHasTheTitleTheArtistThenTheDetails(t *testing.T) {
 	snapshot(t, a, "history-rows-narrow")
 }
 
-// The last take cut short offers Keep anyway on its row, and only it.
+// A take cut short offers Keep anyway on its row, and only it.
 func TestRecordScreenOffersKeepAnyway(t *testing.T) {
 	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
 	feedSession(t, m)
@@ -287,6 +287,42 @@ func TestRecordScreenOffersKeepAnyway(t *testing.T) {
 	a.render()
 	if contains(texts(a.win.Content()), lang.KeepAnyway) {
 		t.Error("Keep anyway stays once the take is let go")
+	}
+}
+
+// Each take the recorder holds offers Keep anyway on its own row, as it
+// holds the last recorder.keepable_takes, and one let go loses only its
+// own.
+func TestEachHeldTakeOffersKeepAnyway(t *testing.T) {
+	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
+	feedSession(t, m)
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-004", Reason: proto.SkipIncomplete}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-005", Artist: "M83", Title: "Outro", Album: "Hurry Up, We're Dreaming", LengthMs: 247000, CoverURL: generatedCover(t, 5)}}))
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-005", Reason: proto.SkipSeeked}))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004", Keepable: true}))
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-005", Keepable: true}))
+	offers := func() int {
+		a.render()
+		n := 0
+		for _, s := range texts(a.win.Content()) {
+			if s == lang.KeepAnyway {
+				n++
+			}
+		}
+		return n
+	}
+	if n := offers(); n != 2 {
+		t.Fatalf("%d Keep anyway, want one on each held take", n)
+	}
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004"}))
+	if n := offers(); n != 1 {
+		t.Fatalf("%d Keep anyway once a take is let go, want the other's", n)
+	}
+	for _, row := range a.screens[tabRecord].(*recordScreen).rows {
+		if row.Keepable != (row.ID == "s-005") {
+			t.Errorf("%s keepable %v", row.ID, row.Keepable)
+		}
 	}
 }
 

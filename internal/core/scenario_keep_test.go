@@ -202,18 +202,26 @@ func TestATakeKeptDuringTheNextSessionHasItsOwnCover(t *testing.T) {
 	t.Fatalf("no run for the kept take in %q", ff.runs())
 }
 
-// Only the last take cut short can be kept, and only until the next track
-// is saved: its audio is gone then.
-func TestKeepableTakeGoesOnceTheNextTrackIsSaved(t *testing.T) {
+// A take cut short can still be kept once the next track is saved: a track
+// saved whole no longer lets it go, only newer takes held in its place do.
+func TestAHeldTakeOutlastsTheNextTrackSaved(t *testing.T) {
 	tl := loadTimeline(t, "control")
 	s := newScenario(t, tl, nil)
 	s.run(t, tl)
-	if got := keepable(s, "Fast Forward"); !slices.Equal(got, []bool{true, false}) {
-		t.Fatalf("keepable %v", got)
+	if saved, _ := outcome(t, s); !slices.Contains(saved, "Stay Awhile (Radio Edit)") {
+		t.Fatalf("saved %v, want the next track", saved)
 	}
-	if err := s.core.Keep(idOf(s, "Fast Forward")); err == nil {
-		t.Fatal("kept a take that was let go")
+	if got := keepable(s, "Fast Forward"); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("keepable %v, want still held", got)
 	}
+	id := idOf(s, "Fast Forward")
+	if err := s.core.Keep(id); err != nil {
+		t.Fatal(err)
+	}
+	if f := finished(t, s, id); !f.Partial || !strings.HasSuffix(f.Path, "Fast Forward (partial).wav") {
+		t.Fatalf("kept %+v", f)
+	}
+	s.core.Wait()
 	if held, _ := filepath.Glob(filepath.Join(s.out, ".spytify", "*.wav")); len(held) > 0 {
 		t.Fatalf("audio left behind: %v", held)
 	}

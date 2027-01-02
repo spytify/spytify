@@ -73,6 +73,8 @@ var (
 	RecorderPauseFadeDb = Key{"recorder.pause_fade_db"}
 	// RecorderMinTakeS is recorder.min_take_s, "Shortest take to save (s, 0 = any)" in Settings.
 	RecorderMinTakeS = Key{"recorder.min_take_s"}
+	// RecorderKeepableTakes is recorder.keepable_takes, "Takes Keep anyway can save" in Settings.
+	RecorderKeepableTakes = Key{"recorder.keepable_takes"}
 	// RecorderSessionTimer is recorder.session_timer, "Stop the session after (0s = never)" in Settings.
 	RecorderSessionTimer = Key{"recorder.session_timer"}
 	// RecorderTargetLufs is recorder.target_lufs, "Target loudness (LUFS)" in Settings.

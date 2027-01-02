@@ -155,8 +155,8 @@ func TestTheLowQualityWarningFollowsTheCapture(t *testing.T) {
 }
 
 // Each track recorded in a format too poor for music, under 44.1 kHz or
-// in mono, is skipped as low quality and held for track.keep, each in
-// turn, the last one until a track is saved. Kept, it is saved as it was
+// in mono, is skipped as low quality and held for track.keep, each of the
+// last recorder.keepable_takes, 5 by default. Kept, it is saved as it was
 // recorded, at its own rate, as "<title> (low quality)". A capture fit for
 // music saves every track.
 func TestTracksRecordedInLowQualityAreSkippedAndCanBeKept(t *testing.T) {
@@ -185,13 +185,9 @@ func TestTracksRecordedInLowQualityAreSkippedAndCanBeKept(t *testing.T) {
 			t.Errorf("%d Hz, %d channels: saved %v", c.rate, c.channels, saved)
 		}
 		last := len(tl.Items) - 1
-		for i, it := range tl.Items {
-			want := []bool{true, false}
-			if i == last {
-				want = []bool{true}
-			}
-			if skipped[it.Title] != proto.SkipLowQuality || !slices.Equal(keepable(s, it.Title), want) {
-				t.Errorf("%d Hz, %d channels: %q skipped %q, keepable %v, want %v", c.rate, c.channels, it.Title, skipped[it.Title], keepable(s, it.Title), want)
+		for _, it := range tl.Items {
+			if skipped[it.Title] != proto.SkipLowQuality || !slices.Equal(keepable(s, it.Title), []bool{true}) {
+				t.Errorf("%d Hz, %d channels: %q skipped %q, keepable %v, want held", c.rate, c.channels, it.Title, skipped[it.Title], keepable(s, it.Title))
 			}
 		}
 		id := idOf(s, tl.Items[last].Title)
@@ -221,8 +217,8 @@ func TestTracksAreSavedOnceTheCaptureIsFitAgain(t *testing.T) {
 	if problems := fake.Verify(tl, expect, 2, s.out, s.events.all()); len(problems) > 0 {
 		t.Fatalf("%v\n%s", problems, s.logs)
 	}
-	if got := keepable(s, tl.Items[0].Title); !slices.Equal(got, []bool{true, false}) {
-		t.Fatalf("keepable %v: the take in low quality is held until a track is saved", got)
+	if got := keepable(s, tl.Items[0].Title); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("keepable %v: the take in low quality stays held as the next tracks are saved", got)
 	}
 }
 

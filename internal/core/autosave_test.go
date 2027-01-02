@@ -43,8 +43,7 @@ func heldForKeep(t *testing.T, s *scenario, title string, want []bool) {
 // once recorder.min_take_s of it played; shorter, or with the setting off,
 // it waits for Keep anyway as before.
 func TestAutoSavePartialSavesATrackCutShort(t *testing.T) {
-	// Fast Forward plays 9.5 s of its 30 s; Stay Awhile, saved next, lets a
-	// held take go.
+	// Fast Forward plays 9.5 s of its 30 s.
 	for name, c := range map[string]struct {
 		extra map[string]any
 		saved bool
@@ -61,7 +60,7 @@ func TestAutoSavePartialSavesATrackCutShort(t *testing.T) {
 			if c.saved {
 				savedPartial(t, s, "Fast Forward")
 			} else {
-				heldForKeep(t, s, "Fast Forward", []bool{true, false})
+				heldForKeep(t, s, "Fast Forward", []bool{true})
 			}
 			if saved, _ := outcome(t, s); !slices.Contains(saved, "Stay Awhile (Radio Edit)") {
 				t.Errorf("saved %v, want the next track too", saved)
@@ -141,7 +140,7 @@ func TestAutoSavePartialLeavesALowQualityTakeToKeepAnyway(t *testing.T) {
 	ff := testkit.Need(t, "ffmpeg", encode.Find)
 	b := newBench(t, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": 5})
 	fin := b.open(ff)
-	fin.keep = &keeper{emit: func(string, any) {}}
+	fin.keep = &keeper{emit: func(string, any) {}, values: b.store.Values}
 	fin.enqueue(b.cutShort("s-1", pcm.Format{Rate: 22050, Channels: 1, Sample: pcm.S16LE}, 20_000, 60_000))
 	fin.wait()
 	if saved, skipped := b.outcome("s-1"); saved != "" || skipped != proto.SkipLowQuality {
@@ -179,7 +178,7 @@ func TestANearlyWholeTakeIsSavedPartialByItself(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t, map[string]any{"recorder.auto_save_partial": false})
 			fin := b.open(ff)
-			fin.keep = &keeper{emit: func(string, any) {}}
+			fin.keep = &keeper{emit: func(string, any) {}, values: b.store.Values}
 			j := b.cutShort("s-1", c.format, c.playedMs, c.lengthMs)
 			j.rejected = c.rejected
 			if c.rejected == proto.SkipSeeked {

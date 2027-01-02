@@ -401,9 +401,9 @@ type TrackSkippedEvent struct {
 }
 
 // TrackKeepableEvent says whether a skipped take can still be saved with
-// track.keep. Only the last take cut short, stopped, moved along its track
-// bar or recorded in low quality can: its audio is let go once another
-// track is saved.
+// track.keep. The last takes cut short, stopped, moved along their track
+// bar or recorded in low quality can, as many as recorder.keepable_takes
+// says: a take's audio is let go once that many newer ones are held.
 type TrackKeepableEvent struct {
 	ID       string `json:"id"`
 	Keepable bool   `json:"keepable"`
