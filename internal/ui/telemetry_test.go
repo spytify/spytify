@@ -802,8 +802,12 @@ func TestAKeepAnywayPressSaysHowItCameAndItsRow(t *testing.T) {
 	pressKey(c, fyne.KeyDown)
 	pressKey(c, fyne.KeyRight)
 	pressSpace(c)
-	c.Unfocus()
-	// No recorder answers: the take is held again.
+	// No recorder answers: the take is held again, and an error says so.
+	// Fyne's test driver runs fyne.Do on the goroutine that calls it, not
+	// on the window's: the test touches the window again only once the
+	// call is done, or it draws alongside the error's dialog. The list
+	// keeps the focus behind the dialog, and Keep anyway stays lit for the
+	// click below.
 	a.calls.Wait()
 	keepable()
 	_, keep := takeRow(t, a, "s-1")
