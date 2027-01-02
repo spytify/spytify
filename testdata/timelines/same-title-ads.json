@@ -1,0 +1,26 @@
+{
+  "name": "same-title-ads",
+  "seed": 1,
+  "tail_ms": 2000,
+  "start": {"item": 0, "at_ms": 252694},
+  "media_session": {"capture": "same-title-ads.capture.jsonl", "capture_from_ms": 3747},
+  "items": [
+    {"id": "item1", "artist": "Alice Cooper", "title": "Poison", "album": "Trash", "track_number": 1, "length_ms": 269707, "art": "none"},
+    {"id": "item2", "kind": "ad", "artist": "Player", "title": "Listen to music, ad-free.", "length_ms": 29593, "art": "media-session-covers/8ca9f41b7aea4435-standin.png"},
+    {"id": "item3", "kind": "ad", "artist": "Player", "title": "Listen to music, ad-free.", "length_ms": 26807, "art": "none"},
+    {"id": "item4", "artist": "Guns N' Roses", "title": "November Rain", "album": "Use Your Illusion I", "track_number": 10, "length_ms": 12840, "art": "media-session-covers/5bc54a4e39ad57bb-standin.png"}
+  ],
+  "takes": 3,
+  "variants": [
+    {"name": "ads muted", "settings": {"recorder.mute_ads": true}, "expect": [
+      {"item": 1, "saved": false, "reason": "ad"},
+      {"item": 2, "saved": false, "reason": "ad"},
+      {"item": 3, "saved": false, "reason": "incomplete"}
+    ]},
+    {"name": "ads heard", "settings": {"recorder.mute_ads": false}, "expect": [
+      {"item": 1, "saved": false, "reason": "ad"},
+      {"item": 2, "saved": false, "reason": "ad"},
+      {"item": 3, "saved": false, "reason": "incomplete"}
+    ]}
+  ]
+}
