@@ -343,6 +343,9 @@
         "default": {
           "type": "boolean"
         },
+        "endpoint": {
+          "type": "string"
+        },
         "kind": {
           "type": "string"
         },

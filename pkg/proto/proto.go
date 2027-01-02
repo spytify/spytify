@@ -509,6 +509,10 @@ type PlayerOutput struct {
 	// output whose format names no speaker, Windows keeps the left channel
 	// alone.
 	Channels int `json:"channels,omitempty"`
+	// Endpoint is, on Windows, the output's endpoint id, as Core Audio
+	// gives it: {0.0.0.00000000}.{…}. The window opens the output's page
+	// in Windows' Sound settings with it. "" when not known.
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 // Some of PlayerOutput's kinds and buses.

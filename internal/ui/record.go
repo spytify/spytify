@@ -544,7 +544,7 @@ func (r *recordScreen) render(s model.State) {
 	said := alert != model.OutputFine && !r.app.outputAlertHidden(alert)
 	if said {
 		found, advice := model.AlertText(alert, *s.Target.Output, s.PlayedTo, player)
-		r.setOutputAlert(alert, found, advice)
+		r.setOutputAlert(alert, *s.Target.Output, found, advice)
 	}
 	show(r.outputRow, said)
 	// Only silence is said in a line: why, and what to do, is the player
@@ -712,14 +712,15 @@ func (r *recordScreen) relayout() {
 	}
 }
 
-// setOutputAlert has the output's alert, of kind alert, say found, then the
-// advice to use a virtual device, which ends with a link to VB-Cable's
-// site.
-func (r *recordScreen) setOutputAlert(alert model.OutputAlert, found, advice string) {
+// setOutputAlert has the alert of output o, of kind alert, say found, then,
+// for an alert of quality, where to set o back, and the advice to use a
+// virtual device, which ends with a link to VB-Cable's site.
+func (r *recordScreen) setOutputAlert(alert model.OutputAlert, o proto.PlayerOutput, found, advice string) {
 	r.outputKind = alert
-	if said := found + "\n" + advice; said != r.outputSaid {
+	_, settings := model.SoundSettings(alert, o, r.app.goos)
+	if said := found + "\n" + settings + "\n" + advice; said != r.outputSaid {
 		r.outputSaid = said
-		r.outputAlert.Segments = r.app.outputSegments(found, advice, widget.RichTextStyle{ColorName: colorErrorText, Inline: true})
+		r.outputAlert.Segments = r.app.outputSegments(alert, o, found, advice, widget.RichTextStyle{ColorName: colorErrorText, Inline: true})
 		r.outputAlert.Refresh()
 	}
 }

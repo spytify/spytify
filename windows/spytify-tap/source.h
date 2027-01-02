@@ -28,9 +28,9 @@ struct Source {
 };
 
 // pickRate chooses the rate to record at and the device it comes from
-// (rate.h), and says which on stderr, then that device's kind and the
+// (rate.h), and says which on stderr, then that device's kind, the
 // channels it mixes, and whether it records them in mono or in stereo
-// (recordChannels), never with its name.
+// (recordChannels), never with its name, and its endpoint id.
 static DWORD pickRate(Source &s, DWORD given) {
   Output player, byDefault;
   IMMDeviceEnumerator *devices = nullptr;
@@ -74,6 +74,9 @@ static DWORD pickRate(Source &s, DWORD given) {
     fprintf(stderr, "spytify-tap: the output mixes %u channel%s: recording in %s\n", n, n == 1 ? "" : "s",
             recordChannels(n) == 1 ? "mono" : "stereo");
   }
+  // With its endpoint id, the window opens the output's page in Windows'
+  // Sound settings. spytifyd neither logs it nor keeps it for the health.
+  if (!s.device.id.empty()) fprintf(stderr, "spytify-tap: the output's endpoint is %s\n", utf8(s.device.id.c_str()).c_str());
   return rate.hz;
 }
 

@@ -333,6 +333,12 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 			if o, ok := outputs.line(line); ok {
 				c.output(o)
 			}
+			// Nor is the output's endpoint id: it tells this computer's
+			// device apart, and only the window's link to its Sound
+			// settings needs it.
+			if strings.HasPrefix(line, outputEndpointPrefix) {
+				continue
+			}
 			c.logf("capture: %s", line)
 			c.stderr.add(deviceless(line))
 		}
@@ -504,15 +510,22 @@ func outputKind(line string) (kind, bus string, ok bool) {
 // mixes 2 channels: recording in stereo". It names no device.
 var outputChannelsLine = regexp.MustCompile(`^the output mixes (\d+) channels?: recording in (?:mono|stereo)$`)
 
+// The line the Windows helper says after the channels: "the output's
+// endpoint is {0.0.0.00000000}.{…}", the output's endpoint id as Core
+// Audio gives it. An id of another shape says nothing.
+const outputEndpointPrefix = "the output's endpoint is "
+
+var outputEndpointID = regexp.MustCompile(`^\{[0-9.]+\}\.\{[0-9A-Fa-f-]{36}\}$`)
+
 // outputReader follows the output device a running helper says it records
 // from, line after line: a mix rate or tap line says the device, the tap
 // line its bus too, and the lines after a mix rate line, on Windows, its
-// kind and bus, then the channels it mixes.
+// kind and bus, the channels it mixes, then its endpoint id.
 type outputReader struct{ last Output }
 
 // line gives the output device line says, or completes, and true; false
-// when the line says nothing of one. A kind and bus, or channels, said of
-// no known output say nothing.
+// when the line says nothing of one. A kind and bus, channels, or an
+// endpoint id said of no known output say nothing.
 func (r *outputReader) line(line string) (Output, bool) {
 	if o, ok := outputLine(line); ok {
 		r.last = o
@@ -527,6 +540,10 @@ func (r *outputReader) line(line string) (Output, bool) {
 	}
 	if m := outputChannelsLine.FindStringSubmatch(line); m != nil {
 		r.last.Channels, _ = strconv.Atoi(m[1])
+		return r.last, true
+	}
+	if id, ok := strings.CutPrefix(line, outputEndpointPrefix); ok && outputEndpointID.MatchString(id) {
+		r.last.Endpoint = id
 		return r.last, true
 	}
 	return Output{}, false

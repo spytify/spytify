@@ -190,6 +190,42 @@ func TestTheHelpersOutputSaysTheChannelsItMixes(t *testing.T) {
 	}
 }
 
+// The Windows helper says the output's endpoint id last, with which the
+// window opens the output's page in Sound settings: the output has it
+// until a recording that starts again says another. An id said of no known
+// output, as with --rate, says nothing, nor does one of another shape.
+func TestTheHelpersOutputSaysItsEndpoint(t *testing.T) {
+	var r outputReader
+	type step struct {
+		line string
+		want Output
+		ok   bool
+	}
+	const chatID, gameID = "{0.0.0.00000000}.{aaaaaaaa-0000-1111-2222-bbbbbbbbbbbb}", "{0.0.0.00000000}.{CCCCCCCC-3333-4444-5555-DDDDDDDDDDDD}"
+	chat := Output{Name: "Headset Earphone (Arctis Pro Wireless Chat)", Rate: 48000, Kind: "headset", Bus: "usb", Channels: 1}
+	withID := chat
+	withID.Endpoint = chatID
+	game := Output{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000}
+	for i, s := range []step{
+		{"the output's endpoint is " + chatID, Output{}, false},
+		{"recording 1 at 32000 Hz, as --rate asks", Output{}, true},
+		{"the output's endpoint is " + chatID, Output{}, false},
+		{"recording 1 at 48000 Hz, the mix rate of " + chat.Name, Output{Name: chat.Name, Rate: 48000}, true},
+		{"the output is a headset, active, over USB", Output{Name: chat.Name, Rate: 48000, Kind: "headset", Bus: "usb"}, true},
+		{"the output mixes 1 channel: recording in mono", chat, true},
+		{"the output's endpoint is " + chatID, withID, true},
+		{"volume 0.850", Output{}, false},
+		{"recording 1 at 48000 Hz, the mix rate of " + game.Name, game, true},
+		{"the output's endpoint is {headphones}", Output{}, false},
+		{"the output's endpoint is " + gameID + " & calc", Output{}, false},
+		{"the output's endpoint is " + gameID, Output{Name: game.Name, Rate: 48000, Endpoint: gameID}, true},
+	} {
+		if got, ok := r.line(s.line); got != s.want || ok != s.ok {
+			t.Errorf("line %d, %q: %+v, %v; want %+v, %v", i, s.line, got, ok, s.want, s.ok)
+		}
+	}
+}
+
 // The Windows helper says the player's Volume Mixer slider as "volume
 // 0.850"; another line, or a value out of 0..1, is not one.
 func TestTheHelpersVolumeLine(t *testing.T) {

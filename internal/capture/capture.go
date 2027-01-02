@@ -57,7 +57,8 @@ type Healther interface {
 // and macOS helpers say, are what it is and how it is connected, as
 // proto.PlayerOutput has them. Channels, which the Windows helper says, is
 // how many channels the output mixes, 0 when not said: the helper records
-// in mono from an output of one, else in stereo.
+// in mono from an output of one, else in stereo. Endpoint, which the
+// Windows helper says, is the output's endpoint id, "" when not said.
 // The zero Output is one not known.
 type Output struct {
 	Name     string
@@ -66,6 +67,7 @@ type Output struct {
 	Kind     string
 	Bus      string
 	Channels int
+	Endpoint string
 }
 
 // Outputter is a capture that says the output device the player plays to

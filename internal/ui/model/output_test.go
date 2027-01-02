@@ -69,6 +69,52 @@ func TestTheBannerOffersAVirtualDevice(t *testing.T) {
 	}
 }
 
+// An alert of quality, a low rate or one channel, offers where to set the
+// output back to stereo at 48 kHz, where it can be: on Windows, its page in
+// Sound settings by its endpoint id, or the Sound page, which lists the
+// outputs, while that id is not known or has another shape; on macOS, Audio
+// MIDI Setup. Never an alert of no output or of an output that can
+// disappear, and never on Linux, where the player plays to its own sink.
+func TestAnAlertOfQualityOffersTheOutputsSoundSettings(t *testing.T) {
+	const id = "{0.0.0.00000000}.{aaaaaaaa-0000-1111-2222-bbbbbbbbbbbb}"
+	const device, midi = "ms-settings:sound-properties?endpointId=" + id, "/System/Applications/Utilities/Audio MIDI Setup.app"
+	o := proto.PlayerOutput{Name: "Headset (Hands-Free)", Rate: 16000, Channels: 1, Endpoint: id}
+	unknown, odd := o, o
+	unknown.Endpoint = ""
+	odd.Endpoint = `C:\Windows\System32\calc.exe`
+	for _, c := range []struct {
+		alert        OutputAlert
+		o            proto.PlayerOutput
+		goos         string
+		link, target string
+	}{
+		{OutputLowRate, o, "windows", lang.SoundSettings, device},
+		{OutputMono, o, "windows", lang.SoundSettings, device},
+		{OutputLowRate, unknown, "windows", lang.SoundSettings, "ms-settings:sound"},
+		{OutputMono, odd, "windows", lang.SoundSettings, "ms-settings:sound"},
+		{OutputLowRate, o, "darwin", lang.AudioMIDISetup, midi},
+		{OutputMono, o, "darwin", lang.AudioMIDISetup, midi},
+		{OutputLowRate, o, "linux", "", ""},
+		{OutputMono, o, "linux", "", ""},
+		{OutputNone, o, "windows", "", ""},
+		{OutputCanVanish, o, "windows", "", ""},
+		{OutputCanVanish, o, "darwin", "", ""},
+		{OutputFine, o, "windows", "", ""},
+	} {
+		if link, target := SoundSettings(c.alert, c.o, c.goos); link != c.link || target != c.target {
+			t.Errorf("%s, alert %v, endpoint %q: link %q to %q, want %q to %q", c.goos, c.alert, c.o.Endpoint, link, target, c.link, c.target)
+		}
+	}
+	for link, want := range map[string]string{
+		lang.SoundSettings:  "Set it to stereo, 48 kHz, in Sound settings if it offers it.",
+		lang.AudioMIDISetup: "Set it to stereo, 48 kHz, in Audio MIDI Setup if it offers it.",
+	} {
+		if said := lang.SetStereo + " " + link + " " + lang.IfItOffersIt; said != want {
+			t.Errorf("the advice reads %q, want %q", said, want)
+		}
+	}
+}
+
 // target.state says the output while a session records; one without says
 // it is no longer known, and the player's state goes on.
 func TestTargetStateKeepsTheOutputItSays(t *testing.T) {

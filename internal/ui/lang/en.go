@@ -361,7 +361,12 @@ const (
 // takes the player, the device and its rate, then VirtualDevice, and then
 // VBCable, a link to its site. On Windows, an output that mixes one channel
 // is MonoOutput, which takes the player and the device, then AnotherOutput
-// and VBCable. On Windows, while only silence is heard and
+// and VBCable. Between what either found and its advice, SetStereo says
+// to set the output back to the player's quality, in a link, SoundSettings,
+// the output's page in Windows' Sound settings, or AudioMIDISetup on macOS,
+// then IfItOffersIt: some outputs cannot, as a Bluetooth headset in a call
+// or a USB headset's chat output, which the advice after it is for. On
+// Windows, while only silence is heard and
 // the player plays to no output that is on, it says NoOutputPlayedTo, which
 // takes the player and the output it last played to, or NoOutputDefault,
 // which takes the player and the default output, then OtherDevice, which
@@ -381,6 +386,10 @@ const (
 	VirtualDevice       = "To have lossless output audio, use a virtual device like"
 	MonoOutput          = "%s audio goes through \"%s\" in mono instead of stereo: a sound on one side alone can be lost."
 	AnotherOutput       = "Use another output device, or for lossless sound use"
+	SetStereo           = "Set it to stereo, 48 kHz, in"
+	SoundSettings       = "Sound settings"
+	AudioMIDISetup      = "Audio MIDI Setup"
+	IfItOffersIt        = "if it offers it."
 	VBCable             = "VB-Cable"
 	NoOutputPlayedTo    = "Spytify hears nothing: %s plays to no output that is on. \"%s\", where it played, may be asleep or disconnected."
 	NoOutputDefault     = "Spytify hears nothing: %s plays to no output that is on, not even \"%s\", the default one."
