@@ -777,8 +777,10 @@ func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
 func TestEachSessionsPlaylistListsItsOwnTracks(t *testing.T) {
 	first := loadTimeline(t, "basic")
 	// Midnight Ferry's track bar moved: skipped at once, left to keep,
-	// while the first session's two other takes wait for ffmpeg.
-	first.Items[0].SeekAtMs, first.Items[0].SeekToMs = 1000, 4000
+	// while the first session's two other takes wait for ffmpeg. 5 s of
+	// its 20 s play, far from whole: one nearly whole is saved by itself.
+	first.Items[0].LengthMs = 20_000
+	first.Items[0].SeekAtMs, first.Items[0].SeekToMs = 1000, 16_000
 	tls := []*fake.Timeline{first, loadTimeline(t, "basic")}
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true, "recorder.duplicates": "suffix"})
 	for n := range 2 {
