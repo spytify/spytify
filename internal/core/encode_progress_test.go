@@ -737,7 +737,7 @@ func TestTwoSessionsOfAMinuteHaveAPlaylistEach(t *testing.T) {
 // playlist, as one kept before it: with the take saved after its session,
 // Keep anyway comes once it is.
 func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
-	tls := []*fake.Timeline{loadTimeline(t, "basic"), loadTimeline(t, "basic")}
+	tls := []*fake.Timeline{farFromWhole(loadTimeline(t, "basic")), loadTimeline(t, "basic")}
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true})
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it, which leaves it to
 	// keep. The next session stops before its first track.

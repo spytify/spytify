@@ -432,9 +432,8 @@ type take struct {
 	// held is set once the audio is held for track.keep, which then owns
 	// the temp WAV.
 	held bool
-	// auto is a take cut short that recorder.auto_save_partial saves
-	// without track.keep: unlike a kept one, it is still checked for low
-	// quality.
+	// auto is a take cut short that autoSave saves without track.keep:
+	// unlike a kept one, it is still checked for low quality.
 	auto bool
 
 	// soundStart and soundEnd are the take's first and last frames above
@@ -539,16 +538,40 @@ func (t *take) recordedMs() int64 {
 }
 
 // autoSave saves a take cut short as "<title> (partial)" without waiting
-// for track.keep, when recorder.auto_save_partial is on and at least
-// recorder.min_take_s of it played; it reports whether it does. A shorter
-// take is held for track.keep, as with the setting off.
+// for track.keep, when it played nearly all of its track, whatever the
+// settings, or when recorder.auto_save_partial is on and at least
+// recorder.min_take_s of it played; it reports whether it does. Any other
+// take is held for track.keep.
 func (f *finisher) autoSave(t *take) bool {
-	if !t.v.Bool(settings.RecorderAutoSavePartial) || t.format.MsFromFrames(t.played) < t.minTakeMs() {
+	playedMs := t.format.MsFromFrames(t.played)
+	switch {
+	case t.nearlyWhole():
+		f.log.Infof("%q: %d of %d ms played, nearly whole, saved as partial", t.info.Title, playedMs, t.info.LengthMs)
+	case t.v.Bool(settings.RecorderAutoSavePartial) && playedMs >= t.minTakeMs():
+		f.log.Infof("%q: cut short after %d ms, saved as partial", t.info.Title, playedMs)
+	default:
 		return false
 	}
-	f.log.Infof("%q: cut short after %d ms, saved as partial", t.info.Title, t.format.MsFromFrames(t.played))
 	t.keep, t.auto, t.partial, t.rejected, t.suffix = true, true, true, "", " (partial)"
 	return true
+}
+
+// A take cut short that still played nearlyWholePercent of its track's
+// length, or all of it but nearlyWholeMs, is saved partial by itself: a
+// track played to its end is not left to a Keep anyway press when the
+// take was cut short by mistake.
+const (
+	nearlyWholePercent = 90
+	nearlyWholeMs      = 5000
+)
+
+// nearlyWhole reports whether the take played nearly as long as its track,
+// by the length the player gives it: not the take's own, which a jump
+// along the track bar moves to where the track ends. An item with no
+// length is never nearly whole.
+func (t *take) nearlyWhole() bool {
+	played, length := t.format.MsFromFrames(t.played), t.info.LengthMs
+	return length > 0 && (played*100 >= length*nearlyWholePercent || length-played <= nearlyWholeMs)
 }
 
 // complete reports whether the take is to be saved. One the session

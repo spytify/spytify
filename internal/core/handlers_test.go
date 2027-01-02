@@ -153,7 +153,7 @@ func TestSessionErrors(t *testing.T) {
 // held for it as "<title> (partial)", and refuses a take that is not held
 // (#547).
 func TestTrackKeepSavesTheHeldTake(t *testing.T) {
-	tl := loadTimeline(t, "basic")
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, nil)
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })

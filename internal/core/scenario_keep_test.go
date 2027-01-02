@@ -19,10 +19,25 @@ import (
 	"github.com/spytify/spytify/pkg/proto"
 )
 
+// farFromWhole makes the take a test cuts short far from whole, held for
+// Keep anyway, and returns tl: one that played nearly all of its track is
+// saved partial by itself. Paper Lanterns, basic's second track, stopped
+// 2 s in at 8.5 s, lasts a minute. Skip Ahead, seek's second track, lasts
+// 12 s and jumps from 2 s to 9 s: 5 s of it play.
+func farFromWhole(tl *fake.Timeline) *fake.Timeline {
+	switch tl.Name {
+	case "basic":
+		tl.Items[1].LengthMs = 60_000
+	case "seek":
+		tl.Items[1].LengthMs, tl.Items[1].SeekToMs = 12_000, 9_000
+	}
+	return tl
+}
+
 // A take ended by Stop now is not saved, but it can be after the session:
 // track.keep saves the part that played as "<title> (partial)".
 func TestStopNowTakeCanBeKept(t *testing.T) {
-	tl := loadTimeline(t, "basic")
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, nil)
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
@@ -54,7 +69,7 @@ func TestStopNowTakeCanBeKept(t *testing.T) {
 // did: two takes were saved with no Keep anyway press the user knew of,
 // and nothing said who asked (#1136).
 func TestEachKeepIsLogged(t *testing.T) {
-	tl := loadTimeline(t, "basic")
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, nil)
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
@@ -84,7 +99,7 @@ func TestEachKeepIsLogged(t *testing.T) {
 // session removed its copies of the player's cover files as it ended.
 func TestATakeKeptAfterTheSessionHasItsCover(t *testing.T) {
 	ff := testkit.Need(t, "ffmpeg", encode.Find)
-	tl := loadTimeline(t, "basic")
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, map[string]any{"encode.format": "flac", "tags.cover": true})
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
@@ -129,6 +144,7 @@ func TestATakeKeptDuringTheNextSessionHasItsOwnCover(t *testing.T) {
 		}
 		tls = append(tls, tl)
 	}
+	farFromWhole(tls[0])
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"tags.cover": true, "recorder.duplicates": "suffix"})
 	// Once the held take is known, it is kept as the next session's first
 	// track starts, before anything of that session is saved.
@@ -204,16 +220,17 @@ func TestKeepableTakeGoesOnceTheNextTrackIsSaved(t *testing.T) {
 }
 
 // A take moved along its track bar is recorded to its end all the same, so
-// keeping it saves all of it, jump included.
+// keeping it saves all of it, jump included: both sides of a jump ahead.
+// One moved back and played to its end played all of its track, some of
+// it twice, and is saved partial by itself, with what played twice.
 func TestSeekedTakeIsKeptWhole(t *testing.T) {
-	tl := loadTimeline(t, "seek")
+	tl := farFromWhole(loadTimeline(t, "seek"))
 	s := newScenario(t, tl, nil)
-	// Back Again plays 8.5 s, jumping back 2.5 s at 4 s. It is kept as soon
-	// as it is held: Chapter Four, saved next, lets it go.
+	// Skip Ahead is kept as soon as it is held.
 	var kept atomic.Bool
 	s.events.onEvent = func(ev proto.Event) {
 		var k proto.TrackKeepableEvent
-		if ev.Method != proto.EventTrackKeepable || ev.Decode(&k) != nil || !k.Keepable || k.ID != idOf(s, "Back Again") || !kept.CompareAndSwap(false, true) {
+		if ev.Method != proto.EventTrackKeepable || ev.Decode(&k) != nil || !k.Keepable || k.ID != idOf(s, "Skip Ahead") || !kept.CompareAndSwap(false, true) {
 			return
 		}
 		if err := s.core.Keep(k.ID); err != nil {
@@ -221,12 +238,13 @@ func TestSeekedTakeIsKeptWhole(t *testing.T) {
 		}
 	}
 	s.run(t, tl)
-	f := finished(t, s, idOf(s, "Back Again"))
-	if !f.Partial || f.DurationMs < 7500 {
-		t.Fatalf("kept %+v, want the 8.5 s played", f)
+	if f := finished(t, s, idOf(s, "Skip Ahead")); !f.Partial || f.DurationMs < 4500 {
+		t.Fatalf("kept %+v, want the 5 s played", f)
 	}
-	if got := keepable(s, "Skip Ahead"); !slices.Equal(got, []bool{true, false}) {
-		t.Fatalf("Skip Ahead keepable %v: the next take held should replace it", got)
+	// Back Again plays 8.5 s of its 6 s, jumping back 2.5 s at 4 s.
+	savedPartial(t, s, "Back Again")
+	if f := finished(t, s, idOf(s, "Back Again")); f.DurationMs < 7500 {
+		t.Fatalf("saved %+v, want the 8.5 s played", f)
 	}
 }
 
@@ -247,11 +265,11 @@ func TestASkippedTakeSaysHowLongItRecorded(t *testing.T) {
 		"left mid-way": {timeline: "control", title: "Fast Forward", whole: true, minMs: 8500, maxMs: 9600},
 		// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 		"stopped": {timeline: "basic", title: "Paper Lanterns", stopAtMs: 8500, minMs: 1000, maxMs: 2100},
-		// Skip Ahead jumps from 2 s to 5 s of its 8 s.
+		// Skip Ahead, made 12 s long, jumps from 2 s to 9 s.
 		"moved along its track bar": {timeline: "seek", title: "Skip Ahead", minMs: 4500, maxMs: 5100},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tl := loadTimeline(t, c.timeline)
+			tl := farFromWhole(loadTimeline(t, c.timeline))
 			s := newScenario(t, tl, nil)
 			// Kept as soon as it is held, the take's file plays as long as
 			// Keep anyway's.

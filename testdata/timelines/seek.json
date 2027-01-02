@@ -11,8 +11,8 @@
   ],
   "expect": [
     {"item": 0, "saved": true},
-    {"item": 1, "saved": false, "reason": "seeked"},
-    {"item": 2, "saved": false, "reason": "seeked"},
+    {"item": 1, "saved": true, "partial": true},
+    {"item": 2, "saved": true, "partial": true},
     {"item": 3, "saved": true}
   ]
 }

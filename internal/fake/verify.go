@@ -22,7 +22,8 @@ const (
 )
 
 // Verify checks a run against its manifest: every item expected saved has a
-// WAV file whose audio is the item and nothing else, every item expected
+// WAV file whose audio is the item and nothing else, or a partial file when
+// it is expected partial, every item expected
 // skipped was skipped for the expected reason, the session announced as
 // many takes as the timeline's takes says, when it says, and the output
 // folder holds exactly files audio files (pass -1 to count the saved
@@ -102,7 +103,12 @@ func Verify(tl *Timeline, expect []Expect, files int, outDir string, events []pr
 			problems = append(problems, fmt.Sprintf("%s: not saved (skipped: %q)", label, s.skipped))
 			continue
 		}
-		if lastWriter[s.finished.Path] != e.Item {
+		if s.finished.Partial != e.Partial {
+			problems = append(problems, fmt.Sprintf("%s: saved to %s, partial %v, expected partial %v", label, s.finished.Path, s.finished.Partial, e.Partial))
+			continue
+		}
+		// A partial file holds what played of the item, not all of it.
+		if e.Partial || lastWriter[s.finished.Path] != e.Item {
 			continue
 		}
 		gotF, got, err := pcm.ReadWAV(s.finished.Path)
