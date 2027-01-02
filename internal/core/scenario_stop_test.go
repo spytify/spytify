@@ -56,7 +56,9 @@ func TestGracefulStopFinishesCurrentTrack(t *testing.T) {
 }
 
 func TestStopNowDiscardsCurrentTrack(t *testing.T) {
-	tl := loadTimeline(t, "basic")
+	// Paper Lanterns, stopped as it starts, is far from whole whatever
+	// part of it played by then.
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, nil)
 	onTrackStart(s.events, "Paper Lanterns", func() { s.core.StopSession(true) })
 	runWith(t, s, SessionOptions{EndOnStop: true})
