@@ -129,11 +129,13 @@ type Action struct {
 }
 
 // Expect is the manifest entry for one item: saved as a file whose audio
-// matches the item, or skipped with a reason.
+// matches the item, saved by itself as "<title> (partial)" when Partial is
+// set too, or skipped with a reason.
 type Expect struct {
-	Item   int    `json:"item"`
-	Saved  bool   `json:"saved"`
-	Reason string `json:"reason,omitempty"`
+	Item    int    `json:"item"`
+	Saved   bool   `json:"saved"`
+	Partial bool   `json:"partial,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // Variant overrides settings and the manifest for one more run.

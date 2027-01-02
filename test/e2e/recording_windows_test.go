@@ -35,9 +35,10 @@ var update = flag.Bool("update", false, "rewrite testdata/windows-recording.gold
 //
 //   - Session 1: characters and a folder name Windows refuses, accents,
 //     two artists, a short track, a pause, a track restarted from the
-//     player, an ad, a track moved along its track bar and saved with Keep
-//     anyway, then the last track played again from its start, as repeat
-//     one does.
+//     player 2 s into its 5 s, which is saved partial by itself as it
+//     played all but its last 5 s, an ad, a track moved along its track bar
+//     and saved with Keep anyway, then the last track played again from
+//     its start, as repeat one does.
 //   - Session 2 starts as session 1 ends, from two Starts sent at once. It
 //     saves a second copy of the first track (recorder.duplicates=suffix)
 //     and is stopped while the player is paused in the third.

@@ -36,7 +36,7 @@ var cases = map[string][]string{
 	"recorder.duplicates":              {"internal/core:TestScenarios", "internal/core:TestOutputLayoutForEverySetting"},
 	"recorder.skip_duplicates_forward": {"internal/core:TestSkipDuplicateForward", "internal/ui:TestTheAlreadyRecordedSwitchesNeedSkipping"},
 	"recorder.stop_at_recorded":        {"internal/core:TestTheSessionStopsAtTheFirstTrackAlreadyRecorded", "internal/core:TestAFirstTrackAlreadyRecordedEndsTheSessionWithNothingSaved", "internal/ui:TestTheAlreadyRecordedSwitchesNeedSkipping"},
-	"recorder.auto_save_partial":       {"internal/core:TestAutoSavePartialSavesATrackCutShort", "internal/core:TestAutoSavePartialSavesASeekedTake", "internal/core:TestAutoSavePartialSavesATakeStoppedNow", "internal/core:TestAutoSavePartialAppliesMidSession", "internal/core:TestAutoSavePartialLeavesALowQualityTakeToKeepAnyway"},
+	"recorder.auto_save_partial":       {"internal/core:TestAutoSavePartialSavesATrackCutShort", "internal/core:TestAutoSavePartialSavesASeekedTake", "internal/core:TestAutoSavePartialSavesATakeStoppedNow", "internal/core:TestAutoSavePartialAppliesMidSession", "internal/core:TestAutoSavePartialLeavesALowQualityTakeToKeepAnyway", "internal/core:TestANearlyWholeTakeIsSavedPartialByItself"},
 	"recorder.single_track":            {"test/e2e:TestAutostartRecordsOnLaunch"},
 	"recorder.stop_with_player":        {"internal/core:TestTheSessionEndsWhenThePlayerStops", "internal/core:TestPinnedPlayerStopsAndQuits"},
 	"recorder.keep_awake":              {"internal/core:TestASessionKeepsTheComputerAwake", "internal/core:TestTheComputerMaySleepByDefault"},

@@ -73,14 +73,13 @@ func TestAutoSavePartialSavesATrackCutShort(t *testing.T) {
 // A take moved along its track bar is saved partial, jump included, as
 // Keep anyway would save it.
 func TestAutoSavePartialSavesASeekedTake(t *testing.T) {
-	// Skip Ahead plays 6 s, Back Again 9.5 s, each with a jump.
-	tl := loadTimeline(t, "seek")
+	// Skip Ahead plays 5 s of its 12 s, with a jump.
+	tl := farFromWhole(loadTimeline(t, "seek"))
 	s := newScenario(t, tl, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": 5})
 	s.run(t, tl)
 	savedPartial(t, s, "Skip Ahead")
-	savedPartial(t, s, "Back Again")
-	if f := finished(t, s, idOf(s, "Back Again")); f.DurationMs < 7500 {
-		t.Errorf("Back Again saved %d ms, want the 8.5 s played", f.DurationMs)
+	if f := finished(t, s, idOf(s, "Skip Ahead")); f.DurationMs < 4500 {
+		t.Errorf("Skip Ahead saved %d ms, want the 5 s played on both sides of the jump", f.DurationMs)
 	}
 }
 
@@ -92,7 +91,7 @@ func TestAutoSavePartialSavesATakeStoppedNow(t *testing.T) {
 		saved bool
 	}{"over the minimum": {1, true}, "under the minimum": {10, false}} {
 		t.Run(name, func(t *testing.T) {
-			tl := loadTimeline(t, "basic")
+			tl := farFromWhole(loadTimeline(t, "basic"))
 			s := newScenario(t, tl, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": c.min})
 			// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 			s.player.At(8500, func() { _, _ = s.core.StopSession(true) })
@@ -125,13 +124,14 @@ func TestAutoSavePartialAppliesMidSession(t *testing.T) {
 	savedPartial(t, s, "Fast Forward")
 }
 
-// cutShort is a take of 20 s of sound, of a 60 s track, in format f.
-func (b *bench) cutShort(id string, f pcm.Format) finishJob {
+// cutShort is a take of playedMs of sound, of a track lengthMs long, in
+// format f.
+func (b *bench) cutShort(id string, f pcm.Format, playedMs, lengthMs int64) finishJob {
 	b.t.Helper()
-	frames := f.FramesFromMs(20_000)
+	frames := f.FramesFromMs(playedMs)
 	path := testkit.WriteWAV(b.t, filepath.Join(b.t.TempDir(), id+".wav"), f, pcm.Synth{Seed: 1}.Render(f, frames))
-	info := meta.TrackInfo{Title: "Midnight Ferry", Artists: []string{"Neon Harbor"}, LengthMs: 60_000}
-	return finishJob{id: id, info: info, tmp: path, format: f, played: frames, length: f.FramesFromMs(60_000)}
+	info := meta.TrackInfo{Title: "Midnight Ferry", Artists: []string{"Neon Harbor"}, LengthMs: lengthMs}
+	return finishJob{id: id, info: info, tmp: path, format: f, played: frames, length: f.FramesFromMs(lengthMs)}
 }
 
 // A take cut short in a format too poor for music is skipped as low
@@ -142,13 +142,63 @@ func TestAutoSavePartialLeavesALowQualityTakeToKeepAnyway(t *testing.T) {
 	b := newBench(t, map[string]any{"recorder.auto_save_partial": true, "recorder.min_take_s": 5})
 	fin := b.open(ff)
 	fin.keep = &keeper{emit: func(string, any) {}}
-	fin.enqueue(b.cutShort("s-1", pcm.Format{Rate: 22050, Channels: 1, Sample: pcm.S16LE}))
+	fin.enqueue(b.cutShort("s-1", pcm.Format{Rate: 22050, Channels: 1, Sample: pcm.S16LE}, 20_000, 60_000))
 	fin.wait()
 	if saved, skipped := b.outcome("s-1"); saved != "" || skipped != proto.SkipLowQuality {
 		t.Fatalf("saved %q, skipped %q, want skipped low_quality", saved, skipped)
 	}
 	if j, ok := fin.keep.claim("s-1"); !ok || j.rejected != proto.SkipLowQuality {
 		t.Fatalf("held %+v, %v, want the take held as low quality", j, ok)
+	}
+}
+
+// A take cut short that played 90 % of its track, or all of it but its
+// last 5 s, is saved as "<title> (partial)" with recorder.auto_save_partial
+// off, as a take the setting saves: a track played nearly to its end is not
+// left to a Keep anyway press. One further from whole waits for Keep anyway
+// as before, as does one recorded too poorly for music.
+func TestANearlyWholeTakeIsSavedPartialByItself(t *testing.T) {
+	ff := testkit.Need(t, "ffmpeg", encode.Find)
+	mono := pcm.Format{Rate: 22050, Channels: 1, Sample: pcm.S16LE}
+	for name, c := range map[string]struct {
+		format             pcm.Format
+		playedMs, lengthMs int64
+		// rejected is why the session skipped the take, if it did.
+		rejected proto.SkipReason
+		// held is why the take waits for Keep anyway, if it does.
+		held proto.SkipReason
+	}{
+		"90 % of 60 s":            {cd, 54_000, 60_000, "", ""},
+		"88 % of 60 s, 7 s short": {cd, 53_000, 60_000, "", proto.SkipIncomplete},
+		"5 s short of 40 s":       {cd, 35_000, 40_000, "", ""},
+		"6 s short of 40 s":       {cd, 34_000, 40_000, "", proto.SkipIncomplete},
+		"moved along, 5 s short":  {cd, 35_000, 40_000, proto.SkipSeeked, ""},
+		"moved along, 6 s short":  {cd, 34_000, 40_000, proto.SkipSeeked, proto.SkipSeeked},
+		"in low quality":          {mono, 54_000, 60_000, "", proto.SkipLowQuality},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t, map[string]any{"recorder.auto_save_partial": false})
+			fin := b.open(ff)
+			fin.keep = &keeper{emit: func(string, any) {}}
+			j := b.cutShort("s-1", c.format, c.playedMs, c.lengthMs)
+			j.rejected = c.rejected
+			if c.rejected == proto.SkipSeeked {
+				// The jump moved the take's end to where the track ends,
+				// which it played to: the track's length says how much of
+				// it played.
+				j.length = j.played
+			}
+			fin.enqueue(j)
+			fin.wait()
+			saved, _ := b.outcome("s-1")
+			held, ok := fin.keep.claim("s-1")
+			switch {
+			case c.held == "" && (ok || !strings.HasSuffix(saved, "Midnight Ferry (partial).wav")):
+				t.Fatalf("saved %q, held %v, want saved partial by itself", saved, ok)
+			case c.held != "" && (saved != "" || !ok || held.rejected != c.held):
+				t.Fatalf("saved %q, held %v as %q, want held as %s", saved, ok, held.rejected, c.held)
+			}
+		})
 	}
 }
 

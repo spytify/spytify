@@ -12,7 +12,7 @@ import (
 // A kept take's "(partial)" ends its file name when the template puts the
 // title first, and still ends its title tag.
 func TestAKeptTakeEndsItsNameWithPartial(t *testing.T) {
-	tl := loadTimeline(t, "basic")
+	tl := farFromWhole(loadTimeline(t, "basic"))
 	s := newScenario(t, tl, map[string]any{"output.template": "{title} - {artist}"})
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it.
 	s.player.At(8500, func() { _, _ = s.core.StopSession(true) })

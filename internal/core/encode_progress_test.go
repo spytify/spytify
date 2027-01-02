@@ -737,7 +737,7 @@ func TestTwoSessionsOfAMinuteHaveAPlaylistEach(t *testing.T) {
 // playlist, as one kept before it: with the take saved after its session,
 // Keep anyway comes once it is.
 func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
-	tls := []*fake.Timeline{loadTimeline(t, "basic"), loadTimeline(t, "basic")}
+	tls := []*fake.Timeline{farFromWhole(loadTimeline(t, "basic")), loadTimeline(t, "basic")}
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true})
 	// Paper Lanterns starts at 6.5 s: stop 2 s into it, which leaves it to
 	// keep. The next session stops before its first track.
@@ -777,8 +777,10 @@ func TestATakeKeptAfterTheNextSessionBeganIsInItsPlaylist(t *testing.T) {
 func TestEachSessionsPlaylistListsItsOwnTracks(t *testing.T) {
 	first := loadTimeline(t, "basic")
 	// Midnight Ferry's track bar moved: skipped at once, left to keep,
-	// while the first session's two other takes wait for ffmpeg.
-	first.Items[0].SeekAtMs, first.Items[0].SeekToMs = 1000, 4000
+	// while the first session's two other takes wait for ffmpeg. 5 s of
+	// its 20 s play, far from whole: one nearly whole is saved by itself.
+	first.Items[0].LengthMs = 20_000
+	first.Items[0].SeekAtMs, first.Items[0].SeekToMs = 1000, 16_000
 	tls := []*fake.Timeline{first, loadTimeline(t, "basic")}
 	s, ff := fakeSessions(t, tls, "gate", map[string]any{"output.playlist": true, "recorder.duplicates": "suffix"})
 	for n := range 2 {
