@@ -1,0 +1,49 @@
+# volume/at-40-through-an-ad-back-after-the-next-sound
+# option EndOnStop
+--- trace
+       0ms  state waiting
+       0ms  take none
+       0ms  > player Playing pos=-1 (ring at -)
+       0ms  > player Volume 1.00 (ring at 0)
+       0ms  > player TrackChanged "A" id=/x/a length=3000ms pos=0 (ring at 0)
+       0ms  > audio silence, 22050(500ms)
+     500ms  > audio music 1 at 0ms, 132300(3000ms)
+     510ms  log debug: cut for "A" at 500 ms (kind 0, noticed at 0 ms, window 0..0 ms)
+     510ms  started t-001 "A" artist="Artist" album="Album" length=3000ms cut=first/first_sound offset=500ms source=44100/2
+     510ms  state recording
+     510ms  take t-001 "A" start=22061(500.25ms) length=132300(3000ms)
+    3500ms  > audio silence, 13230(300ms)
+    3800ms  > player TrackChanged "Sponsored" id=/x/ad/1 length=3000ms pos=0 (ring at 167580)
+    3800ms  > audio music 9 at 0ms, 30870(700ms)
+    3820ms  log debug: cut for "Sponsored" at 3500 ms (kind 1, noticed at 3800 ms, window 3200..3801 ms)
+    3820ms  started t-002 "Sponsored" artist="Sponsor" album="" length=3000ms cut=boundary/silence offset=-300ms source=44100/2
+    3820ms  skipped t-002 ad
+    3820ms  state ad
+    3820ms  take t-002 "Sponsored" start=154350(3500ms) length=132300(3000ms) no-file reason=ad
+    4500ms  > player Volume 0.40 (ring at 198450)
+    4500ms  log info: the player's volume is at 40%: tracks recorded now are quieter
+    4500ms  error player_volume_low "the player's volume is at 40%: tracks recorded now are quieter" volume=40
+    4500ms  > audio music 9 at 700ms, 101430(2300ms)
+    6800ms  > audio silence, 22315(506.01ms)
+ 7306.01ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 322195)
+ 7306.01ms  log debug: cut for "B" at 6800 ms (kind 1, noticed at 7306 ms, window 6200..7101 ms)
+ 7306.01ms  started t-003 "B" artist="Artist" album="Album" length=3000ms cut=boundary/silence offset=-506ms source=44100/2
+ 7306.01ms  state recording
+ 7306.01ms  take t-003 "B" start=299880(6800ms) length=132300(3000ms) awaiting-sound low-volume
+ 7306.01ms  > audio silence, 14818(336.01ms)
+ 7642.02ms  > audio music 2 at 0ms, 22050(500ms)
+ 7652.02ms  log debug: "B" starts at its first sound, 7642 ms
+ 7652.02ms  take t-003 "B" start=337025(7642.29ms) origin=299880(6800ms) length=132300(3000ms) low-volume
+ 8142.02ms  > player Volume 1.00 (ring at 359063)
+ 8142.02ms  log info: the player's volume is back at 100%
+ 8142.02ms  error player_volume_low ""
+ 8142.02ms  > audio music 2 at 500ms, 110250(2500ms)
+10642.02ms  > audio silence, 66150(1500ms)
+12142.02ms  > player Stopped pos=-1 (ring at 535463)
+12142.02ms  state waiting
+12142.02ms  state idle
+12142.02ms  take none
+--- jobs
+job t-001 "A" played=132289(2999.75ms) length=132300(3000ms) wav=132289 crc=d270d060
+job t-003 "B" played=132755(3010.32ms) length=132300(3000ms) wav=132755 crc=d0a5af6a low-volume
+--- end: idle, 1 skipped, 1 ads, 0 overruns

@@ -298,7 +298,8 @@ func (s *Session) newSegment(info meta.TrackInfo, start int64) *segment {
 		drained: start,
 		length:  f.FramesFromMs(info.LengthMs),
 		soundAt: -1,
-		// Recorded from a volume still under 100%, the take is quieter.
+		// Started while the volume is still under 100%, the take is
+		// quieter, unless the volume is back before its first sound.
 		lowVolume: s.volumeLow,
 	}
 	s.classify(seg)

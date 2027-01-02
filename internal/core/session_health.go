@@ -166,8 +166,9 @@ func captureHealth(c capture.Capture) func() map[string]string {
 
 // onVolume follows the player's own volume. Under 100%, the take is
 // quieter than the track: the session says so, again for each new value,
-// and marks the take; back at 100%, the warning is withdrawn. The volume
-// the session sets itself, muting an ad, is not the user's.
+// and marks the take; back at 100%, the warning is withdrawn, and a take
+// none of whose sound came meanwhile loses its mark. The volume the
+// session sets itself, muting an ad, is not the user's.
 func (s *Session) onVolume(v float64) {
 	if s.adMuted || (v == 0 && time.Since(s.unmutedAt) < unmuteGrace) {
 		return
@@ -176,6 +177,12 @@ func (s *Session) onVolume(v float64) {
 	if pct >= 100 {
 		if s.volumeLow {
 			s.volumeLow, s.volumePct = false, 0
+			if c := s.cur; c != nil && c.lowVolume && c.soundAt < 0 {
+				if _, heard := s.ring.FirstAbove(max(c.start, c.drained), s.silenceDB, s.block); !heard {
+					c.lowVolume = false
+					s.deps.log.Debugf("%q: none of it was heard while the player's volume was under 100%%; the file is not marked (low volume)", c.info.Title)
+				}
+			}
 			s.deps.log.Infof("the player's volume is back at 100%%")
 			s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorPlayerVolumeLow})
 		}
