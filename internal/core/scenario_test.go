@@ -341,6 +341,50 @@ func TestTheCoverGoesIntoTheFile(t *testing.T) {
 	}
 }
 
+// In its video mode, the player gives Windows a frame of each video for
+// its cover, letterboxed or squeezed in a square (#1131): the recorder
+// hears it through the Windows watch and embeds it as it came.
+func TestAVideosFrameGoesIntoItsFileAsThePlayerGaveIt(t *testing.T) {
+	ff := testkit.Need(t, "ffmpeg", encode.Find)
+	tl := loadTimeline(t, "video")
+	frames := map[string][]byte{}
+	for _, it := range tl.Items {
+		data, err := os.ReadFile(it.Video.Art)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames[it.Video.Title] = data
+	}
+	s := newScenario(t, tl, map[string]any{"encode.format": "flac", "tags.cover": true})
+	s.run(t, tl)
+	titles := map[string]string{}
+	saved := 0
+	for _, ev := range s.events.all() {
+		switch ev.Method {
+		case proto.EventTrackStarted:
+			var tr proto.TrackStartedEvent
+			if ev.Decode(&tr) == nil {
+				titles[tr.ID] = tr.Title
+			}
+		case proto.EventTrackFinished:
+			var f proto.TrackFinishedEvent
+			if ev.Decode(&f) != nil {
+				continue
+			}
+			saved++
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			art, err := ff.Cover(ctx, f.Path)
+			cancel()
+			if want, ok := frames[titles[f.ID]]; !ok || err != nil || !bytes.Equal(art, want) {
+				t.Errorf("%q: a cover of %d bytes (%v), want its video's frame, %d bytes", titles[f.ID], len(art), err, len(want))
+			}
+		}
+	}
+	if saved != len(tl.Items) {
+		t.Fatalf("%d files saved, want %d; log:\n%s", saved, len(tl.Items), s.logs)
+	}
+}
+
 // A track the player shows no cover for is saved without one, and the log
 // says the player gave none (#765: a Windows player sometimes gives no
 // thumbnail for a whole track).

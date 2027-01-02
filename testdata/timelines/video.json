@@ -1,0 +1,14 @@
+{
+  "name": "video",
+  "seed": 1,
+  "lead_in_ms": 500,
+  "tail_ms": 1500,
+  "media_session": {"report_every_ms": 4500, "title_lag_ms": 150, "resume_lag_ms": 280, "late_repeat": true,
+                    "video": true, "video_start_ms": 1200, "video_seek_ms": 270},
+  "items": [
+    {"artist": "Neon Harbor", "title": "Letterbox", "album": "Harbor Lights", "track_number": 1, "length_ms": 12000,
+     "video": {"title": "Letterbox (Official Video)", "album": "Letterbox", "art": "video-letterboxed.png", "length_ms": 18000, "intro_ms": 3000, "track_first_ms": 227}},
+    {"artist": "Neon Harbor", "title": "Squeeze", "album": "Harbor Lights", "track_number": 2, "length_ms": 12000,
+     "video": {"title": "Squeeze (Official Video)", "album": "Squeeze", "art": "video-squeezed.png", "length_ms": 18000, "intro_ms": 3000}}
+  ]
+}
