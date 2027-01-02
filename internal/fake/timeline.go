@@ -118,9 +118,10 @@ type Item struct {
 // Video is an item's music video, as the player played one in its video
 // mode on 2027-01-01, a setting of its own: its media session names the
 // video, whose title and album may differ from the track's (a single's
-// name for its album), with a frame of it letterboxed in a square for its
-// cover (#1131), and its sound is the video's: the track, with the video's
-// own sound before it and after it.
+// name for its album), with a frame of it in a square for its cover,
+// letterboxed or squeezed into it (#1131, testdata/timelines/video.json),
+// and its sound is the video's: the track, with the video's own sound
+// before it and after it.
 type Video struct {
 	// Title and Album name the video; empty, as the track.
 	Title string `json:"title"`
