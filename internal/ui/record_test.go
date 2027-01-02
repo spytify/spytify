@@ -302,27 +302,25 @@ func TestEachHeldTakeOffersKeepAnyway(t *testing.T) {
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
 	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004", Keepable: true}))
 	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-005", Keepable: true}))
-	offers := func() int {
+	// offers reports whether the row of take id shows Keep anyway.
+	offers := func(id string) bool {
+		t.Helper()
 		a.render()
-		n := 0
-		for _, s := range texts(a.win.Content()) {
-			if s == lang.KeepAnyway {
-				n++
-			}
+		r := a.screens[tabRecord].(*recordScreen)
+		row := rowAt(r.list, slices.IndexFunc(r.rows, func(row model.Row) bool { return row.ID == id }))
+		if row == nil {
+			t.Fatalf("%s is not drawn", id)
 		}
-		return n
+		track := row.content.(*fyne.Container).Objects[0].(*fyne.Container)
+		keep := track.Objects[2].(*fyne.Container).Objects[1].(*fyne.Container)
+		return keep.Visible() && keep.Objects[0].(*rowButton).Text == lang.KeepAnyway
 	}
-	if n := offers(); n != 2 {
-		t.Fatalf("%d Keep anyway, want one on each held take", n)
+	if !offers("s-004") || !offers("s-005") {
+		t.Fatalf("Keep anyway on s-004 %v, on s-005 %v: want on both held takes", offers("s-004"), offers("s-005"))
 	}
 	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004"}))
-	if n := offers(); n != 1 {
-		t.Fatalf("%d Keep anyway once a take is let go, want the other's", n)
-	}
-	for _, row := range a.screens[tabRecord].(*recordScreen).rows {
-		if row.Keepable != (row.ID == "s-005") {
-			t.Errorf("%s keepable %v", row.ID, row.Keepable)
-		}
+	if offers("s-004") || !offers("s-005") {
+		t.Fatalf("Keep anyway on s-004 %v, on s-005 %v once s-004 is let go: want on s-005 only", offers("s-004"), offers("s-005"))
 	}
 }
 
