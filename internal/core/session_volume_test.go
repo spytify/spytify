@@ -15,7 +15,8 @@ import (
 // The player's own volume lowered during a session: the warning says it at
 // each new value and goes once it is back at 100%. The take it was lowered
 // in is marked, and so is a take that starts while it is still low; a take
-// played at 100% throughout is not.
+// played at 100% throughout is not, nor one whose first sound comes once
+// the volume is back.
 func TestPinnedVolumeCases(t *testing.T) {
 	a, b, c, d := info("/x/a", "A", 3000), info("/x/b", "B", 3000), info("/x/c", "C", 3000), info("/x/d", "D", 3000)
 	scripts := map[string]func(r *rig){
@@ -44,6 +45,54 @@ func TestPinnedVolumeCases(t *testing.T) {
 			r.quiet(500)
 			r.track(d, 0)
 			r.sound(4, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// Another program holds the player at 0% through an ad and gives
+		// the volume back as the next track starts (#1146). The times are
+		// the real player's: the capture hears zeros from the 0%, the next
+		// track is named 206 ms after its window closed, so its take starts
+		// at once, at 0%; the volume is back 160 ms after the name, and
+		// the track's first sound comes 336 ms after it.
+		"at-0-through-an-ad-back-before-the-next-sound": func(r *rig) {
+			r.status(meta.Playing)
+			r.volume(1)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 3000)
+			r.quiet(300)
+			r.track(advert, 0)
+			r.sound(9, 700)
+			r.volume(0)
+			r.quiet(2806)
+			r.track(b, 0)
+			r.quiet(160)
+			r.volume(1)
+			r.quiet(176)
+			r.sound(2, 3000)
+			r.quiet(1500)
+			r.status(meta.Stopped)
+		},
+		// The same break at 40%: the next track's first 500 ms play at 40%
+		// and are not written yet when the volume is back. They are in
+		// the file, so it is marked.
+		"at-40-through-an-ad-back-after-the-next-sound": func(r *rig) {
+			r.status(meta.Playing)
+			r.volume(1)
+			r.track(a, 0)
+			r.quiet(500)
+			r.sound(1, 3000)
+			r.quiet(300)
+			r.track(advert, 0)
+			r.sound(9, 700)
+			r.volume(0.4)
+			r.sound(9, 2300)
+			r.quiet(506)
+			r.track(b, 0)
+			r.quiet(336)
+			r.sound(2, 500)
+			r.volume(1)
+			r.sound(2, 2500)
 			r.quiet(1500)
 			r.status(meta.Stopped)
 		},
