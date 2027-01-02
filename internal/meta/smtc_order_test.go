@@ -259,3 +259,67 @@ func TestALengthToldAgainAtTheStartIsNoRestart(t *testing.T) {
 		t.Fatalf("changes %+v, want the item then its new length, no restart", changes)
 	}
 }
+
+// replayCapture reads a capture's reads as the Windows watch read them, at
+// each of its lines and between two of them every step, as the poller read
+// on while nothing changed, and returns what the watch makes of them.
+func replayCapture(t *testing.T, path string, step time.Duration) ([]SessionLine, []replayed) {
+	t.Helper()
+	var reads []SessionLine
+	for _, l := range captureLines(t, path) {
+		if l.Kind == LineRead {
+			reads = append(reads, l)
+		}
+	}
+	w := NewSessionWatch()
+	var got []replayed
+	for i, l := range reads {
+		for now := l.At; now.Equal(l.At) || (i+1 < len(reads) && now.Before(reads[i+1].At)); now = now.Add(step) {
+			for _, ev := range w.Read(now, l.Read()) {
+				got = append(got, replayed{now, ev})
+			}
+		}
+	}
+	return reads, got
+}
+
+// Two ads of the same title in a row, then a track whose length came a
+// read before its title, as the player played them on 2027-01-01
+// (testdata/timelines/same-title-ads). Each time, a read gave the last
+// title another length at 0:00, and only the next read told which it was:
+// the second ad, whose title stays, or the track, whose title comes. The
+// watch tells each on that next read, not 2 s later: the recorder, told
+// 2.3 s late, started the ad's take there and, for a track, lost those
+// 2.3 s of it (#1134).
+func TestASameTitleAtAnotherLengthIsToldOnTheNextRead(t *testing.T) {
+	const step = 250 * time.Millisecond // as the Windows watch reads
+	reads, got := replayCapture(t, "../../testdata/timelines/same-title-ads.capture.jsonl", step)
+	n := 0
+	for i := 1; i+1 < len(reads); i++ {
+		l, was := reads[i], reads[i-1]
+		if l.Title != was.Title || l.LengthMs == was.LengthMs || l.PositionMs >= restartToMs {
+			continue
+		}
+		n++
+		var first *replayed
+		for j := range got {
+			if got[j].ev.Kind == TrackChanged && !got[j].at.Before(l.At) {
+				first = &got[j]
+				break
+			}
+		}
+		title, restart := reads[i+1].Title, reads[i+1].Title == l.Title
+		switch {
+		case first == nil:
+			t.Errorf("%s: %q at %d ms, nothing told", l.At.Format("15:04:05.000"), l.Title, l.LengthMs)
+		case first.ev.Track.Title != title || first.ev.Track.LengthMs != l.LengthMs || first.ev.Restart != restart:
+			t.Errorf("%s: %q at %d ms, told %q at %d ms, restart %v; want %q, restart %v",
+				l.At.Format("15:04:05.000"), l.Title, l.LengthMs, first.ev.Track.Title, first.ev.Track.LengthMs, first.ev.Restart, title, restart)
+		case first.at.Sub(l.At) > step:
+			t.Errorf("%s: %q told %v later, want on the next read", l.At.Format("15:04:05.000"), title, first.at.Sub(l.At))
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d reads gave the last title another length at its start, want 2: the second ad, then the track", n)
+	}
+}

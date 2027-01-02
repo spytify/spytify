@@ -234,28 +234,28 @@ func TestTheTrackersRules(t *testing.T) {
 		}},
 
 		// The next item's timeline before its title.
-		{"the title within 2 s: the next item", []string{
+		{"the title on the next read: the next item", []string{
 			"0 playing 100 A/200000 rep=0@100 => track A:200000@100000, Playing@100000",
 			"250 playing 0.3 A/180000 rep=200@0.25 => ",
-			"1000 playing 1.05 B/180000 rep=200@0.25 => track B:180000@1050",
+			"500 playing 0.55 B/180000 rep=200@0.25 => track B:180000@550",
 		}},
-		{"no title within 2 s, from further on: a restart", []string{
+		{"no title within 250 ms, from further on: a restart", []string{
 			"0 playing 100 A/200000 rep=0@100 => track A:200000@100000, Playing@100000",
 			"250 playing 0.3 A/180000 rep=200@0.25 => ",
-			"2249 playing 2.299 A/180000 rep=200@0.25 => ",
-			"2250 playing 2.3 A/180000 rep=200@0.25 => restart A:180000@2300",
+			"499 playing 0.549 A/180000 rep=200@0.25 => ",
+			"500 playing 0.55 A/180000 rep=200@0.25 => restart A:180000@550",
 		}},
-		{"no title within 2 s, from 3 s in: the length told again", []string{
+		{"no title within 250 ms, from 3 s in: the length told again", []string{
 			"0 playing 2.75 A/200000 rep=0@2.75 => track A:200000@2750, Playing@2750",
 			"250 playing 3 A/200000 => ",
 			"500 playing 0.3 A/180000 rep=450@0.25 => ",
-			"2500 playing 2.3 A/180000 rep=450@0.25 => track A:180000@2300",
+			"750 playing 0.55 A/180000 rep=450@0.25 => track A:180000@550",
 		}},
-		{"no title within 2 s, from just over 3 s in: a restart", []string{
+		{"no title within 250 ms, from just over 3 s in: a restart", []string{
 			"0 playing 2.75 A/200000 rep=0@2.75 => track A:200000@2750, Playing@2750",
 			"250 playing 3.001 A/200000 => ",
 			"500 playing 0.3 A/180000 rep=450@0.25 => ",
-			"2500 playing 2.3 A/180000 rep=450@0.25 => restart A:180000@2300",
+			"750 playing 0.55 A/180000 rep=450@0.25 => restart A:180000@550",
 		}},
 		{"an undated poll ends the wait", []string{
 			"0 playing 100 A/200000 rep=0@100 => track A:200000@100000, Playing@100000",
@@ -286,7 +286,7 @@ func TestTheTrackersRules(t *testing.T) {
 		{"another length reported just under 1.5 s in: a wait", []string{
 			"0 playing 100 A/200000 rep=0@100 => track A:200000@100000, Playing@100000",
 			"250 playing 1.749 A/180000 rep=200@1.499 => ",
-			"2250 playing 3.749 A/180000 rep=200@1.499 => restart A:180000@3749",
+			"500 playing 1.999 A/180000 rep=200@1.499 => restart A:180000@1999",
 		}},
 
 		// The next item's title before its timeline: no length until the

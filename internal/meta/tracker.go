@@ -83,8 +83,12 @@ const (
 	// that far in.
 	repeatToMs = 5000
 	// titleWaitMs is how long a timeline of another length may wait for
-	// its title before it counts as the same title started over.
-	titleWaitMs = 2000
+	// its title before it counts as the same title started over. The
+	// player told the title 120 to 250 ms after the timeline, on the next
+	// read of a watch that reads every 250 ms, at each of the 11 changes
+	// of two PCs' captures (#980, #1134). A longer wait starts the same
+	// title's next item late: 2 s late, a track lost its first 2 s.
+	titleWaitMs = 250
 )
 
 func (k *pollTracker) next(p playerPoll) []Event {
