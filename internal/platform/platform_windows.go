@@ -5,6 +5,9 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sync"
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
@@ -19,7 +22,8 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 		//lint:ignore ST1005 the app's error dialog shows it to the user as written
 		return nil, nil, fmt.Errorf("Windows build %d has no process loopback capture; Windows 10 version 2004 or later is needed", build)
 	}
-	c, err := capture.NewWindows(b.TapHelper, target.FindProcess, b.logf)
+	x := &mixer{t: t, logf: b.logf, zeroed: map[string]bool{}}
+	c, err := capture.NewWindows(b.TapHelper, target.FindProcess, x.giveBack, b.logf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -29,7 +33,8 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 	m.Running = func() bool { _, ok := target.FindProcess(t); return ok }
 	m.Target(t)
 	if helper, err := capture.FindTapHelper(b.TapHelper); err == nil {
-		m.Mixer = mixer{helper: helper, t: t, capture: c}
+		x.helper, x.capture = helper, c
+		m.Mixer = x
 	}
 	return c, m, nil
 }
@@ -37,15 +42,30 @@ func (b Backends) New(t target.Target) (capture.Capture, meta.NowPlaying, error)
 // mixer reaches the player's audio sessions through spytify-tap.exe: the
 // capture's run reports the volume as it changes, and a run of its own
 // reads or sets it once.
+//
+// Windows keeps a volume set on the player's session for the player on that
+// output, and its next session there starts from it. A 0 set on an output
+// that is gone when the volume is given back, such as a headset asleep, or
+// on a session the player left there and that is gone, stays: the player
+// plays silently when it comes back there (#1147). So the mixer keeps the
+// outputs a 0 was set on and no volume since, and gives them the volume set
+// since then each time the player plays.
 type mixer struct {
 	helper  string
 	t       target.Target
 	capture *capture.Helper
+	logf    func(format string, args ...any)
+
+	// mu keeps one volume set at a time, and what they left: zeroed, and
+	// back, the volume set since the last 0, or 0 while that 0 holds.
+	mu     sync.Mutex
+	zeroed map[string]bool
+	back   float64
 }
 
-func (x mixer) Volumes() <-chan float64 { return x.capture.Volumes() }
+func (x *mixer) Volumes() <-chan float64 { return x.capture.Volumes() }
 
-func (x mixer) pid() (int, error) {
+func (x *mixer) pid() (int, error) {
 	p, ok := target.FindProcess(x.t)
 	if !ok {
 		return 0, meta.ErrNoPlayer
@@ -53,7 +73,7 @@ func (x mixer) pid() (int, error) {
 	return p.PID, nil
 }
 
-func (x mixer) Volume() (float64, error) {
+func (x *mixer) Volume() (float64, error) {
 	pid, err := x.pid()
 	if err != nil {
 		return 0, err
@@ -61,12 +81,50 @@ func (x mixer) Volume() (float64, error) {
 	return capture.SessionVolume(x.helper, pid)
 }
 
-func (x mixer) SetVolume(v float64) error {
+func (x *mixer) SetVolume(v float64) error {
 	pid, err := x.pid()
 	if err != nil {
 		return err
 	}
-	return capture.SetSessionVolume(x.helper, pid, v)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	// With no session, as a player paused, the volume set reaches no
+	// output: the outputs a 0 is on get it once the player plays.
+	set, err := capture.SetSessionVolume(x.helper, pid, v)
+	if err != nil && !errors.Is(err, capture.ErrNoSession) {
+		return err
+	}
+	x.back = v
+	for _, o := range set {
+		if v == 0 {
+			x.zeroed[o] = true
+		} else {
+			delete(x.zeroed, o)
+		}
+	}
+	return err
+}
+
+// giveBack sets the volume set since the last 0 on the outputs that 0 is
+// still on, where the player has a session now.
+func (x *mixer) giveBack() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.back == 0 || len(x.zeroed) == 0 {
+		return
+	}
+	pid, err := x.pid()
+	if err != nil {
+		return
+	}
+	set, err := capture.SetSessionVolume(x.helper, pid, x.back, slices.Sorted(maps.Keys(x.zeroed))...)
+	if err != nil {
+		return
+	}
+	for _, o := range set {
+		delete(x.zeroed, o)
+	}
+	x.logf("the player's volume is given back, %.0f%%, on an output left at 0 while it was gone", x.back*100)
 }
 
 // Probe checks what the Windows backends need.

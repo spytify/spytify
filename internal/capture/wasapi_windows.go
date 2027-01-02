@@ -36,7 +36,9 @@ func LoopbackSupported(build uint32) bool { return build >= 19041 }
 // player's process tree with WASAPI process loopback, at the mix rate of the
 // device it plays to, and exits with status 3 when that process ends or
 // that device changes, so the next run finds the player and the rate again.
-func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), logf func(format string, args ...any)) (*Helper, error) {
+// plays, when not nil, is called each time the helper says the player plays
+// to its output.
+func NewWindows(helperPath string, find func(target.Target) (target.Process, bool), plays func(), logf func(format string, args ...any)) (*Helper, error) {
 	helper, err := FindTapHelper(helperPath)
 	if err != nil {
 		return nil, err
@@ -48,7 +50,9 @@ func NewWindows(helperPath string, find func(target.Target) (target.Process, boo
 		}
 		return []string{"--pid", strconv.Itoa(p.PID)}, true
 	}
-	return newHelper(helper, args, logf), nil
+	h := newHelper(helper, args, logf)
+	h.plays = plays
+	return h, nil
 }
 
 func stopHelper(p *os.Process) error { return p.Kill() }
@@ -67,10 +71,16 @@ func SessionVolume(helper string, pid int) (float64, error) {
 	return strconv.ParseFloat(strings.TrimSpace(out), 64)
 }
 
-// SetSessionVolume sets that volume.
-func SetSessionVolume(helper string, pid int, v float64) error {
-	_, err := volumeCmd(helper, pid, "--set-volume", strconv.FormatFloat(v, 'f', 3, 64))
-	return err
+// SetSessionVolume sets that volume on every output, or on the outputs
+// given alone, and returns the id of each output it set a session on:
+// Windows keeps the volume for the player on each of them (#1147).
+func SetSessionVolume(helper string, pid int, v float64, outputs ...string) ([]string, error) {
+	args := []string{"--set-volume", strconv.FormatFloat(v, 'f', 3, 64)}
+	for _, o := range outputs {
+		args = append(args, "--output", o)
+	}
+	out, err := volumeCmd(helper, pid, args...)
+	return strings.Fields(out), err
 }
 
 func volumeCmd(helper string, pid int, args ...string) (string, error) {
