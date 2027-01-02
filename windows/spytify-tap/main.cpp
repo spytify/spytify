@@ -47,9 +47,9 @@
 #include <vector>
 #include "rate.h"
 
-// engine.h, output.h, source.h and wake.h, and stderr.inc, follow.inc,
-// packets.inc, hear.inc and tick.inc inside wmain and the loops, hold lines
-// of this file as they were, where they were, so the tests of
+// engine.h, volume.h, output.h, source.h and wake.h, and stderr.inc,
+// follow.inc, packets.inc, hear.inc and tick.inc inside wmain and the loops,
+// hold lines of this file as they were, where they were, so the tests of
 // internal/capture (taploops_windows_test.go, tapoutput_windows_test.go)
 // run them: the helper builds from the same code.
 #include "engine.h"
@@ -182,75 +182,8 @@ static std::set<DWORD> processTree(DWORD root) {
   return tree;
 }
 
-// eachSession calls f(device, session) for every audio session of the tree,
-// on every active output device.
-template <class F>
-static HRESULT eachSession(IMMDeviceEnumerator *devices, const std::set<DWORD> &tree, F f) {
-  IMMDeviceCollection *list = nullptr;
-  HRESULT hr = devices->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &list);
-  if (FAILED(hr)) return hr;
-  UINT count = 0;
-  list->GetCount(&count);
-  for (UINT d = 0; d < count; d++) {
-    IMMDevice *device = nullptr;
-    IAudioSessionManager2 *manager = nullptr;
-    IAudioSessionEnumerator *sessions = nullptr;
-    if (FAILED(list->Item(d, &device))) continue;
-    if (SUCCEEDED(device->Activate(kIAudioSessionManager2, CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&manager))) &&
-        SUCCEEDED(manager->GetSessionEnumerator(&sessions))) {
-      int n = 0;
-      sessions->GetCount(&n);
-      for (int i = 0; i < n; i++) {
-        IAudioSessionControl *control = nullptr;
-        IAudioSessionControl2 *control2 = nullptr;
-        DWORD owner = 0;
-        if (SUCCEEDED(sessions->GetSession(i, &control)) &&
-            SUCCEEDED(control->QueryInterface(kIAudioSessionControl2, reinterpret_cast<void **>(&control2))) &&
-            SUCCEEDED(control2->GetProcessId(&owner)) && tree.count(owner)) {
-          f(device, control);
-        }
-        if (control2) control2->Release();
-        if (control) control->Release();
-      }
-    }
-    if (sessions) sessions->Release();
-    if (manager) manager->Release();
-    device->Release();
-  }
-  list->Release();
-  return S_OK;
-}
-
-// sessionVolume reads (set false) or sets the master volume of every audio
-// session of the tree, on every active output device.
-static int sessionVolume(DWORD pid, bool set, float value) {
-  HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-  if (FAILED(hr)) return fail("CoInitializeEx", hr);
-  IMMDeviceEnumerator *devices = nullptr;
-  hr = CoCreateInstance(kMMDeviceEnumerator, nullptr, CLSCTX_ALL, kIMMDeviceEnumerator, reinterpret_cast<void **>(&devices));
-  if (FAILED(hr)) return fail("MMDeviceEnumerator", hr);
-  int found = 0;
-  float first = 0;
-  hr = eachSession(devices, processTree(pid), [&](IMMDevice *, IAudioSessionControl *control) {
-    ISimpleAudioVolume *volume = nullptr;
-    if (FAILED(control->QueryInterface(kISimpleAudioVolume, reinterpret_cast<void **>(&volume)))) return;
-    if (set) {
-      volume->SetMasterVolume(value, nullptr);
-    } else if (found == 0) {
-      volume->GetMasterVolume(&first);
-    }
-    found++;
-    volume->Release();
-  });
-  if (FAILED(hr)) return fail("EnumAudioEndpoints", hr);
-  devices->Release();
-  if (found == 0) {
-    fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
-    return 4;
-  }
-  if (!set) printf("%.3f\n", first);
-  return 0;
-}
+// The tree's audio sessions and their volume: eachSession and sessionVolume.
+#include "volume.h"
 
 // An output device, its kind and state: Output, kindText, stateText,
 // describe and utf8.
