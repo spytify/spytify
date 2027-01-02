@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,5 +260,152 @@ func TestARealAdBreakBecomesItsItems(t *testing.T) {
 		if bytes.Contains(bytes.ToLower(data), []byte("tunes")) {
 			t.Errorf("%s holds the player's name:\n%s", filepath.Base(f), data)
 		}
+	}
+}
+
+// videoCapture writes a capture of the player's video mode: Song named
+// with its album cover, renamed 250 ms later in place to its video, with
+// a frame of it letterboxed in a square for its cover (#1131), then the
+// video's length.
+func videoCapture(t *testing.T, dir string) (path string, album, frame []byte) {
+	t.Helper()
+	t0 := time.Date(2027, 1, 1, 20, 9, 15, 0, time.UTC)
+	at := func(msec int64) time.Time { return t0.Add(time.Duration(msec) * time.Millisecond) }
+	read := func(atMs int64, title, album string, lengthMs int64) meta.SessionLine {
+		u := at(atMs)
+		return meta.SessionLine{At: at(atMs), Kind: meta.LineRead, Status: "playing", Title: title, Artist: "Artist", Album: album,
+			PositionMs: atMs, Updated: &u, LengthMs: lengthMs, HasCover: true}
+	}
+	pic := func(name string, band int) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, 300, 300))
+		for y := range 300 {
+			for x := range 300 {
+				c := color.RGBA{0xc0, 0x40, 0, 0xff}
+				if y < band || y >= 300-band {
+					c = color.RGBA{0, 0, 0, 0xff}
+				}
+				img.Set(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, meta.CoversDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, meta.CoversDir, name), b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	album, frame = pic("album.png", 0), pic("frame.png", 66)
+	cover := func(atMs int64, title, name string, data []byte) meta.SessionLine {
+		return meta.SessionLine{At: at(atMs), Kind: meta.LineCover, Title: title, Width: 300, Height: 300, Bytes: len(data), File: meta.CoversDir + "/" + name}
+	}
+	lines := []meta.SessionLine{
+		read(0, "Song", "Album", 60000), cover(2, "Song", "album.png", album),
+		read(250, "Song (feat. B)", "Song (feat. B)", 60000), cover(252, "Song (feat. B)", "frame.png", frame),
+		read(1250, "Song (feat. B)", "Song (feat. B)", 70000),
+	}
+	var b bytes.Buffer
+	for _, l := range lines {
+		j, _ := json.Marshal(l)
+		b.Write(append(j, '\n'))
+	}
+	path = filepath.Join(dir, "media-session.jsonl")
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path, album, frame
+}
+
+// coversOf gives the cover lines of the capture a timeline plays back.
+func coversOf(t *testing.T, out, name string) []meta.SessionLine {
+	t.Helper()
+	lines, err := readCapture(filepath.Join(out, name+".capture.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var covers []meta.SessionLine
+	for _, l := range lines {
+		if l.Kind == meta.LineCover {
+			covers = append(covers, l)
+		}
+	}
+	return covers
+}
+
+// Every cover the capture kept goes with the timeline, and its line names
+// the copy: a video renamed in place shows its album cover, then its
+// frame, and its replay shows each with its read. The item's art is the
+// first.
+func TestEveryCoverOfTheCaptureIsKept(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	path, album, frame := videoCapture(t, src)
+	tlPath, err := convert(path, out, options{name: "video"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	covers := coversOf(t, out, "video")
+	if len(covers) != 2 {
+		t.Fatalf("the capture kept %d covers, want 2", len(covers))
+	}
+	for i, want := range [][]byte{album, frame} {
+		if got, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(covers[i].File))); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("cover %d, %s, is not the capture's: %v", i, covers[i].File, err)
+		}
+	}
+	var tl timeline
+	data, _ := os.ReadFile(tlPath)
+	if err := json.Unmarshal(data, &tl); err != nil {
+		t.Fatal(err)
+	}
+	if len(tl.Items) != 1 || tl.Items[0].Art != covers[0].File {
+		t.Errorf("items %+v, want Song with its album cover", tl.Items)
+	}
+	if _, err := fake.Load(tlPath); err != nil {
+		t.Errorf("the fake player does not load it: %v", err)
+	}
+}
+
+// A stand-in keeps the black bands of the real cover, whole rows or
+// columns of black at its edges, as a video's frame letterboxed in a
+// square has: the rest is grey.
+func TestAStandInKeepsTheRealCoversBlackBands(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	path, _, _ := videoCapture(t, src)
+	if _, err := convert(path, out, options{name: "video", standin: true}); err != nil {
+		t.Fatal(err)
+	}
+	covers := coversOf(t, out, "video")
+	if len(covers) != 2 || !strings.HasSuffix(covers[1].File, "-standin.png") {
+		t.Fatalf("covers %+v", covers)
+	}
+	f, err := os.Open(filepath.Join(out, filepath.FromSlash(covers[1].File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 300 || b.Dy() != 300 {
+		t.Fatalf("the stand-in is %v", b)
+	}
+	black := func(y int) bool { r, g, b, _ := img.At(150, y).RGBA(); return r == 0 && g == 0 && b == 0 }
+	for _, y := range []int{0, 65, 234, 299} {
+		if !black(y) {
+			t.Errorf("row %d of the stand-in is not black", y)
+		}
+	}
+	for _, y := range []int{66, 150, 233} {
+		if black(y) {
+			t.Errorf("row %d of the stand-in is black", y)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(out, meta.CoversDir, "frame.png")); !os.IsNotExist(err) {
+		t.Errorf("the real frame was copied: %v", err)
 	}
 }

@@ -110,6 +110,31 @@ type Item struct {
 	// empty, a track gets one of the covers in ../covers, picked from the
 	// timeline's seed; an ad gets none.
 	Art string `json:"art"`
+	// Video is the item's music video, which the player plays in its
+	// place in its video mode (media_session.video).
+	Video *Video `json:"video"`
+}
+
+// Video is an item's music video, as the player played one in its video
+// mode on 2027-01-01, a setting of its own: its media session names the
+// video, whose title and album may differ from the track's (a single's
+// name for its album), with a frame of it letterboxed in a square for its
+// cover (#1131), and its sound is the video's: the track, with the video's
+// own sound before it and after it.
+type Video struct {
+	// Title and Album name the video; empty, as the track.
+	Title string `json:"title"`
+	Album string `json:"album"`
+	// Art is its cover, relative to the timeline; empty, the track's.
+	Art string `json:"art"`
+	// LengthMs is the video's length: IntroMs of its own sound, the
+	// track's, then its own sound to its end.
+	LengthMs int64 `json:"length_ms"`
+	IntroMs  int64 `json:"intro_ms"`
+	// TrackFirstMs names the track, with its album, cover and length,
+	// this long before the video: the player did for 2 of the 7 videos it
+	// played, 95 to 227 ms before.
+	TrackFirstMs int64 `json:"track_first_ms"`
 }
 
 // Start puts the player AtMs into item Item when a session begins, playing,
@@ -247,8 +272,51 @@ func (tl *Timeline) validate() error {
 		if len(it.Artists) == 0 && it.Artist != "" {
 			it.Artists = []string{it.Artist}
 		}
+		if v := it.Video; v != nil {
+			if v.Title == "" {
+				v.Title = it.Title
+			}
+			if v.Album == "" {
+				v.Album = it.Album
+			}
+			switch {
+			case v.Art == "":
+				v.Art = it.Art
+			case !filepath.IsAbs(v.Art):
+				v.Art = filepath.Join(tl.dir, v.Art)
+			}
+			if v.IntroMs < 0 || v.TrackFirstMs < 0 {
+				return fmt.Errorf("item %d: video: a time is negative", i)
+			}
+		}
 	}
 	return tl.checkStart()
+}
+
+// video is item i's video when the player plays it in its place: in its
+// video mode; nil otherwise.
+func (tl *Timeline) video(i int) *Video {
+	if tl.session == nil || !tl.session.Video {
+		return nil
+	}
+	return tl.Items[i].Video
+}
+
+// soundtrack is the sound of item i's video v, whose track's audio is
+// track, in format f: its own sound, the track, then its own sound to its
+// end.
+func (tl *Timeline) soundtrack(i int, v *Video, f pcm.Format, track []byte) ([]byte, error) {
+	it := tl.Items[i]
+	intro := f.FramesFromMs(v.IntroMs)
+	outro := f.FramesFromMs(v.LengthMs) - intro - int64(len(track)/f.FrameBytes())
+	if outro < 0 {
+		return nil, fmt.Errorf("item %d: video: length_ms is shorter than intro_ms and the track", i)
+	}
+	own := func(seed int64, frames int64) []byte {
+		return pcm.Synth{Seed: seed, FadeInMs: 30, FadeOut: 30}.Render(f, frames)
+	}
+	out := append(own(-it.Seed, intro), track...)
+	return append(out, own(-it.Seed-1, outro)...), nil
 }
 
 // checkStart says whether the timeline's start is within it. A WAV item's

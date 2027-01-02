@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -109,7 +110,7 @@ func TestTheMediaSessionCaptureWritesEachChange(t *testing.T) {
 		t.Fatalf("read back = %+v", r)
 	}
 	r.Updated = want.Updated
-	if *r != want {
+	if !reflect.DeepEqual(*r, want) {
 		t.Errorf("read back = %+v, want %+v", *r, want)
 	}
 	if r := lines[2].Read(); r == nil || !r.NoTimeline || r.NoPlaybackInfo {

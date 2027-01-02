@@ -8,6 +8,7 @@ import (
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
+	"github.com/spytify/spytify/internal/tag"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -50,13 +51,17 @@ type shown struct {
 
 // newSessionSink is tl's media session, as its block says. An item that
 // stalls (stall_ms) is told as named that long before its position moves:
-// the session says 0:00 meanwhile, while the player plays zeros.
+// the session says 0:00 meanwhile, while the player plays zeros. An item
+// played as its video tells its track first (Behavior.Video).
 func newSessionSink(inner Sink, tl *Timeline) *sessionSink {
 	rep := NewReporter(*tl.session, sessionEpoch)
-	rep.holds = map[string]time.Duration{}
-	for _, it := range tl.Items {
+	rep.holds, rep.videos = map[string]time.Duration{}, map[string]videoOf{}
+	for i, it := range tl.Items {
 		if it.StallMs > 0 {
 			rep.holds[it.ID] = ms(it.StallMs)
+		}
+		if v := tl.video(i); v != nil {
+			rep.videos[it.ID] = videoOf{track: trackInfo(it), firstMs: v.TrackFirstMs}
 		}
 	}
 	return &sessionSink{
@@ -209,6 +214,13 @@ func (s *sessionSink) read(t time.Time) *meta.SessionRead {
 		Position: ms(sh.posMs), Updated: sh.updated, Length: ms(sh.lengthMs),
 		Title: sh.track.Title, Artist: strings.Join(sh.track.Artists, ", "), Album: sh.track.Album,
 		AlbumArtist: strings.Join(sh.track.AlbumArtists, ", "), TrackNumber: sh.track.TrackNumber,
+	}
+	if u := sh.track.ArtURL; u != "" {
+		// The cover it shows, as the player's session gives it.
+		r.Thumbnail = func() ([]byte, error) {
+			data, _, err := tag.FetchCover(context.Background(), nil, u)
+			return data, err
+		}
 	}
 	at := t.Sub(sessionEpoch)
 	r.NoTimeline = within(s.b.NoTimeline, at)

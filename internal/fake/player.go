@@ -107,10 +107,15 @@ func NewPlayer(tl *Timeline, realtime bool) (*Player, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.audio[i], p.formats[i] = data, f
 		if tl.Items[i].LengthMs == 0 {
 			tl.Items[i].LengthMs = f.MsFromFrames(int64(len(data) / f.FrameBytes()))
 		}
+		if v := tl.video(i); v != nil {
+			if data, err = tl.soundtrack(i, v, f, data); err != nil {
+				return nil, err
+			}
+		}
+		p.audio[i], p.formats[i] = data, f
 	}
 	if err := tl.checkStart(); err != nil {
 		return nil, err
@@ -138,9 +143,18 @@ func (p *Player) begin(st Start) {
 	p.push(0, meta.Event{Kind: meta.StatusChanged, Status: status, PositionMs: st.AtMs})
 }
 
-// Info returns the metadata the player exposes for item i.
+// Info returns the metadata the player exposes for item i: its video's,
+// when it plays that in its place.
 func (p *Player) Info(i int) meta.TrackInfo {
-	it := p.tl.Items[i]
+	t := trackInfo(p.tl.Items[i])
+	if v := p.tl.video(i); v != nil {
+		t.Title, t.Album, t.ArtURL, t.LengthMs = v.Title, v.Album, fileURL(v.Art), v.LengthMs
+	}
+	return t
+}
+
+// trackInfo is the metadata of it, the track.
+func trackInfo(it Item) meta.TrackInfo {
 	return meta.TrackInfo{
 		ID:          it.ID,
 		Title:       it.Title,
@@ -234,6 +248,13 @@ func (p *Player) scheduleItems(from int, base int64, first, restart bool, into i
 			// its audio. Its media session says 0:00 meanwhile (sessionSink).
 			n := f.FramesFromMs(it.StallMs)
 			p.spans = append(p.spans, span{format: f, frames: n, owner: i})
+			pos += n
+		}
+		if v := p.tl.video(i); v != nil && skip == 0 && !(restart && i == from) && p.tl.session.VideoStartMs > 0 {
+			// Its sound stands until the video starts: the player has no
+			// audio session meanwhile (Behavior.VideoStartMs).
+			n := f.FramesFromMs(p.tl.session.VideoStartMs)
+			p.spans = append(p.spans, span{format: f, frames: n, owner: i, noData: true})
 			pos += n
 		}
 		pauseAt := f.FramesFromMs(it.PauseAtMs)

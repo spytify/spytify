@@ -33,7 +33,8 @@ const (
 // Behavior is a timeline's "media_session" block. Its first fields are
 // played by both fake players; the others by cmd/fakeplayer alone, through
 // Windows, but for NoTimeline and NoPlaybackInfo, which only the in-recorder
-// player plays.
+// player plays. Video is played by both, but only the in-recorder player
+// tells a video's track first, and its start late.
 type Behavior struct {
 	// ReportEveryMs dates a timeline report this often, on a grid of its
 	// own that no change moves; 0 never does. The player reports every
@@ -53,6 +54,18 @@ type Behavior struct {
 	// timeline's audio, lead-in included.
 	NoTimeline     []Moment `json:"no_timeline"`
 	NoPlaybackInfo []Moment `json:"no_playback_info"`
+	// Video plays each item's music video (Item.Video) in its place, as the
+	// player's video mode did on 2027-01-01: the session names the video,
+	// maybe its track first (Video.TrackFirstMs). A video starts
+	// VideoStartMs after its item: its sound stands meanwhile, the player
+	// having no audio session, and the session dates its position at 0:00
+	// with the track's length; the video's comes when it starts (measured:
+	// 260 to 1200 ms, 10 starts). After a seek forward, the track's length
+	// is told again for VideoSeekMs (120 and 270 ms; not after the seek
+	// back, nor a restart).
+	Video        bool  `json:"video"`
+	VideoStartMs int64 `json:"video_start_ms"`
+	VideoSeekMs  int64 `json:"video_seek_ms"`
 
 	// NoSession publishes no media session: the player's media controls
 	// are off, and nothing says what it plays (#960, #976).
@@ -142,7 +155,7 @@ func parseBehavior(data []byte) (b Behavior, ok bool, err error) {
 	if !slices.Contains([]string{"", RestartObey, RestartEcho, RestartRefuse}, b.Restart) {
 		return b, true, fmt.Errorf("media_session: restart %q is none of obey, echo, refuse", b.Restart)
 	}
-	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs, b.CaptureFromMs} {
+	for _, v := range []int64{b.ReportEveryMs, b.TitleLagMs, b.TimelineLagMs, b.StatusLagMs, b.SessionLagMs, b.ResumeLagMs, b.CoverLagMs, b.CaptureFromMs, b.VideoStartMs, b.VideoSeekMs} {
 		if v < 0 {
 			return b, true, fmt.Errorf("media_session: a time is negative")
 		}
@@ -248,6 +261,20 @@ type Reporter struct {
 	// saying it plays: its stall_ms, which only the in-recorder player
 	// tells its session (sessionSink). A seek, or a pause meanwhile, ends it.
 	holds map[string]time.Duration
+	// videos are the items played as their video (Behavior.Video), by id:
+	// their track, which only the in-recorder player tells (sessionSink).
+	videos map[string]videoOf
+	// trackLengthMs is the length the timeline tells until trackUntil: a
+	// video's track's, while the video's is still to come.
+	trackLengthMs int64
+	trackUntil    time.Time
+}
+
+// videoOf is an item played as its video: its track, named firstMs before
+// the video.
+type videoOf struct {
+	track   meta.TrackInfo
+	firstMs int64
 }
 
 // NewReporter starts a reporter at start, its first dated report one
@@ -269,9 +296,19 @@ func (r *Reporter) addTimeline(at time.Time) {
 }
 
 // started tells the item t, which started at now: its title, its cover and
-// its timeline, each at its lag.
+// its timeline, each at its lag. A video's track comes first.
 func (r *Reporter) started(t meta.TrackInfo, now time.Time) {
 	title := now.Add(ms(r.b.TitleLagMs))
+	if v, ok := r.videos[t.ID]; ok {
+		if v.firstMs > 0 {
+			r.add(title, SessionReport{Kind: ReportDisplay, Track: v.track})
+			title = title.Add(ms(v.firstMs))
+		}
+		if r.truth.since.After(now) {
+			// It stands at 0:00 until the video starts.
+			r.trackLate(v.track.LengthMs, r.truth.since)
+		}
+	}
 	if cover := now.Add(ms(r.b.CoverLagMs)); cover.After(title) && t.ArtURL != "" {
 		bare := t
 		bare.ArtURL = ""
@@ -285,18 +322,26 @@ func (r *Reporter) started(t meta.TrackInfo, now time.Time) {
 
 // Heard takes an event the player made heard at now.
 func (r *Reporter) Heard(ev meta.Event, now time.Time) {
-	was := r.truth.status
+	was, from := r.truth.status, r.truth.positionMs(now)
 	r.truth.apply(ev, now)
 	switch ev.Kind {
 	case meta.TrackChanged:
+		hold := r.holds[ev.Track.ID]
+		if _, ok := r.videos[ev.Track.ID]; ok && !ev.Restart {
+			hold += ms(r.b.VideoStartMs)
+		}
 		if ev.PositionMs == 0 {
 			// Named at its start, it may stand there a while first.
-			r.truth.since = now.Add(r.holds[ev.Track.ID])
+			r.truth.since = now.Add(hold)
 		}
 		t := ev.Track
 		repeat := !ev.Restart && !t.Empty() && t.Title == r.last.Title && t.LengthMs == r.last.LengthMs
 		if !t.Empty() {
 			r.last = t
+		}
+		if !ev.Restart {
+			// Another item: a video's track is done with.
+			r.trackUntil = time.Time{}
 		}
 		switch {
 		case t.Empty():
@@ -314,6 +359,9 @@ func (r *Reporter) Heard(ev meta.Event, now time.Time) {
 		}
 	case meta.Seeked:
 		r.addTimeline(now)
+		if v, ok := r.videos[r.truth.track.ID]; ok && ev.PositionMs > from {
+			r.trackLate(v.track.LengthMs, now.Add(ms(r.b.VideoSeekMs)))
+		}
 	case meta.StatusChanged:
 		at := now
 		if was == meta.Paused && ev.Status == meta.Playing {
@@ -329,6 +377,23 @@ func (r *Reporter) Heard(ev meta.Event, now time.Time) {
 			r.add(at.Add(ms(r.b.StatusLagMs)), SessionReport{Kind: ReportStatus, Status: ev.Status})
 		}
 	}
+}
+
+// trackLate tells lengthMs, a video's track's, until the video's length
+// comes at until.
+func (r *Reporter) trackLate(lengthMs int64, until time.Time) {
+	r.trackLengthMs, r.trackUntil = lengthMs, until
+	r.addTimeline(until)
+}
+
+// timeline is where the player is at now, as a report: with the length of
+// a video's track while the video's is still to come.
+func (r *Reporter) timeline(now time.Time) SessionReport {
+	t := r.truth.timeline(now)
+	if now.Before(r.trackUntil) {
+		t.LengthMs = r.trackLengthMs
+	}
+	return t
 }
 
 // PositionMs is where the player is at now.
@@ -375,7 +440,7 @@ func (r *Reporter) Take(now time.Time) []SessionReport {
 		gridDue := !r.grid.IsZero() && !r.grid.After(now)
 		if gridDue && (i < 0 || r.grid.Before(r.queue[i].at)) {
 			if !r.grid.Before(r.timelineAt) {
-				out = append(out, r.truth.timeline(now))
+				out = append(out, r.timeline(now))
 				if r.b.StatusWithReports {
 					out = append(out, SessionReport{Kind: ReportStatus, Status: r.truth.status})
 				}
@@ -392,7 +457,7 @@ func (r *Reporter) Take(now time.Time) []SessionReport {
 		d := r.queue[i]
 		r.queue = slices.Delete(r.queue, i, i+1)
 		if d.now {
-			d.r = r.truth.timeline(now)
+			d.r = r.timeline(now)
 		}
 		out = append(out, d.r)
 	}
@@ -413,6 +478,9 @@ func Describe(b Behavior) string {
 		if f.n > 0 {
 			s = append(s, fmt.Sprintf(f.what, f.n))
 		}
+	}
+	if b.Video {
+		s = append(s, "each item's video in its place, named at once")
 	}
 	if b.StatusWithReports && b.ReportEveryMs > 0 {
 		s = append(s, "the status only with the reports")

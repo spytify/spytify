@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -17,9 +18,16 @@ import (
 // the timeline's audio, in place of the reports the fake player would tell.
 type replay struct {
 	// reads are the capture's reads, in order.
-	reads []meta.SessionLine
+	reads []replayRead
 	// from is the capture's time at the start of the timeline's audio.
 	from time.Time
+}
+
+// replayRead is a read of the capture and the cover it showed: the file of
+// the capture's last cover of its title by then, "" for none.
+type replayRead struct {
+	meta.SessionLine
+	cover string
 }
 
 // loadReplay reads the capture at path; fromMs is the time after its first
@@ -31,6 +39,8 @@ func loadReplay(path string, fromMs int64) (*replay, error) {
 	}
 	defer f.Close()
 	r := &replay{}
+	// The last cover of each title, and the last read of each title.
+	covers, last := map[string]string{}, map[string]int{}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for n := 1; sc.Scan(); n++ {
@@ -38,8 +48,25 @@ func loadReplay(path string, fromMs int64) (*replay, error) {
 		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", path, n, err)
 		}
-		if l.Kind == meta.LineRead {
-			r.reads = append(r.reads, l)
+		switch {
+		case l.Kind == meta.LineRead:
+			rr := replayRead{SessionLine: l}
+			if l.HasCover {
+				rr.cover = covers[l.Title]
+			}
+			last[l.Title] = len(r.reads)
+			r.reads = append(r.reads, rr)
+		case l.Kind == meta.LineCover && l.File != "":
+			file := filepath.Join(filepath.Dir(path), filepath.FromSlash(l.File))
+			if _, err := os.Stat(file); err != nil {
+				// A timeline's capture names the covers it has.
+				return nil, fmt.Errorf("%s:%d: %w", path, n, err)
+			}
+			covers[l.Title] = file
+			// A cover is written after the read that showed it first.
+			if i, ok := last[l.Title]; ok && r.reads[i].HasCover {
+				r.reads[i].cover = file
+			}
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -55,16 +82,21 @@ func loadReplay(path string, fromMs int64) (*replay, error) {
 
 // at is what a read of the session gives at t, a time of the stream: the
 // capture's last read by then, its dates moved to the stream's as the
-// audio is; nil before its first read, or when it had no session.
+// audio is, with the cover it showed; nil before its first read, or when it
+// had no session.
 func (r *replay) at(t time.Time) *meta.SessionRead {
 	want := r.from.Add(t.Sub(sessionEpoch))
 	i := sort.Search(len(r.reads), func(i int) bool { return r.reads[i].At.After(want) })
 	if i == 0 {
 		return nil
 	}
-	read := r.reads[i-1].Read()
+	rr := r.reads[i-1]
+	read := rr.Read()
 	if read != nil && !read.Updated.IsZero() {
 		read.Updated = sessionEpoch.Add(read.Updated.Sub(r.from))
+	}
+	if read != nil && rr.cover != "" {
+		read.Thumbnail = func() ([]byte, error) { return os.ReadFile(rr.cover) }
 	}
 	return read
 }
