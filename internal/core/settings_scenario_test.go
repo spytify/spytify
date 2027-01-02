@@ -537,6 +537,9 @@ func TestTheOutputFolderIsLetGoWhenNotRecording(t *testing.T) {
 	heldUnder(t, "after a session", s.out)
 
 	basic := loadTimeline(t, "basic")
+	// Stopped 2 s in, Midnight Ferry made a minute long is far from whole,
+	// held for Keep anyway: one nearly whole is saved by itself.
+	basic.Items[0].LengthMs = 60_000
 	live := newScenarioAt(t, basic, map[string]any{"output.dir": s.out}, true)
 	if _, err := live.core.StartSession(SessionOptions{}); err != nil {
 		t.Fatal(err)
