@@ -51,13 +51,17 @@ type shown struct {
 
 // newSessionSink is tl's media session, as its block says. An item that
 // stalls (stall_ms) is told as named that long before its position moves:
-// the session says 0:00 meanwhile, while the player plays zeros.
+// the session says 0:00 meanwhile, while the player plays zeros. An item
+// played as its video tells its track first (Behavior.Video).
 func newSessionSink(inner Sink, tl *Timeline) *sessionSink {
 	rep := NewReporter(*tl.session, sessionEpoch)
-	rep.holds = map[string]time.Duration{}
-	for _, it := range tl.Items {
+	rep.holds, rep.videos = map[string]time.Duration{}, map[string]videoOf{}
+	for i, it := range tl.Items {
 		if it.StallMs > 0 {
 			rep.holds[it.ID] = ms(it.StallMs)
+		}
+		if v := tl.video(i); v != nil {
+			rep.videos[it.ID] = videoOf{track: trackInfo(it), firstMs: v.TrackFirstMs}
 		}
 	}
 	return &sessionSink{
