@@ -1,7 +1,8 @@
 // The player's audio sessions: eachSession lists them, and sessionVolume
 // reads or sets their volume, the player's slider in the Volume Mixer, for
 // --get-volume and --set-volume. main.cpp includes this file where these
-// lines were, after what they call: fail, processTree and the interface ids.
+// lines were, after what they call: fail, processTree and the interface ids,
+// which volume_test.cpp gives sessions of its own.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 
 #include <cstdio>
 #include <set>
+#include <string>
 
 // eachSession calls f(device, session) for every audio session of the tree,
 // on every active output device.
@@ -51,9 +53,15 @@ static HRESULT eachSession(IMMDeviceEnumerator *devices, const std::set<DWORD> &
   return S_OK;
 }
 
-// sessionVolume reads (set false) or sets the master volume of every audio
-// session of the tree, on every active output device.
-static int sessionVolume(DWORD pid, bool set, float value) {
+// sessionVolume reads (set false) the master volume of the tree's first
+// audio session, or sets the master volume of every audio session of the
+// tree, on every active output device, or on the outputs named alone. It
+// prints the id of each output it set a session on, one a line: Windows
+// keeps a volume set on the player's session for the player on that output,
+// and its next session there starts from it, even once that session is
+// gone. So spytifyd gives the volume back to an output a mute left at 0, gone
+// when the mute ended, once the player plays there again (#1147).
+static int sessionVolume(DWORD pid, bool set, float value, const std::set<std::wstring> &outputs = {}) {
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(hr)) return fail("CoInitializeEx", hr);
   IMMDeviceEnumerator *devices = nullptr;
@@ -61,11 +69,19 @@ static int sessionVolume(DWORD pid, bool set, float value) {
   if (FAILED(hr)) return fail("MMDeviceEnumerator", hr);
   int found = 0;
   float first = 0;
-  hr = eachSession(devices, processTree(pid), [&](IMMDevice *, IAudioSessionControl *control) {
+  std::set<std::wstring> reached;
+  hr = eachSession(devices, processTree(pid), [&](IMMDevice *device, IAudioSessionControl *control) {
+    std::wstring output;
+    LPWSTR id = nullptr;
+    if (SUCCEEDED(device->GetId(&id))) {
+      output = id;
+      CoTaskMemFree(id);
+    }
+    if (!outputs.empty() && !outputs.count(output)) return;
     ISimpleAudioVolume *volume = nullptr;
     if (FAILED(control->QueryInterface(kISimpleAudioVolume, reinterpret_cast<void **>(&volume)))) return;
     if (set) {
-      volume->SetMasterVolume(value, nullptr);
+      if (SUCCEEDED(volume->SetMasterVolume(value, nullptr))) reached.insert(output);
     } else if (found == 0) {
       volume->GetMasterVolume(&first);
     }
@@ -79,5 +95,6 @@ static int sessionVolume(DWORD pid, bool set, float value) {
     return 4;
   }
   if (!set) printf("%.3f\n", first);
+  for (const std::wstring &output : reached) printf("%ls\n", output.c_str());
   return 0;
 }

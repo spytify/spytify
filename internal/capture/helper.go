@@ -87,6 +87,12 @@ type Helper struct {
 	waiting  bool
 	startErr string
 	stderr   lineRing
+
+	// plays, when set, is called each time the running helper says the
+	// player plays to its output: as a run starts, the player playing, and
+	// when it plays again (NewWindows). It is called as the lines are read,
+	// so a run and Close wait for it.
+	plays func()
 }
 
 func newHelper(helper string, args func(target.Target) ([]string, bool), logf func(format string, args ...any)) *Helper {
@@ -333,6 +339,9 @@ func (c *Helper) stream(ctx context.Context, args []string, t target.Target) int
 			if o, ok := outputs.line(line); ok {
 				c.output(o)
 			}
+			if c.plays != nil && playsLine(line) {
+				c.plays()
+			}
 			// Nor is the output's endpoint id: it tells this computer's
 			// device apart, and only the window's link to its Sound
 			// settings needs it.
@@ -415,6 +424,12 @@ func (c *Helper) readFrames(ctx context.Context, r io.Reader, f pcm.Format, p *o
 			c.overruns.Add(1)
 		}
 	}
+}
+
+// playsLine says whether a line is the Windows helper's "process 4242 plays
+// to its output".
+func playsLine(line string) bool {
+	return strings.HasPrefix(line, "process ") && strings.HasSuffix(line, " plays to its output")
 }
 
 // volumeLine reads a helper's "volume 0.850" line.

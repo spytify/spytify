@@ -22,9 +22,11 @@
 // changed (spytifyd looks for the player again and starts this again at
 // once), 1 otherwise.
 //
-// spytify-tap.exe --pid <pid> --get-volume | --set-volume <0..1> reads or
-// sets the volume of the process tree's audio sessions, the player's slider
-// in the Volume Mixer, and exits 4 when the tree has no session yet.
+// spytify-tap.exe --pid <pid> --get-volume | --set-volume <0..1> [--output <id>]...
+// reads or sets the volume of the process tree's audio sessions, the player's
+// slider in the Volume Mixer, on every output or on the outputs named alone.
+// Setting it, it prints the id of each output it set (volume.h). It exits 4
+// when the tree has no session there.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -50,8 +52,8 @@
 // engine.h, volume.h, output.h, source.h and wake.h, and stderr.inc,
 // follow.inc, packets.inc, hear.inc and tick.inc inside wmain and the loops,
 // hold lines of this file as they were, where they were, so the tests of
-// internal/capture (taploops_windows_test.go, tapoutput_windows_test.go)
-// run them: the helper builds from the same code.
+// internal/capture (taploops_windows_test.go, tapoutput_windows_test.go,
+// tapvolume_windows_test.go) run them: the helper builds from the same code.
 #include "engine.h"
 #include "placement.h"
 
@@ -286,6 +288,7 @@ int wmain(int argc, wchar_t **argv) {
   DWORD given = 0;
   bool badRate = false, getVolume = false, setVolume = false;
   float volume = 0;
+  std::set<std::wstring> outputs;
   for (int i = 1; i < argc; i++) {
     if (wcscmp(argv[i], L"--get-volume") == 0) {
       getVolume = true;
@@ -297,13 +300,15 @@ int wmain(int argc, wchar_t **argv) {
     } else if (i + 1 < argc && wcscmp(argv[i], L"--set-volume") == 0) {
       setVolume = true;
       volume = wcstof(argv[++i], nullptr);
+    } else if (i + 1 < argc && wcscmp(argv[i], L"--output") == 0) {
+      outputs.insert(argv[++i]);
     }
   }
   if (pid == 0 || badRate || (setVolume && (volume < 0 || volume > 1))) {
-    fprintf(stderr, "usage: spytify-tap.exe --pid <pid> [--rate <Hz>] | --get-volume | --set-volume <0..1>\n");
+    fprintf(stderr, "usage: spytify-tap.exe --pid <pid> [--rate <Hz>] | --get-volume | --set-volume <0..1> [--output <id>]...\n");
     return 2;
   }
-  if (getVolume || setVolume) return sessionVolume(pid, setVolume, volume);
+  if (getVolume || setVolume) return sessionVolume(pid, setVolume, volume, outputs);
   _setmode(_fileno(stdout), _O_BINARY);
 
   HANDLE target = OpenProcess(SYNCHRONIZE, FALSE, pid);
