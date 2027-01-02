@@ -1,8 +1,9 @@
 // Package place says where a folder is, never its path: the kind of
 // drive and its file system, the cloud that syncs it, and the user's
 // folder it is in. The bug tracker gets it, to tell an unplugged drive
-// from a cloud folder or one the system protects. Each system answers in
-// its own file.
+// from a cloud folder or one the system protects. It also says how much
+// room the folder's disk has left, for the recorder and the window app
+// alike. Each system answers in its own file.
 package place
 
 import (

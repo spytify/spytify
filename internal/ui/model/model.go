@@ -42,11 +42,13 @@ type Row struct {
 	Album    string
 	LengthMs int64
 	CoverURL string
-	// SourceRate and SourceChannels describe the captured stream, when
-	// known: track.started's source, then capture.format's once the stream
-	// was made again in another format, its take ended or not.
+	// SourceRate, SourceChannels and SourceBits describe the captured
+	// stream, when known: track.started's source, then capture.format's
+	// once the stream was made again in another format, its take ended or
+	// not.
 	SourceRate     int
 	SourceChannels int
+	SourceBits     int
 	Started        time.Time
 	Status         RowStatus
 	Reason         proto.SkipReason
@@ -254,6 +256,24 @@ type State struct {
 
 // Recording reports whether a session runs.
 func (s State) Recording() bool { return s.Session != "" && s.Session != proto.StateIdle }
+
+// Source is the row with the format captured last, the track playing's or
+// else the newest one known, with the size of its samples.
+func (s State) Source() (Row, bool) {
+	if s.Current != nil && s.Current.SourceBits > 0 {
+		return *s.Current, true
+	}
+	for _, r := range s.Rows {
+		if r.SourceBits > 0 {
+			return r, true
+		}
+	}
+	return Row{}, false
+}
+
+func (r *Row) source(a proto.AudioSource) {
+	r.SourceRate, r.SourceChannels, r.SourceBits = a.SampleRate, a.Channels, a.Bits
+}
 
 // Totals counts the session's rows.
 func (s State) Totals() Totals {
@@ -553,7 +573,7 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		s.Current = &Row{ID: e.ID, Artist: e.Artist, Title: e.Title, Album: e.Album, LengthMs: e.LengthMs,
 			CoverURL: e.CoverURL, Started: m.now(), Status: Recording}
 		if e.Source != nil {
-			s.Current.SourceRate, s.Current.SourceChannels = e.Source.SampleRate, e.Source.Channels
+			s.Current.source(*e.Source)
 		}
 		m.trackPause(s)
 	case proto.EventCaptureFormat:
@@ -562,7 +582,7 @@ func (m *Model) apply(s *State, ev proto.Event) {
 		// ended (#1120).
 		var e proto.CaptureFormatEvent
 		if ev.Decode(&e) == nil && s.Current != nil {
-			s.Current.SourceRate, s.Current.SourceChannels = e.Source.SampleRate, e.Source.Channels
+			s.Current.source(e.Source)
 		}
 	case proto.EventTrackFinished:
 		var e proto.TrackFinishedEvent

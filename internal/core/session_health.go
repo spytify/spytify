@@ -11,6 +11,7 @@ import (
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/pcm"
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -38,7 +39,7 @@ const (
 )
 
 // diskFree reports the free space of a folder's disk; tests replace it.
-var diskFree = freeBytes
+var diskFree = place.FreeBytes
 
 // playerHeardCheck is the check that the capture did not hear only silence
 // while the player played, until it heard sound again; silent is what was
@@ -251,7 +252,7 @@ func (s *Session) checkQuality(f pcm.Format) {
 	case low:
 		msg := fmt.Sprintf("the capture is %s: tracks will sound like a phone call", f)
 		s.deps.log.Errorf("%s", msg)
-		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: msg, Source: &proto.AudioSource{SampleRate: f.Rate, Channels: f.Channels}})
+		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: msg, Source: new(audioSource(f))})
 	case s.lowFormat:
 		s.deps.log.Infof("the capture is %s, fit for music again", f)
 		s.deps.emit(proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality})

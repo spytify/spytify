@@ -22,6 +22,7 @@ import (
 
 	"github.com/spytify/spytify/internal/core/naming"
 	"github.com/spytify/spytify/internal/encode"
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/target"
 	"github.com/spytify/spytify/internal/ui/lang"
@@ -53,6 +54,10 @@ type settingsScreen struct {
 	// closing quits with it on (App.trayNote).
 	trayNote *widget.RichText
 	tray     *settings.Def
+	// keepNote is Keep anyway's note, which says the room the output
+	// folder's disk has for takes once a format was captured
+	// (keepableNote).
+	keepNote *widget.RichText
 	player   *playerCard
 	// advanced remembers which Advanced parts the user opened.
 	advanced  map[string]*fold
@@ -419,6 +424,10 @@ func (s *settingsScreen) newField(d *settings.Def) *field {
 		s.tray, s.trayNote = d, settingNote(words.Note)
 		under = s.trayNote
 	}
+	if key == settings.RecorderKeepableTakes.String() {
+		s.keepNote = settingNote(words.Note)
+		under = s.keepNote
+	}
 	f.row = settingRow(words.Label, control, under)
 	return f
 }
@@ -545,7 +554,32 @@ func (s *settingsScreen) render(st model.State) {
 		note = model.SettingWords(*s.tray).Note
 	}
 	setCaption(s.trayNote, note)
+	setCaption(s.keepNote, keepableNote(st))
 	s.player.render(st)
+}
+
+// diskFree reports the free space of a folder's disk; tests replace it.
+var diskFree = place.FreeBytes
+
+// keepableNote is Keep anyway's note. Once a format was captured, it says
+// how long the takes held can play in all, at that format, before the
+// output folder's disk is left with only the room the recording needs,
+// where the oldest goes first; before, it says how the takes wait.
+func keepableNote(st model.State) string {
+	dir, _ := st.Settings[settings.OutputDir.String()].(string)
+	free, ok := diskFree(settings.ExpandHome(dir))
+	r, known := st.Source()
+	if !ok || !known {
+		return lang.SettingTexts[settings.RecorderKeepableTakes.String()].Note
+	}
+	perSecond := int64(r.SourceRate * r.SourceChannels * r.SourceBits / 8)
+	left := max(free-place.MinFreeBytes, 0) / perSecond
+	room := fmt.Sprintf(lang.RoomHours, left/3600)
+	if left < 3600 {
+		room = fmt.Sprintf(lang.MinutesLeft, left/60)
+	}
+	parts := sourceParts(r.SourceRate, r.SourceChannels)
+	return fmt.Sprintf(lang.KeepableRoom, fmtBytes(free), room, parts[0]+" "+strings.ToLower(parts[1]), fmtBytes(place.MinFreeBytes))
 }
 
 // enable turns a setting's input on or off.

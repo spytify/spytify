@@ -10,7 +10,7 @@
        0ms  take t-pre "A" start=0(0ms) length=44100(1000ms) ghost
        0ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 0)
        0ms  > audio square at -12 dBFS, 13920(290ms)
-      10ms  capture.format {Source:{SampleRate:48000 Channels:2}}
+      10ms  capture.format {Source:{SampleRate:48000 Channels:2 Bits:16}}
       10ms  take t-pre "A" start=0(0ms) length=48000(1000ms) ghost format=48000/2
      290ms  > audio square 20.5 dB lower, 50(1.04ms)
   291.04ms  > audio square at -12 dBFS, 144000(3000ms)

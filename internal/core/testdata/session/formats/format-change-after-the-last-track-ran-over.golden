@@ -18,7 +18,7 @@
     3710ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
     3710ms  log debug: cut for "B" at 3501 ms (kind 1, noticed at 3500 ms, window 3200..3801 ms)
     3710ms  started t-002 "B" artist="Artist" album="Album" length=3000ms cut=boundary/length offset=1ms source=44100/2
-    3710ms  capture.format {Source:{SampleRate:48000 Channels:2}}
+    3710ms  capture.format {Source:{SampleRate:48000 Channels:2 Bits:16}}
     3710ms  log debug: "B" starts at its first sound, 0 ms
     3710ms  take t-002 "B" start=13(0.27ms) origin=0(0ms) length=144000(3000ms) format=48000/2
     6700ms  > player TrackChanged "C" id=/x/c length=3000ms pos=0 (ring at 144000)

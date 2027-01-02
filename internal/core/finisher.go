@@ -130,7 +130,7 @@ type finisher struct {
 	advance func(next int64)
 	full    func()
 	lost    func()
-	// keep holds the last take cut short or in low quality, for
+	// keep holds the last takes cut short or in low quality, for
 	// track.keep.
 	keep *keeper
 }
@@ -989,14 +989,10 @@ func (f *finisher) save(t *take) {
 	if t.o.Prefix == settings.PrefixCounter && f.advance != nil {
 		f.advance(t.counter + 1)
 	}
-	if !t.keep {
-		// A partial file does not make the whole track a duplicate, nor
-		// does a flawed one.
-		if !t.flawed() {
-			f.records.saved(t.v.Path(settings.OutputDir), t.info, t.final)
-		}
-		// The take held for track.keep goes once the next track is saved.
-		f.keep.drop()
+	// A partial file does not make the whole track a duplicate, nor does a
+	// flawed one.
+	if !t.keep && !t.flawed() {
+		f.records.saved(t.v.Path(settings.OutputDir), t.info, t.final)
 	}
 	t.timings.TotalMs = msSince(t.began)
 	f.log.Infof("saved %s", t.final)

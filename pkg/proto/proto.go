@@ -333,6 +333,8 @@ type TrackCut struct {
 type AudioSource struct {
 	SampleRate int `json:"sample_rate"`
 	Channels   int `json:"channels"`
+	// Bits is the size of a sample, as the take's temp WAV holds it.
+	Bits int `json:"bits,omitempty"`
 }
 
 // CaptureFormatEvent says the capture's stream was made again in another
@@ -401,9 +403,11 @@ type TrackSkippedEvent struct {
 }
 
 // TrackKeepableEvent says whether a skipped take can still be saved with
-// track.keep. Only the last take cut short, stopped, moved along its track
-// bar or recorded in low quality can: its audio is let go once another
-// track is saved.
+// track.keep. The last takes cut short, stopped, moved along their track
+// bar or recorded in low quality can, as many as recorder.keepable_takes
+// says and the output folder's disk has room for: the oldest take's audio
+// is let go once one more is held, or once the disk has less free than the
+// recording needs.
 type TrackKeepableEvent struct {
 	ID       string `json:"id"`
 	Keepable bool   `json:"keepable"`

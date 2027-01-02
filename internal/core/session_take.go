@@ -13,6 +13,7 @@ import (
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
 	"github.com/spytify/spytify/internal/pcm"
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -320,7 +321,10 @@ func (s *Session) classify(seg *segment) {
 		}
 	}
 	if seg.reason == "" && !seg.ghost && !seg.provisional {
-		if free, ok := diskFree(v.Path(settings.OutputDir)); ok && free < minFreeBytes {
+		// The takes held for Keep anyway give the recording its room
+		// back first: the disk is full only once none is left.
+		s.deps.fin.keep.fit()
+		if free, ok := diskFree(v.Path(settings.OutputDir)); ok && free < place.MinFreeBytes {
 			s.reportDiskFull(free)
 			seg.reason = proto.SkipIncomplete
 			return
@@ -412,7 +416,7 @@ func (s *Session) outOfRoom(err error) bool {
 		return false
 	}
 	var free int64
-	if left, ok := diskFree(s.deps.values().Path(settings.OutputDir)); ok && left < minFreeBytes {
+	if left, ok := diskFree(s.deps.values().Path(settings.OutputDir)); ok && left < place.MinFreeBytes {
 		free = left
 	}
 	s.reportDiskFull(free)
@@ -484,7 +488,7 @@ func (s *Session) announce(seg *segment) {
 	seg.announced = true
 	ev := proto.TrackStartedEvent{Track: trackOf(seg), Cut: seg.cut}
 	if seg.format.Valid() {
-		ev.Source = &proto.AudioSource{SampleRate: seg.format.Rate, Channels: seg.format.Channels}
+		ev.Source = new(audioSource(seg.format))
 	}
 	s.deps.emit(proto.EventTrackStarted, ev)
 	switch seg.reason {

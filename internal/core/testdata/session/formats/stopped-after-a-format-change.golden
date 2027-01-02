@@ -14,7 +14,7 @@
     4500ms  > the stream is now s16le 48000 Hz 2ch
     4500ms  > audio music 1 at 4000ms, 48000(1000ms)
     4510ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
-    4510ms  capture.format {Source:{SampleRate:48000 Channels:2}}
+    4510ms  capture.format {Source:{SampleRate:48000 Channels:2 Bits:16}}
     4510ms  take t-001+ "A" start=0(0ms) length=192000(4000ms) provisional format=48000/2
     5500ms  > player Stopped pos=-1 (ring at 48000)
     5500ms  state waiting

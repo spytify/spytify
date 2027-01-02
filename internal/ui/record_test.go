@@ -255,7 +255,7 @@ func TestARecordRowHasTheTitleTheArtistThenTheDetails(t *testing.T) {
 	snapshot(t, a, "history-rows-narrow")
 }
 
-// The last take cut short offers Keep anyway on its row, and only it.
+// A take cut short offers Keep anyway on its row, and only it.
 func TestRecordScreenOffersKeepAnyway(t *testing.T) {
 	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
 	feedSession(t, m)
@@ -287,6 +287,28 @@ func TestRecordScreenOffersKeepAnyway(t *testing.T) {
 	a.render()
 	if contains(texts(a.win.Content()), lang.KeepAnyway) {
 		t.Error("Keep anyway stays once the take is let go")
+	}
+}
+
+// Each take the recorder holds offers Keep anyway on its own row, as it
+// holds the last recorder.keepable_takes, and one let go loses only its
+// own.
+func TestEachHeldTakeOffersKeepAnyway(t *testing.T) {
+	a, m, _ := newTestApp(t, filepath.Join(t.TempDir(), "absent.sock"))
+	feedSession(t, m)
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-004", Reason: proto.SkipIncomplete}))
+	m.Apply(event(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-005", Artist: "M83", Title: "Outro", Album: "Hurry Up, We're Dreaming", LengthMs: 247000, CoverURL: generatedCover(t, 5)}}))
+	m.Apply(event(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-005", Reason: proto.SkipSeeked}))
+	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004", Keepable: true}))
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-005", Keepable: true}))
+	offers := func(id string) bool { return offersKeepAnyway(t, a, id) }
+	if !offers("s-004") || !offers("s-005") {
+		t.Fatalf("Keep anyway on s-004 %v, on s-005 %v: want on both held takes", offers("s-004"), offers("s-005"))
+	}
+	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004"}))
+	if offers("s-004") || !offers("s-005") {
+		t.Fatalf("Keep anyway on s-004 %v, on s-005 %v once s-004 is let go: want on s-005 only", offers("s-004"), offers("s-005"))
 	}
 }
 

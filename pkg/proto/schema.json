@@ -2,6 +2,9 @@
   "$defs": {
     "AudioSource": {
       "properties": {
+        "bits": {
+          "type": "integer"
+        },
         "channels": {
           "type": "integer"
         },
