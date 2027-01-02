@@ -142,7 +142,7 @@ func New(o Options) *Core {
 	if c.find == nil {
 		c.find, c.alive = target.FindProcess, target.Running
 	}
-	c.keep = &keeper{emit: c.emit, values: c.store.Values}
+	c.keep = &keeper{emit: c.emit, values: c.store.Values, log: c.log}
 	c.endingWait = 5 * time.Second
 	SlowStep(o.Log, "ffmpeg-probe", "running ffmpeg to read its version", func() {
 		c.ffmpeg, c.ffErr = encode.Find(o.Env.FFmpeg)
@@ -861,8 +861,8 @@ func (c *Core) newFinisher() *finisher {
 // Keep saves a held take after all, as "<title> (partial)", or as
 // "<title> (low quality)" when that is why it was skipped: one of the last
 // takes cut short, stopped, moved along its track bar or recorded in low
-// quality, as many as recorder.keepable_takes says. id names it; empty
-// takes the last one held.
+// quality, as many as recorder.keepable_takes says and the disk has room
+// for. id names it; empty takes the last one held.
 //
 // Each call is logged. The protocol does not say which client asked: the
 // window app names the take of the row pressed, spytify-cli keep names one
@@ -879,7 +879,7 @@ func (c *Core) Keep(id string) error {
 	j, ok := c.keep.claim(id)
 	if !ok {
 		c.log.Infof("%s: nothing saved, no such take is held", asked)
-		return proto.Errorf(proto.CodeNotAvailable, "this take can no longer be saved: only the last takes cut short or in low quality can, as many as recorder.keepable_takes says")
+		return proto.Errorf(proto.CodeNotAvailable, "this take can no longer be saved: only the last takes cut short or in low quality can, as many as recorder.keepable_takes says and the disk has room for")
 	}
 	suffix := " (partial)"
 	if j.rejected == proto.SkipLowQuality {

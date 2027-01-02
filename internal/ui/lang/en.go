@@ -524,6 +524,15 @@ const (
 	Separator     = " · "
 )
 
+// Keep anyway's note once a format was captured: the space free where
+// takes wait, how long the takes it has room for play in all, their
+// format, then the room the recording keeps.
+const (
+	KeepableRoom = "%s free: ~%s of %s takes, %s kept for recording"
+	RoomHours    = "%d h"
+	RoomMinutes  = "%d min"
+)
+
 // The message when no graphics driver offers OpenGL, then what to do on
 // Linux or Windows; on Linux, the one when no display answers. WithError
 // adds the error that stopped it to a message.

@@ -44,7 +44,7 @@ var SettingTexts = map[string]Setting{
 	"recorder.boundary_window_ms":      {Label: "Boundary search window (ms)"},
 	"recorder.pause_fade_db":           {Label: "Pause fade threshold (dB, 0 = off)", Note: "A paused take is marked (pause fade) when the cut is this far under the music."},
 	"recorder.min_take_s":              {Label: "Shortest take to save (s, 0 = any)", Note: "Shorter partial takes wait for Keep anyway; items with no length are skipped."},
-	"recorder.keepable_takes":          {Label: "Takes Keep anyway can save", Note: "Each take waits as a WAV in the output folder until newer ones push it out."},
+	"recorder.keepable_takes":          {Label: "Takes Keep anyway can save", Note: "Takes wait as WAVs in the output folder; the oldest goes when room runs short."},
 	"recorder.session_timer":           {Label: "Stop the session after (0s = never)"},
 	"recorder.target_lufs":             {Label: "Target loudness (LUFS)"},
 	"recorder.pause_on_disk_full":      {Label: "Pause player when disk is full"},

@@ -10,7 +10,7 @@
        0ms  state recording
        0ms  take t-001 "A" start=0(0ms) length=132300(3000ms) awaiting-sound
        0ms  > audio silence, 14400(300ms)
-      10ms  capture.format {Source:{SampleRate:48000 Channels:2}}
+      10ms  capture.format {Source:{SampleRate:48000 Channels:2 Bits:16}}
       10ms  take t-001 "A" start=0(0ms) length=144000(3000ms) awaiting-sound format=48000/2
      300ms  > audio music 1 at 0ms, 144000(3000ms)
      310ms  log debug: "A" starts at its first sound, 300 ms

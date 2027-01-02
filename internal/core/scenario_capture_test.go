@@ -115,7 +115,7 @@ func TestALowQualityCaptureIsReportedOnce(t *testing.T) {
 			}
 			continue
 		}
-		want := proto.AudioSource{SampleRate: c.rate, Channels: c.channels}
+		want := proto.AudioSource{SampleRate: c.rate, Channels: c.channels, Bits: 16}
 		if len(got) != 1 || got[0].Fatal || got[0].Msg == "" || got[0].Source == nil || *got[0].Source != want {
 			t.Errorf("%d Hz, %d channels: warnings %+v, want one with the source %+v", c.rate, c.channels, got, want)
 		}
@@ -149,7 +149,7 @@ func TestTheLowQualityWarningFollowsTheCapture(t *testing.T) {
 	cancel()
 	<-done
 	got := lowQuality(rec.all())
-	if len(got) != 3 || got[0].Source == nil || *got[0].Source != (proto.AudioSource{SampleRate: 16000, Channels: 1}) || got[1].Msg != "" || got[2].Msg != got[0].Msg {
+	if len(got) != 3 || got[0].Source == nil || *got[0].Source != (proto.AudioSource{SampleRate: 16000, Channels: 1, Bits: 16}) || got[1].Msg != "" || got[2].Msg != got[0].Msg {
 		t.Fatalf("warnings %+v, want raised, withdrawn, raised", got)
 	}
 }

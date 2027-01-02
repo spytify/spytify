@@ -15,6 +15,8 @@ import (
 
 	"github.com/spytify/spytify/internal/encode"
 	"github.com/spytify/spytify/internal/fake"
+	"github.com/spytify/spytify/internal/meta"
+	"github.com/spytify/spytify/internal/place"
 	"github.com/spytify/spytify/internal/testkit"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -350,5 +352,78 @@ func TestATrackThatRecordedNothingSaysNoLength(t *testing.T) {
 		if n == 0 {
 			t.Errorf("%s: nothing skipped", c.timeline)
 		}
+	}
+}
+
+// Before each track, the takes held for Keep anyway give the recording its
+// room back, the oldest first: the disk is full, and the recording stops,
+// only once none is left to let go.
+func TestHeldTakesGiveTheRecordingItsRoomFirst(t *testing.T) {
+	old := diskFree
+	defer func() { diskFree = old }()
+	for _, c := range []struct {
+		name string
+		// fullWith is how many held takes' files keep the disk under the
+		// room the recording needs; with 0, it stays under with none.
+		fullWith int
+		let      []string
+	}{
+		{"room-back", 2, []string{"h-0", "h-1"}},
+		{"none-left", 0, []string{"h-0", "h-1", "h-2"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			diskFree = old
+			tl := loadTimeline(t, "basic")
+			s := newScenario(t, tl, nil)
+			dir := filepath.Join(s.out, ".spytify")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var files []string
+			for i := range 3 {
+				id := fmt.Sprintf("h-%d", i)
+				tmp := filepath.Join(dir, id+".wav")
+				if err := os.WriteFile(tmp, []byte("audio"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				files = append(files, tmp)
+				s.core.keep.hold(finishJob{id: id, info: meta.TrackInfo{Title: "Held " + id}, tmp: tmp, played: 1}, proto.SkipIncomplete, 1000)
+			}
+			diskFree = func(string) (int64, bool) {
+				left := 0
+				for _, f := range files {
+					if _, err := os.Stat(f); err == nil {
+						left++
+					}
+				}
+				if c.fullWith == 0 || left >= c.fullWith {
+					return place.MinFreeBytes - 100_000_000, true
+				}
+				return 10 << 30, true
+			}
+			s.run(t, tl)
+			var let []string
+			full := -1
+			for i, ev := range s.events.all() {
+				var k proto.TrackKeepableEvent
+				if ev.Method == proto.EventTrackKeepable && ev.Decode(&k) == nil && !k.Keepable {
+					if full >= 0 {
+						t.Errorf("%s let go after the disk was said full", k.ID)
+					}
+					let = append(let, k.ID)
+				}
+				var e proto.ErrorEvent
+				if ev.Method == proto.EventError && ev.Decode(&e) == nil && e.Code == proto.ErrorDiskFull && full < 0 {
+					full = i
+				}
+			}
+			saved, _ := outcome(t, s)
+			if !slices.Equal(let, c.let) {
+				t.Errorf("let go %v, want %v", let, c.let)
+			}
+			if wantFull := c.fullWith == 0; (full >= 0) != wantFull || (len(saved) == 0) != wantFull {
+				t.Errorf("disk full %v, saved %v", full >= 0, saved)
+			}
+		})
 	}
 }

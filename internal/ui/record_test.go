@@ -302,19 +302,7 @@ func TestEachHeldTakeOffersKeepAnyway(t *testing.T) {
 	m.Apply(event(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateIdle}))
 	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-004", Keepable: true}))
 	m.Apply(event(t, proto.EventTrackKeepable, proto.TrackKeepableEvent{ID: "s-005", Keepable: true}))
-	// offers reports whether the row of take id shows Keep anyway.
-	offers := func(id string) bool {
-		t.Helper()
-		a.render()
-		r := a.screens[tabRecord].(*recordScreen)
-		row := rowAt(r.list, slices.IndexFunc(r.rows, func(row model.Row) bool { return row.ID == id }))
-		if row == nil {
-			t.Fatalf("%s is not drawn", id)
-		}
-		track := row.content.(*fyne.Container).Objects[0].(*fyne.Container)
-		keep := track.Objects[2].(*fyne.Container).Objects[1].(*fyne.Container)
-		return keep.Visible() && keep.Objects[0].(*rowButton).Text == lang.KeepAnyway
-	}
+	offers := func(id string) bool { return offersKeepAnyway(t, a, id) }
 	if !offers("s-004") || !offers("s-005") {
 		t.Fatalf("Keep anyway on s-004 %v, on s-005 %v: want on both held takes", offers("s-004"), offers("s-005"))
 	}

@@ -98,7 +98,13 @@ func (s *Session) formatChange(f pcm.Format) {
 // the track playing included, which track.started announced in another:
 // the window's card says the format captured now (#1120).
 func (s *Session) sayFormat(f pcm.Format) {
-	s.deps.emit(proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: f.Rate, Channels: f.Channels}})
+	s.deps.emit(proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: audioSource(f)})
+}
+
+// audioSource is format f as clients are told it, a take's temp WAV
+// holding its samples at that size.
+func audioSource(f pcm.Format) proto.AudioSource {
+	return proto.AudioSource{SampleRate: f.Rate, Channels: f.Channels, Bits: f.Sample.Bytes() * 8}
 }
 
 // reformat replaces an empty ring with one in format f, carrying lengths
