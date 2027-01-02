@@ -1,0 +1,20 @@
+{
+  "name": "video-track-first",
+  "seed": 37,
+  "lead_in_ms": 500,
+  "tail_ms": 3000,
+  "items": [
+    {"artist": "Marlow Keys", "title": "Rain on the Pier", "album": "Low Tide", "track_number": 3, "length_ms": 20000},
+    {"artist": "Juno Vale", "title": "Paper Lanterns", "album": "Osterhaze", "track_number": 5, "length_ms": 30000,
+     "video": {"title": "Paper Lanterns (feat. Harbor Kite)", "album": "Paper Lanterns (feat. Harbor Kite)", "length_ms": 40000, "intro_ms": 4000, "track_first_ms": 250}},
+    {"artist": "Marlow Keys", "title": "Low Tide", "album": "Low Tide", "track_number": 1, "length_ms": 20000}
+  ],
+  "media_session": {"video": true, "video_start_ms": 1000, "video_seek_ms": 250, "report_every_ms": 4500, "title_lag_ms": 150},
+  "takes": 3,
+  "variants": [
+    {"name": "default", "files": 3, "expect": [
+      {"item": 0, "saved": true},
+      {"item": 2, "saved": true}
+    ]}
+  ]
+}

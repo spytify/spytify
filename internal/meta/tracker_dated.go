@@ -22,10 +22,11 @@ func (k *pollTracker) noteReport(p playerPoll, info TrackInfo) {
 }
 
 // timelineAhead is a dated report of the next item's timeline come before
-// its title: the last item's title, another length, from its start. The
+// its title: the last item's title, or the one the player last reported it
+// under if it renamed it in place, another length, from its start. The
 // change waits for the title, up to titleWaitMs.
 func (k *pollTracker) timelineAhead(p playerPoll, info TrackInfo, fresh bool) bool {
-	if p.reported.IsZero() || info.Empty() || !sameItem(info, k.last) || info.LengthMs <= 0 || k.last.LengthMs <= 0 || info.LengthMs == k.last.LengthMs {
+	if p.reported.IsZero() || info.Empty() || !sameItem(info, k.last) && !sameItem(info, k.lastReportOf) || info.LengthMs <= 0 || k.last.LengthMs <= 0 || info.LengthMs == k.last.LengthMs {
 		k.ahead = time.Time{}
 		return false
 	}
@@ -38,11 +39,13 @@ func (k *pollTracker) timelineAhead(p playerPoll, info TrackInfo, fresh bool) bo
 	return true
 }
 
-// titleAhead is the next item's title come before its timeline: another
-// title with the last item's length, at a position that goes on from the
-// last item's.
+// titleAhead is another title with the last item's length, at a position
+// that goes on from the last item's. At the last item's end, it is the next
+// item's title come before its timeline (#962). Before its end, it is the
+// same item under another name: an ad the player renamed to the next
+// track's title played on to its own end, with its own length (#1132).
 func (k *pollTracker) titleAhead(info TrackInfo, pos, expected int64, dated bool) bool {
-	if !dated || info.Empty() || k.last.Empty() || sameItem(info, k.last) || info.LengthMs <= 0 || info.LengthMs != k.last.LengthMs || expected < 0 || pos < restartToMs {
+	if !dated || info.Empty() || k.last.Empty() || sameItem(info, k.last) || info.LengthMs <= 0 || info.LengthMs != k.last.LengthMs || expected < 0 || pos < 0 {
 		return false
 	}
 	d := pos - expected

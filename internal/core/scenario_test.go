@@ -241,7 +241,7 @@ func finished(t *testing.T, s *scenario, id string) proto.TrackFinishedEvent {
 }
 
 func TestScenarios(t *testing.T) {
-	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "duplicate", "control", "seek", "quiet-start", "mid-track", "stalled-ad", "same-title-ads"} {
+	for _, name := range []string{"basic", "jitter", "gapless", "ads", "format-change", "pause-resume", "duplicate", "control", "seek", "quiet-start", "mid-track", "stalled-ad", "same-title-ads", "renamed-ad", "renamed-ad-at-its-start", "renamed-track", "video-track-first"} {
 		t.Run(name, func(t *testing.T) {
 			tl := loadTimeline(t, name)
 			variants := tl.Variants

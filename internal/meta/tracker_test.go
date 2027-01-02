@@ -289,12 +289,80 @@ func TestTheTrackersRules(t *testing.T) {
 			"500 playing 1.999 A/180000 rep=200@1.499 => restart A:180000@1999",
 		}},
 
-		// The next item's title before its timeline: no length until the
-		// next report.
-		{"the next title before its timeline", with(aDated,
-			"500 playing 100.5 B/200000 rep=0@100 => track B:0@-1",
+		// Another title with the last item's length, at a position that
+		// goes on from the last item's. At the last item's end, the next
+		// item's title before its timeline: no length until the next
+		// report (#962).
+		{"the next title before its timeline, at the last item's end", []string{
+			"0 playing 197.5 A/200000 rep=0@197.5 => track A:200000@197500, Playing@197500",
+			"250 playing 197.75 A/200000 rep=0@197.5 => ",
+			"500 playing 198 B/200000 rep=0@197.5 => track B:0@-1",
+			"750 playing 198.25 B/200000 rep=0@197.5 => ",
+			"1000 playing 0.3 B/180000 rep=950@0.25 => track B:180000@300",
+		}},
+		{"another title 3 s from the last item's end: the next title", []string{
+			"0 playing 196.5 A/200000 rep=0@196.5 => track A:200000@196500, Playing@196500",
+			"250 playing 196.75 A/200000 rep=0@196.5 => ",
+			"500 playing 197 B/200000 rep=0@196.5 => track B:0@-1",
+		}},
+		// Before its end, the same item under another name, as an ad the
+		// player renamed to the next track's title (#1132): nothing is
+		// told, and the last item keeps the name told. An item of its own
+		// comes with its own timeline.
+		{"another title just over 3 s from the last item's end: a rename", []string{
+			"0 playing 196.499 A/200000 rep=0@196.499 => track A:200000@196499, Playing@196499",
+			"250 playing 196.749 A/200000 rep=0@196.499 => ",
+			"500 playing 196.999 B/200000 rep=0@196.499 => ",
+		}},
+		{"another title before the last item's end: a rename, until a timeline of its own", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
 			"750 playing 100.75 B/200000 rep=0@100 => ",
 			"1000 playing 0.3 B/180000 rep=950@0.25 => track B:180000@300",
+		)},
+		{"a renamed item keeps the name told: its cover, its pause and its reports tell nothing", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"750 playing 100.75 B/200000#b rep=0@100 => ",
+			"4500 playing 104.5 B/200000#b rep=4500@104.5 => ",
+			"5000 paused 104.5 B/200000#b rep=4500@104.5 => Paused@104500",
+			"9000 paused 104.5 B/200000#b rep=9000@104.5 => ",
+			"9250 playing 104.75 B/200000#b rep=9000@104.5 => Playing@104750",
+			"9500 playing 0.2 C/180000 rep=9450@0.15 => track C:180000@200",
+		)},
+		// Reported under its new name, the renamed item is the same one to
+		// its end, where a title that just came is the next item's.
+		{"a renamed item reported under its new name is the same one at its end", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"4500 playing 104.5 B/200000 rep=4500@104.5 => ",
+			"92500 playing 192.5 B/200000 rep=92500@192.5 => ",
+			"97500 playing 197.5 B/200000 rep=92500@192.5 => ",
+			"100250 playing 0.2 C/180000 rep=100200@0.15 => track C:180000@200",
+		)},
+		// The next item's length first, under the name the player reported
+		// the renamed item under: its title is waited for, as after the
+		// told one.
+		{"after a rename, the next length under the new name, then the told title: a restart", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"4500 playing 104.5 B/200000 rep=4500@104.5 => ",
+			"5000 playing 0.2 B/180000 rep=4950@0.15 => ",
+			"5250 playing 0.45 A/180000 rep=4950@0.15 => restart A:180000@450",
+		)},
+		{"after a rename, the next length under the new name, and no other title: that item", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"4500 playing 104.5 B/200000 rep=4500@104.5 => ",
+			"5000 playing 0.2 B/180000 rep=4950@0.15 => ",
+			"5250 playing 0.45 B/180000 rep=4950@0.15 => restart B:180000@450",
+		)},
+		{"renamed at its end before any report under the new name: the next title", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"97500 playing 197.5 B/200000 rep=0@100 => track B:0@-1",
+		)},
+		{"after a rename, the told title at another length from its start: a restart 250 ms later", with(aDated,
+			"500 playing 100.5 B/200000 rep=0@100 => ",
+			"750 playing 0.2 A/180000 rep=700@0.15 => ",
+			"1000 playing 0.45 A/180000 rep=700@0.15 => restart A:180000@450",
+		)},
+		{"another title with no position: the next title", with(aDated,
+			"500 playing - B/200000 rep=0@100 => track B:200000@-1",
 		)},
 		{"the next title, undated", with(aUndated,
 			"500 playing 100.5 B/200000 => track B:200000@100500",
@@ -323,26 +391,21 @@ func TestTheTrackersRules(t *testing.T) {
 			"250 playing - A/200000 rep=0@100 => ",
 			"500 playing 1.6 B/200000 rep=0@100 => track B:200000@1600",
 		}},
-		{"the next title after a pause at 0", []string{
+		{"another title after a pause at 0: a rename", []string{
 			"0 paused 0 A/200000 rep=0@0 => track A:200000@0, Paused@0",
 			"250 paused 0 A/200000 rep=0@0 => ",
-			"500 paused 1.6 B/200000 rep=0@0 => track B:0@-1",
+			"500 paused 1.6 B/200000 rep=0@0 => ",
 		}},
-		{"the next title under 1.5 s in", []string{
+		{"another title near the last item's start: a rename", []string{
 			"0 playing 0.75 A/200000 rep=0@0.75 => track A:200000@750, Playing@750",
 			"250 playing 1 A/200000 rep=0@0.75 => ",
-			"500 playing 1.25 B/200000 rep=0@0.75 => track B:200000@1250",
-		}},
-		{"the next title 1.5 s in", []string{
-			"0 playing 1 A/200000 rep=0@1 => track A:200000@1000, Playing@1000",
-			"250 playing 1.25 A/200000 rep=0@1 => ",
-			"500 playing 1.5 B/200000 rep=0@1 => track B:0@-1",
+			"500 playing 1.25 B/200000 rep=0@0.75 => ",
 		}},
 		{"the next title far ahead", with(aDated,
 			"500 playing 150 B/200000 rep=0@100 => track B:200000@150000",
 		)},
-		{"the next title 2 s ahead", with(aDated,
-			"500 playing 102.5 B/200000 rep=0@100 => track B:0@-1",
+		{"another title 2 s ahead: a rename", with(aDated,
+			"500 playing 102.5 B/200000 rep=0@100 => ",
 		)},
 		{"the next title 2.001 s ahead", with(aDated,
 			"500 playing 102.501 B/200000 rep=0@100 => track B:200000@102501",
@@ -350,8 +413,8 @@ func TestTheTrackersRules(t *testing.T) {
 		{"the next title far behind", with(aDated,
 			"500 playing 50 B/200000 rep=0@100 => track B:200000@50000",
 		)},
-		{"the next title 2 s behind", with(aDated,
-			"500 playing 98.5 B/200000 rep=0@100 => track B:0@-1",
+		{"another title 2 s behind: a rename", with(aDated,
+			"500 playing 98.5 B/200000 rep=0@100 => ",
 		)},
 		{"the next title 2.001 s behind", with(aDated,
 			"500 playing 98.499 B/200000 rep=0@100 => track B:200000@98499",

@@ -150,9 +150,13 @@ func (k *pollTracker) next(p playerPoll) []Event {
 			k.ahead, k.last = time.Time{}, info
 			out = append(out, Event{Kind: TrackChanged, Track: info, PositionMs: pos, Restart: restart})
 		}
+	} else if ahead := k.titleAhead(info, pos, k.expected(p), dated); ahead && (pos < info.LengthMs-endResetMs || sameItem(info, k.lastReportOf)) {
+		// Renamed before its end, or reported under its new name: the
+		// same item plays on under another name. No item is told, and
+		// the last one keeps the name told, the recorder's.
 	} else if !equalInfo(info, k.last) {
 		evPos := pos
-		if k.titleAhead(info, pos, k.expected(p), dated) {
+		if ahead {
 			k.staleAt, info.LengthMs, evPos = p.reported, 0, -1
 		}
 		k.last = info

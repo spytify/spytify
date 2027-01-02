@@ -209,7 +209,9 @@ func watchVideo(t *testing.T, path string) *watchSink {
 // the Windows watch read the real one: the track first, with its album
 // cover, then the video and its frame, with the track's length until the
 // video starts, then the video's length, and the track's again for a
-// moment after a seek forward. The same timeline out of the video mode
+// moment after a seek forward. The video under the track's length is the
+// track renamed in place, which the watch does not name (#1132): it names
+// the video with its own length. The same timeline out of the video mode
 // names the track alone.
 func TestTheWatchReadsAVideoAsThePlayersVideoModeTellsIt(t *testing.T) {
 	path, album, frame := videoTimeline(t, true, true)
@@ -217,7 +219,6 @@ func TestTheWatchReadsAVideoAsThePlayersVideoModeTellsIt(t *testing.T) {
 	want := []named{
 		{title: "First", album: "Album", lengthMs: 3000, cover: album},
 		{title: "Song", album: "Album", lengthMs: 4000, cover: album},
-		{title: "Song (feat. B)", album: "Song (feat. B)", lengthMs: 4000, cover: frame},
 		{title: "Song (feat. B)", album: "Song (feat. B)", lengthMs: 7000, cover: frame},
 		{title: "Song (feat. B)", album: "Song (feat. B)", lengthMs: 4000, cover: frame},
 		{title: "Song (feat. B)", album: "Song (feat. B)", lengthMs: 7000, cover: frame},
