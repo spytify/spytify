@@ -576,7 +576,7 @@ func keepableNote(st model.State) string {
 	left := max(free-place.MinFreeBytes, 0) / perSecond
 	room := fmt.Sprintf(lang.RoomHours, left/3600)
 	if left < 3600 {
-		room = fmt.Sprintf(lang.RoomMinutes, left/60)
+		room = fmt.Sprintf(lang.MinutesLeft, left/60)
 	}
 	parts := sourceParts(r.SourceRate, r.SourceChannels)
 	return fmt.Sprintf(lang.KeepableRoom, fmtBytes(free), room, parts[0]+" "+strings.ToLower(parts[1]), fmtBytes(place.MinFreeBytes))
