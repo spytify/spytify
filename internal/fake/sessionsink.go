@@ -8,6 +8,7 @@ import (
 
 	"github.com/spytify/spytify/internal/capture"
 	"github.com/spytify/spytify/internal/meta"
+	"github.com/spytify/spytify/internal/tag"
 	"github.com/spytify/spytify/pkg/proto"
 )
 
@@ -209,6 +210,13 @@ func (s *sessionSink) read(t time.Time) *meta.SessionRead {
 		Position: ms(sh.posMs), Updated: sh.updated, Length: ms(sh.lengthMs),
 		Title: sh.track.Title, Artist: strings.Join(sh.track.Artists, ", "), Album: sh.track.Album,
 		AlbumArtist: strings.Join(sh.track.AlbumArtists, ", "), TrackNumber: sh.track.TrackNumber,
+	}
+	if u := sh.track.ArtURL; u != "" {
+		// The cover it shows, as the player's session gives it.
+		r.Thumbnail = func() ([]byte, error) {
+			data, _, err := tag.FetchCover(context.Background(), nil, u)
+			return data, err
+		}
 	}
 	at := t.Sub(sessionEpoch)
 	r.NoTimeline = within(s.b.NoTimeline, at)

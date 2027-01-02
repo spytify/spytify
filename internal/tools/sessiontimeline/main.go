@@ -15,11 +15,14 @@
 // the name that came: Windows may give a track's length before its title.
 // The files hold no player name: the session's app is left out, and the
 // name it ends with is "Player" wherever the player wrote it, as the artist
-// of its ads. Each item's
-// art is the cover the player gave for it, copied from the capture's covers
-// folder; with -standin-covers, a plain picture of the same size and format
-// in its place, for a timeline to commit: a real cover is someone's
-// artwork, and an ad's shows the player's own name. Times are RFC 3339, as
+// of its ads. Every cover the capture kept is copied from its covers
+// folder, and its line names the copy: the replay shows each read the cover
+// the player gave then, and each item's art is the first cover of its
+// title. With -standin-covers, each is a plain picture of the same size and
+// format in its place, for a timeline to commit: a real cover is someone's
+// artwork, and an ad's shows the player's own name. A stand-in keeps the
+// black bands of a picture that has some, as the frame of a music video
+// the player shows in its video mode. Times are RFC 3339, as
 // the capture writes them. The items' kinds, and what the recorder should
 // save (expect), are left to the person who writes the test.
 package main
@@ -39,6 +42,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -148,6 +152,8 @@ func convert(capturePath, out string, o options) (string, error) {
 	maskPlayer(lines)
 	var reads []meta.SessionLine
 	var kept []meta.SessionLine
+	// before is the last cover of each title before -from.
+	before := map[string]meta.SessionLine{}
 	for _, l := range lines {
 		if !o.to.IsZero() && l.At.After(o.to) {
 			continue
@@ -155,6 +161,9 @@ func convert(capturePath, out string, o options) (string, error) {
 		// A read before -from is kept: it is what the session says when
 		// the timeline starts.
 		if !o.from.IsZero() && l.At.Before(o.from) && l.Kind != meta.LineRead {
+			if l.Kind == meta.LineCover {
+				before[l.Title] = l
+			}
 			continue
 		}
 		kept = append(kept, l)
@@ -172,6 +181,11 @@ func convert(capturePath, out string, o options) (string, error) {
 			drop := reads[:i-1]
 			reads = reads[i-1:]
 			kept = without(kept, drop)
+		}
+		// The read the timeline starts with shows its cover: the last one
+		// before, written after it as the capture writes one.
+		if c, ok := before[reads[0].Title]; ok && reads[0].At.Before(o.from) && reads[0].HasCover {
+			kept = slices.Insert(kept, 1, c)
 		}
 	}
 	first := reads[0].At
@@ -194,6 +208,9 @@ func convert(capturePath, out string, o options) (string, error) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return "", err
 	}
+	if err := copyCovers(kept, filepath.Dir(capturePath), out, o.standin); err != nil {
+		return "", err
+	}
 	for i := range items {
 		it := &items[i]
 		it.ID = fmt.Sprintf("item%d", i+1)
@@ -205,11 +222,7 @@ func convert(capturePath, out string, o options) (string, error) {
 		if it.SeekAtMs >= it.LengthMs {
 			it.SeekAtMs, it.SeekToMs = 0, 0
 		}
-		art, err := coverOf(kept, it, filepath.Dir(capturePath), out, o.standin)
-		if err != nil {
-			return "", err
-		}
-		it.Art = art
+		it.Art = coverOf(kept, it)
 	}
 	tl.Items = items
 
@@ -317,38 +330,55 @@ func maskPlayer(lines []meta.SessionLine) {
 	}
 }
 
-// coverOf is the art of it: the cover the player gave for its title while
-// it played, copied to out, or "none".
-func coverOf(lines []meta.SessionLine, it *item, captureDir, out string, standin bool) (string, error) {
-	for _, l := range lines {
-		if l.Kind != meta.LineCover || l.File == "" || l.Title != it.Title || l.At.Before(it.begin) {
+// copyCovers copies each cover of lines from captureDir to out, or its
+// stand-in, and points its line at the copy.
+func copyCovers(lines []meta.SessionLine, captureDir, out string, standin bool) error {
+	for i, l := range lines {
+		if l.Kind != meta.LineCover || l.File == "" {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(captureDir, filepath.FromSlash(l.File)))
 		if err != nil {
-			return "", fmt.Errorf("the cover of %q: %w", it.Title, err)
+			return fmt.Errorf("the cover of %q: %w", l.Title, err)
 		}
 		name := l.File
 		if standin {
 			ext := filepath.Ext(l.File)
-			if data, err = standinCover(l.Width, l.Height, ext); err != nil {
-				return "", err
+			if data, err = standinCover(data, l.Width, l.Height, ext); err != nil {
+				return err
 			}
 			name = strings.TrimSuffix(l.File, ext) + "-standin" + ext
 		}
 		dst := filepath.Join(out, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return "", err
+			return err
 		}
-		return name, os.WriteFile(dst, data, 0o644)
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+		lines[i].File = name
 	}
-	return "none", nil
+	return nil
 }
 
-// standinCover is a plain grey picture of w×h, in the format ext names.
-func standinCover(w, h int, ext string) ([]byte, error) {
+// coverOf is the art of it: the first cover the player gave for its title
+// while it played, or "none".
+func coverOf(lines []meta.SessionLine, it *item) string {
+	for _, l := range lines {
+		if l.Kind == meta.LineCover && l.File != "" && l.Title == it.Title && !l.At.Before(it.begin) {
+			return l.File
+		}
+	}
+	return "none"
+}
+
+// standinCover is a plain grey picture of w×h in the format ext names, in
+// place of the cover real: black where real has a black band along an edge,
+// whole rows or columns of it, grey elsewhere.
+func standinCover(real []byte, w, h int, ext string) ([]byte, error) {
 	img := image.NewRGBA(image.Rect(0, 0, max(w, 1), max(h, 1)))
-	draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{0x80, 0x80, 0x80, 0xff}}, image.Point{}, draw.Src)
+	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.Draw(img, inside(real, img.Bounds()), &image.Uniform{color.RGBA{0x80, 0x80, 0x80, 0xff}}, image.Point{}, draw.Src)
 	var b bytes.Buffer
 	var err error
 	if ext == ".png" {
@@ -357,6 +387,57 @@ func standinCover(w, h int, ext string) ([]byte, error) {
 		err = jpeg.Encode(&b, img, nil)
 	}
 	return b.Bytes(), err
+}
+
+// inside is the part of real's picture within its black bands, in the
+// bounds of the stand-in: all of them when real has none, or cannot be read.
+func inside(real []byte, r image.Rectangle) image.Rectangle {
+	img, _, err := image.Decode(bytes.NewReader(real))
+	if err != nil {
+		return r
+	}
+	b := img.Bounds()
+	dark := func(x, y int) bool {
+		cr, cg, cb, _ := img.At(x, y).RGBA()
+		return cr < 0x1800 && cg < 0x1800 && cb < 0x1800
+	}
+	row := func(y int) bool {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if !dark(x, y) {
+				return false
+			}
+		}
+		return true
+	}
+	col := func(x int) bool {
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			if !dark(x, y) {
+				return false
+			}
+		}
+		return true
+	}
+	in := b
+	for in.Min.Y < in.Max.Y && row(in.Min.Y) {
+		in.Min.Y++
+	}
+	for in.Max.Y > in.Min.Y && row(in.Max.Y-1) {
+		in.Max.Y--
+	}
+	for in.Min.X < in.Max.X && col(in.Min.X) {
+		in.Min.X++
+	}
+	for in.Max.X > in.Min.X && col(in.Max.X-1) {
+		in.Max.X--
+	}
+	if in.Empty() {
+		// A picture all black has no band: it is one.
+		return r
+	}
+	// In the stand-in's size, which is the real one's.
+	scale := func(v, from, to int) int { return v * to / max(from, 1) }
+	return image.Rect(scale(in.Min.X-b.Min.X, b.Dx(), r.Dx()), scale(in.Min.Y-b.Min.Y, b.Dy(), r.Dy()),
+		scale(in.Max.X-b.Min.X, b.Dx(), r.Dx()), scale(in.Max.Y-b.Min.Y, b.Dy(), r.Dy()))
 }
 
 func readCapture(path string) ([]meta.SessionLine, error) {

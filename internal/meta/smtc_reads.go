@@ -20,6 +20,8 @@ type SessionRead struct {
 
 	Title, Artist, Album, AlbumArtist string
 	TrackNumber                       int
+	// Thumbnail reads the cover the session shows; nil when it has none.
+	Thumbnail func() ([]byte, error)
 
 	// NoTimeline and NoPlaybackInfo are a session that answers the read
 	// with nothing of the player, as Windows sometimes does (#933, #967).
@@ -79,6 +81,7 @@ func (a readAnswer) session([]string) (*smtcSession, error) {
 	s := &smtcSession{
 		App: "fakeplayer", Status: r.Status, Position: r.Position, Updated: r.Updated, Length: r.Length,
 		Title: r.Title, Artist: r.Artist, Album: r.Album, AlbumArtist: r.AlbumArtist, TrackNumber: r.TrackNumber,
+		Thumbnail: r.Thumbnail,
 	}
 	switch {
 	case r.NoTimeline:
