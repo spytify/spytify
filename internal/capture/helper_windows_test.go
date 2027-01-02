@@ -78,6 +78,7 @@ func fakeTap(mode string) int {
 			return helperExitChanged
 		}
 		os.Stderr.WriteString("spytify-tap: recording 1 at 16000 Hz, the mix rate of Headset (Hands-Free)\n")
+		os.Stderr.WriteString("spytify-tap: the output's endpoint is " + handsFreeID + "\n")
 		mode = "stream"
 	case "last-lines":
 		n := run()
@@ -299,21 +300,28 @@ func TestTheHelpersVolumeComesOutOfVolumes(t *testing.T) {
 	}
 }
 
+// handsFreeID is the endpoint id the outputs stand-in says of its headset.
+const handsFreeID = "{0.0.0.00000000}.{aaaaaaaa-0000-1111-2222-bbbbbbbbbbbb}"
+
 // The output device the helper says it records from comes out of Outputs:
 // the default output while the player has no audio session yet, then,
 // once the player plays to its own output and the helper starts again,
-// that one, which wins. Its name stays out of the lines kept for the
-// health, as before.
+// that one, which wins, with its endpoint id once said. Its name stays out
+// of the lines kept for the health, as before, and its endpoint id out of
+// those and of the log.
 func TestTheHelpersOutputComesOutOfOutputs(t *testing.T) {
 	t.Setenv("SPYTIFY_FAKE_TAP", "outputs")
 	t.Setenv("SPYTIFY_FAKE_TAP_RUNS", filepath.Join(t.TempDir(), "runs"))
-	h := newHelper(os.Args[0], standInArgs, t.Logf)
+	var logs logLines
+	h := newHelper(os.Args[0], standInArgs, logs.logf)
 	if _, err := h.Open(context.Background(), target.Target{}); err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
 	byDefault := Output{Name: "Desk Speakers", Rate: 48000, Default: true}
-	own := Output{Name: "Headset (Hands-Free)", Rate: 16000}
+	named := Output{Name: "Headset (Hands-Free)", Rate: 16000}
+	own := named
+	own.Endpoint = handsFreeID
 	kept := "recording 1 at 48000 Hz, the mix rate of a device, the default output\nthe output device of process 1 changed\nrecording 1 at 16000 Hz, the mix rate of a device"
 	var got []Output
 	deadline := time.After(10 * time.Second)
@@ -321,10 +329,15 @@ func TestTheHelpersOutputComesOutOfOutputs(t *testing.T) {
 		select {
 		case <-h.Frames():
 			if len(got) > 0 && got[len(got)-1] == own && h.Health()["capture.stderr"] == kept {
+				for _, line := range logs.after("capture: ") {
+					if strings.Contains(line, "endpoint") {
+						t.Errorf("the log says %q", line)
+					}
+				}
 				return
 			}
 		case o := <-h.Outputs():
-			if o != byDefault && o != own {
+			if o != byDefault && o != named && o != own {
 				t.Fatalf("output %+v, want %+v then %+v", o, byDefault, own)
 			}
 			got = append(got, o)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 
 	"github.com/spytify/spytify/internal/ui/lang"
@@ -41,8 +42,9 @@ func LowRate(o *proto.PlayerOutput, goos string) bool {
 }
 
 // LowRateText is the Record tab's banner for an output device that mixes
-// below LosslessRate: what it found, which the advice to use a virtual
-// device, lang.VirtualDevice, and a link to one follow.
+// below LosslessRate: what it found, which where to set the device back
+// (SoundSettings), the advice to use a virtual device, lang.VirtualDevice,
+// and a link to one follow.
 func LowRateText(o proto.PlayerOutput, player string) string {
 	return fmt.Sprintf(lang.LowRateOutput, player, o.Name, KHz(o.Rate))
 }
@@ -58,11 +60,48 @@ func Mono(o *proto.PlayerOutput, goos string) bool {
 }
 
 // MonoText is the Record tab's banner for an output device that mixes one
-// channel: what it found, which the advice to play to another output or,
-// for lossless sound, to a virtual device, lang.AnotherOutput, and a link
-// to one follow.
+// channel: what it found, which where to set the device back
+// (SoundSettings), the advice to play to another output or, for lossless
+// sound, to a virtual device, lang.AnotherOutput, and a link to one follow.
 func MonoText(o proto.PlayerOutput, player string) string {
 	return fmt.Sprintf(lang.MonoOutput, player, o.Name)
+}
+
+// Where an output's format is set: on Windows, one output's page in Sound
+// settings, by its endpoint id, or the Sound page, which lists them; on
+// macOS, Audio MIDI Setup, the only place that sets an output's rate and
+// channels.
+const (
+	soundSettings       = "ms-settings:sound"
+	soundDeviceSettings = "ms-settings:sound-properties?endpointId="
+	audioMIDISetup      = "/System/Applications/Utilities/Audio MIDI Setup.app"
+)
+
+// endpointID is a Windows output's endpoint id, as Core Audio gives it.
+// Any other text, which a recorder could say, never reaches the link.
+var endpointID = regexp.MustCompile(`^\{[0-9.]+\}\.\{[0-9A-Fa-f-]{36}\}$`)
+
+// SoundSettings is where the user sets output o back to the player's
+// quality, stereo at 48 kHz, for alert on goos: link is what the alert's
+// link to it says, and target what the shell opens, never a program. On
+// Windows, the output's page in Sound settings, or the Sound page while its
+// endpoint id is not known; on macOS, Audio MIDI Setup. None, "", for an
+// alert that is not of quality, nor on Linux, where LowRate and Mono never
+// are.
+func SoundSettings(alert OutputAlert, o proto.PlayerOutput, goos string) (link, target string) {
+	if alert != OutputLowRate && alert != OutputMono {
+		return "", ""
+	}
+	switch goos {
+	case "windows":
+		if endpointID.MatchString(o.Endpoint) {
+			return lang.SoundSettings, soundDeviceSettings + o.Endpoint
+		}
+		return lang.SoundSettings, soundSettings
+	case "darwin":
+		return lang.AudioMIDISetup, audioMIDISetup
+	}
+	return "", ""
 }
 
 // NoOutput says whether, on goos, the player plays to no output while only

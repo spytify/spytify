@@ -380,11 +380,12 @@ static void sourceCases() {
     std::string why = want("stderr", err,
                            "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                            "spytify-tap: the output is headphones, active\n"
-                           "spytify-tap: the output mixes 2 channels: recording in stereo\n");
+                           "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                           "spytify-tap: the output's endpoint is {headphones}\n");
     if (why.empty() && (rate != 44100 || s.device.id != L"{headphones}" || s.defaultAtStart != L"{speakers}"))
       why = format("rate %lu from %ls, default at start %ls; want 44100 from {headphones}, {speakers}", (unsigned long)rate,
                    s.device.id.c_str(), s.defaultAtStart.c_str());
-    report("a recording takes the mix rate of the output the player plays to, and says its kind, its state and the channels it mixes", why);
+    report("a recording takes the mix rate of the output the player plays to, and says its kind, its state, the channels it mixes and its endpoint id", why);
   }
   {
     setWorld();
@@ -396,7 +397,8 @@ static void sourceCases() {
            want("stderr", picked(0, rate, s),
                 "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                 "spytify-tap: the output is a headset, active, over USB\n"
-                "spytify-tap: the output mixes 2 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
   {
     setWorld();
@@ -407,7 +409,8 @@ static void sourceCases() {
            want("stderr", picked(0, rate, s),
                 "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                 "spytify-tap: the output is headphones, active, over Bluetooth\n"
-                "spytify-tap: the output mixes 2 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
   {
     setWorld();
@@ -420,7 +423,8 @@ static void sourceCases() {
            want("stderr", picked(0, rate, s),
                 "spytify-tap: recording 4242 at 48000 Hz, the mix rate of Desk Speakers, the default output\n"
                 "spytify-tap: the output is speakers, active, on ROOT\n"
-                "spytify-tap: the output mixes 2 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {speakers}\n"));
   }
   {
     setWorld();
@@ -432,7 +436,8 @@ static void sourceCases() {
            want("stderr", err,
                 "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                 "spytify-tap: the output is headphones, active\n"
-                "spytify-tap: the output mixes 2 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
   {
     setWorld();
@@ -444,7 +449,8 @@ static void sourceCases() {
     std::string why = want("stderr", err,
                            "spytify-tap: recording 4242 at 48000 Hz, the mix rate of Desk Speakers, the default output\n"
                            "spytify-tap: the output is speakers, active\n"
-                           "spytify-tap: the output mixes 2 channels: recording in stereo\n");
+                           "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                           "spytify-tap: the output's endpoint is {speakers}\n");
     if (why.empty() && (rate != 48000 || s.device.id != L"{speakers}"))
       why = format("rate %lu from %ls; want 48000 from {speakers}", (unsigned long)rate, s.device.id.c_str());
     report("a player with no session yet is recorded at the default output's rate", why);
@@ -458,7 +464,8 @@ static void sourceCases() {
            want("stderr", err,
                 "spytify-tap: recording 4242 at 32000 Hz, as --rate asks\n"
                 "spytify-tap: the output is headphones, active\n"
-                "spytify-tap: the output mixes 2 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 2 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
   {
     setWorld();
@@ -484,7 +491,8 @@ static void sourceCases() {
            want("stderr", picked(0, rate, s),
                 "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                 "spytify-tap: the output is a headset, active, over USB\n"
-                "spytify-tap: the output mixes 1 channel: recording in mono\n"));
+                "spytify-tap: the output mixes 1 channel: recording in mono\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
   {
     setWorld();
@@ -495,7 +503,8 @@ static void sourceCases() {
            want("stderr", picked(0, rate, s),
                 "spytify-tap: recording 4242 at 44100 Hz, the mix rate of My Headphones\n"
                 "spytify-tap: the output is headphones, active\n"
-                "spytify-tap: the output mixes 6 channels: recording in stereo\n"));
+                "spytify-tap: the output mixes 6 channels: recording in stereo\n"
+                "spytify-tap: the output's endpoint is {headphones}\n"));
   }
 
   // changed runs sourceChanged on a source picked from setWorld's world,

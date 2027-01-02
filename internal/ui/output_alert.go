@@ -58,15 +58,31 @@ func (a *App) outputCheck(s model.State) (proto.Check, bool) {
 	return model.OutputCheck(lastOutput(s), checkFails(s.Info.Checks, proto.CheckPlayerHeard), a.goos)
 }
 
-// outputSegments say found, then advice, which a link to VB-Cable's site
-// ends, in style, the link in its size.
-func (a *App) outputSegments(found, advice string, style widget.RichTextStyle) []widget.RichTextSegment {
-	return []widget.RichTextSegment{
-		&widget.TextSegment{Text: found, Style: style},
+// outputSegments say found of alert, the output o's, then, for an alert of
+// quality, a link to where o is set back to the player's quality
+// (model.SoundSettings), then advice, which a link to VB-Cable's site
+// ends, in style, the links in its size.
+func (a *App) outputSegments(alert model.OutputAlert, o proto.PlayerOutput, found, advice string, style widget.RichTextStyle) []widget.RichTextSegment {
+	segs := []widget.RichTextSegment{&widget.TextSegment{Text: found, Style: style}}
+	if link, target := model.SoundSettings(alert, o, a.goos); link != "" {
+		segs = append(segs,
+			&widget.TextSegment{Text: " " + lang.SetStereo + " ", Style: style},
+			&widget.HyperlinkSegment{Text: link, SizeName: style.SizeName, OnTapped: func() { a.openSoundSettings(target) }},
+			&widget.TextSegment{Text: " " + lang.IfItOffersIt, Style: style})
+	}
+	return append(segs,
 		&widget.TextSegment{Text: " " + advice + " ", Style: style},
 		&widget.HyperlinkSegment{Text: lang.VBCable, SizeName: style.SizeName, OnTapped: func() { a.openURL(vbCableURL) }},
-		&widget.TextSegment{Text: ".", Style: style},
-	}
+		&widget.TextSegment{Text: ".", Style: style})
+}
+
+// openSoundSettings opens target, where model.SoundSettings says an output
+// is set back to the player's quality, through the shell as a web page:
+// Windows' Settings opens its ms-settings link, macOS opens Audio MIDI
+// Setup. The step it notes names no device.
+func (a *App) openSoundSettings(target string) {
+	a.noteAction("open sound settings")
+	_ = openLink(target)
 }
 
 // newOutputDetail is Diagnostics' player output detail: a text that names
@@ -103,7 +119,7 @@ func (l *logsScreen) setOutputDetail(c proto.Check, s model.State) {
 		segs = []widget.RichTextSegment{&widget.TextSegment{Text: text, Style: style}}
 	default:
 		found, advice := model.AlertText(alert, *o, s.PlayedTo, playerName(s.Info))
-		segs = l.app.outputSegments(found, advice, style)
+		segs = l.app.outputSegments(alert, *o, found, advice, style)
 		hidden = l.app.outputAlertHidden(alert)
 	}
 	l.outputDetail.Segments = segs

@@ -92,9 +92,10 @@ func lowRateWarned(t *testing.T, m *model.Model) {
 }
 
 // On Windows and macOS, an output device below 44.1 kHz is said on the
-// Record tab by name, with a link to a virtual device's site, in place of
-// the warning of a capture in low quality. It follows the device: it goes
-// once the player plays to one at 48 kHz again.
+// Record tab by name, with a link to its sound settings and one to a
+// virtual device's site, in place of the warning of a capture in low
+// quality. It follows the device: it goes once the player plays to one at
+// 48 kHz again.
 func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 	opened := fakeBrowser(t)
 	a, m := connectedTestApp(t, defaults())
@@ -103,7 +104,8 @@ func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 	lowRateWarned(t, m)
 	a.render()
 	r := a.screens[tabRecord].(*recordScreen)
-	want := `Player audio goes through "Headset (Hands-Free)" at 16 kHz instead of 44.1 kHz. To have lossless output audio, use a virtual device like VB-Cable.`
+	want := `Player audio goes through "Headset (Hands-Free)" at 16 kHz instead of 44.1 kHz. Set it to stereo, 48 kHz, in Sound settings if it offers it. ` +
+		`To have lossless output audio, use a virtual device like VB-Cable.`
 	if !r.outputRow.Visible() || r.outputAlert.String() != want {
 		t.Fatalf("the banner shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
 	}
@@ -111,15 +113,21 @@ func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 		t.Errorf("the warning of a capture in low quality shows as well: %q", r.alert.String())
 	}
 	links := visible[*widget.Hyperlink](r.outputAlert)
-	if len(links) != 1 || links[0].Text != "VB-Cable" {
+	if len(links) != 2 || links[0].Text != lang.SoundSettings || links[1].Text != "VB-Cable" {
 		t.Fatalf("the banner's links: %d", len(links))
 	}
 	snapshot(t, a, "player-output-low-rate")
 	// A Hyperlink in a rich text spans the line: only its text is tapped.
-	h := links[0]
+	h := links[1]
 	test.TapAt(h, fyne.NewPos(h.MinSize().Width/2, h.Size().Height/2))
 	if !slices.Equal(*opened, []string{"https://vb-cable.com"}) {
 		t.Fatalf("the browser opened %q, want VB-Cable's site", *opened)
+	}
+	// The recorder said no endpoint id: the Sound page, which lists the
+	// outputs.
+	tapText(links[0])
+	if !slices.Equal(*opened, []string{"https://vb-cable.com", "ms-settings:sound"}) {
+		t.Fatalf("the shell opened %q, want Sound settings last", *opened)
 	}
 
 	m.Apply(playsTo(t, &proto.PlayerOutput{Name: "Headphones (Arctis Pro Wireless Game)", Rate: 48000}))
@@ -135,7 +143,7 @@ func TestAnOutputBelow44kHzShowsABannerWithALink(t *testing.T) {
 
 // On Linux, no banner: PipeWire already has a virtual output for the
 // player. The recorder's own warning of a capture in low quality shows, as
-// it did.
+// it did, and Diagnostics link to no sound settings.
 func TestNoBannerOnLinux(t *testing.T) {
 	a, m := connectedTestApp(t, defaults())
 	a.goos = "linux"
@@ -151,6 +159,14 @@ func TestNoBannerOnLinux(t *testing.T) {
 	}
 	if !a.device.Visible() {
 		t.Error("the bar does not say the output the recorder said")
+	}
+	if all := texts(diagnostics(t, a)); contains(all, lang.SetStereo) {
+		t.Errorf("on Linux, diagnostics offer sound settings: %q", all)
+	}
+	for _, h := range visible[*widget.Hyperlink](overlay(t, a)) {
+		if h.Text == lang.SoundSettings || h.Text == lang.AudioMIDISetup {
+			t.Errorf("on Linux, diagnostics link to %q", h.Text)
+		}
 	}
 }
 
@@ -393,20 +409,32 @@ func resizeTo(a *App, w float32) {
 }
 
 // Don't show this again ends the alert's last line when that line leaves
-// room for it, as a short one does in a wide window: the alert is no
-// taller for it.
+// room for it, as a short one does: at the width where it is shortest, the
+// alert is no taller for it.
 func TestDontShowAgainEndsAShortLastLine(t *testing.T) {
 	for name, alert := range alerts {
-		a, r := alertAt(t, alert, 1400)
+		a, r := alertAt(t, alert, 920)
+		narrowest, widest, margin := alertWidths(a, r)
+		best, freest := float32(0), float32(-1)
+		for w := narrowest; w <= widest; w += 3 {
+			alertWidth(r, w)
+			_, ink := lastLine(a, r.outputAlert)
+			at := a.fa.Driver().AbsolutePositionForObject(r.outputAlert)
+			if free := at.X + r.outputAlert.Size().Width - ink; free > freest {
+				best, freest = w, free
+			}
+		}
+		resizeTo(a, best+margin)
 		if !endsTheText(t, a, r.outputAlert, r.dontShow) {
-			t.Errorf("%s: the link is under the text's last line, %q", name, r.outputAlert.String())
+			t.Errorf("%s: at %v wide, the last line has %v left, and the link is under it, %q", name, best+margin, freest, r.outputAlert.String())
 		}
 		if h, text := r.dontShow.Position().Y+r.dontShow.Size().Height, r.outputAlert.Size().Height; h > text+1 {
 			t.Errorf("%s: the alert is %v tall for a text %v tall", name, h, text)
 		}
+		if name == "low rate" {
+			snapshot(t, a, "player-output-dont-show-inline")
+		}
 	}
-	a, _ := alertAt(t, alerts["low rate"], 920)
-	snapshot(t, a, "player-output-dont-show-inline")
 }
 
 // alertWidths are the widths of the alert's panel from the window's
@@ -798,10 +826,11 @@ func monoWarned(t *testing.T, m *model.Model) {
 
 // On Windows, an output that mixes one channel is said on the Record tab
 // by name: the track is recorded in mono, which the card says, and a sound
-// on one side of the stereo can be lost. The banner offers another output,
-// or a virtual device for lossless sound, with a link to VB-Cable's site,
-// in place of the warning of a capture in low quality, and goes once the
-// player plays to a stereo output.
+// on one side of the stereo can be lost. The banner offers to set it to
+// stereo in its sound settings, then another output, or a virtual device
+// for lossless sound, with a link to VB-Cable's site, in place of the
+// warning of a capture in low quality, and goes once the player plays to a
+// stereo output.
 func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	opened := fakeBrowser(t)
 	a, m := connectedTestApp(t, defaults())
@@ -810,7 +839,7 @@ func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	monoWarned(t, m)
 	a.render()
 	r := a.screens[tabRecord].(*recordScreen)
-	want := monoSaid + " Use another output device, or for lossless sound use VB-Cable."
+	want := monoSaid + " Set it to stereo, 48 kHz, in Sound settings if it offers it. Use another output device, or for lossless sound use VB-Cable."
 	if !r.outputRow.Visible() || r.outputAlert.String() != want {
 		t.Fatalf("the banner shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
 	}
@@ -822,10 +851,10 @@ func TestAMonoOutputShowsABannerInPlaceOfTheLowQualityWarning(t *testing.T) {
 	}
 	snapshot(t, a, "player-output-mono")
 	links := visible[*widget.Hyperlink](r.outputAlert)
-	if len(links) != 1 || links[0].Text != lang.VBCable {
+	if len(links) != 2 || links[0].Text != lang.SoundSettings || links[1].Text != lang.VBCable {
 		t.Fatalf("the banner's links: %d", len(links))
 	}
-	h := links[0]
+	h := links[1]
 	test.TapAt(h, fyne.NewPos(h.MinSize().Width/2, h.Size().Height/2))
 	if !slices.Equal(*opened, []string{"https://vb-cable.com"}) {
 		t.Fatalf("the browser opened %q, want VB-Cable's site", *opened)
@@ -925,5 +954,103 @@ func TestDiagnosticsSayAMonoOutput(t *testing.T) {
 	a.render()
 	if r.outputRow.Visible() || !r.alertRow.Visible() {
 		t.Errorf("on Linux, the banner shows %v, the recorder's warning %v", r.outputRow.Visible(), r.alertRow.Visible())
+	}
+}
+
+// soundSet is what the alert of an output under 44.1 kHz or in mono says
+// of Windows' Sound settings, where the output is set back to stereo at
+// 48 kHz.
+const soundSet = "Set it to stereo, 48 kHz, in Sound settings if it offers it."
+
+// chatEndpoint is an endpoint id as the Windows recorder says it.
+const chatEndpoint = "{0.0.0.00000000}.{aaaaaaaa-0000-1111-2222-bbbbbbbbbbbb}"
+
+// On Windows, an output under 44.1 kHz or in mono is said with a link to
+// its page in Sound settings, by the endpoint id the recorder said, on the
+// Record tab's banner and in Diagnostics' player output row: the user sets
+// it back to stereo at 48 kHz there, where it can be. The advice to use
+// another output or a virtual device follows, for an output that cannot,
+// as a headset in a call. The link goes to the shell as a web page does.
+func TestAnAlertOfQualityLinksToTheOutputsSoundSettings(t *testing.T) {
+	for _, c := range []struct {
+		shot   string
+		warned func(*testing.T, *model.Model)
+		output proto.PlayerOutput
+	}{
+		{"low-rate", lowRateWarned, *headset},
+		{"mono", monoWarned, *usbChat},
+	} {
+		opened := fakeBrowser(t)
+		a, m := connectedTestApp(t, defaults())
+		a.goos = "windows"
+		a.win.Resize(fyne.NewSize(920, 900))
+		feedSession(t, m)
+		c.warned(t, m)
+		m.SetInfo(windowsInfo(proto.Check{ID: proto.CheckMediaSessions, Name: "Windows media sessions", OK: true, Detail: "reads what plays through the media session API"}))
+		o := c.output
+		o.Endpoint = chatEndpoint
+		m.Apply(playsTo(t, &o))
+		a.render()
+		r := a.screens[tabRecord].(*recordScreen)
+		if !r.outputRow.Visible() || !strings.Contains(r.outputAlert.String(), soundSet) {
+			t.Fatalf("%s: the banner shows %v, saying %q", c.shot, r.outputRow.Visible(), r.outputAlert.String())
+		}
+		var links []string
+		for _, h := range visible[*widget.Hyperlink](r.outputRow) {
+			links = append(links, h.Text)
+		}
+		if !slices.Equal(links, []string{lang.SoundSettings, lang.VBCable, lang.DontShowAgain}) {
+			t.Errorf("%s: the banner's links: %q", c.shot, links)
+		}
+		snapshot(t, a, "player-output-"+c.shot+"-sound-settings")
+		page := "ms-settings:sound-properties?endpointId=" + chatEndpoint
+		tapLink(t, r.outputRow, lang.SoundSettings)
+		if !slices.Equal(*opened, []string{page}) {
+			t.Fatalf("%s: the shell opened %q, want %q", c.shot, *opened, page)
+		}
+
+		diagnostics(t, a)
+		l := a.screens[tabLogs].(*logsScreen)
+		if said := l.outputDetail.String(); !strings.Contains(said, soundSet) {
+			t.Fatalf("%s: diagnostics say %q of the output", c.shot, said)
+		}
+		snapshot(t, a, "diagnostics-player-output-"+c.shot+"-sound-settings")
+		tapLink(t, overlay(t, a), lang.SoundSettings)
+		if !slices.Equal(*opened, []string{page, page}) {
+			t.Fatalf("%s: from diagnostics, the shell opened %q, want %q twice", c.shot, *opened, page)
+		}
+		tapButton(t, overlay(t, a), lang.Close)
+	}
+}
+
+// On macOS, an output under 44.1 kHz is said with a link to Audio MIDI
+// Setup, the only place that sets an output's rate and channels, which the
+// shell opens as it opens a folder: on the banner and in Diagnostics.
+func TestAnOutputBelow44kHzOnMacLinksToAudioMIDISetup(t *testing.T) {
+	opened := fakeBrowser(t)
+	a, m := connectedTestApp(t, defaults())
+	a.goos = "darwin"
+	a.win.Resize(fyne.NewSize(920, 900))
+	feedSession(t, m)
+	m.Apply(playsTo(t, &proto.PlayerOutput{Name: macAirPods.Name, Rate: 24000, Bus: "bluetooth"}))
+	m.Apply(event(t, proto.EventError, proto.ErrorEvent{Code: proto.ErrorCaptureLowQuality, Msg: "the capture is 24000 Hz 2ch f32le: tracks will sound like a phone call",
+		Source: &proto.AudioSource{SampleRate: 24000, Channels: 2}}))
+	a.render()
+	r := a.screens[tabRecord].(*recordScreen)
+	want := `Player audio goes through "Jo's AirPods Pro" at 24 kHz instead of 44.1 kHz. Set it to stereo, 48 kHz, in Audio MIDI Setup if it offers it. ` +
+		`To have lossless output audio, use a virtual device like VB-Cable.`
+	if !r.outputRow.Visible() || r.outputAlert.String() != want {
+		t.Fatalf("the banner shows %v, saying %q; want %q", r.outputRow.Visible(), r.outputAlert.String(), want)
+	}
+	snapshot(t, a, "player-output-low-rate-audio-midi-setup-macos")
+	const app = "/System/Applications/Utilities/Audio MIDI Setup.app"
+	tapLink(t, r.outputRow, lang.AudioMIDISetup)
+	if !slices.Equal(*opened, []string{app}) {
+		t.Fatalf("the shell opened %q, want %q", *opened, app)
+	}
+	diagnostics(t, a)
+	tapLink(t, overlay(t, a), lang.AudioMIDISetup)
+	if !slices.Equal(*opened, []string{app, app}) {
+		t.Fatalf("from diagnostics, the shell opened %q, want %q twice", *opened, app)
 	}
 }
