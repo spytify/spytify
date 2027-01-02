@@ -544,6 +544,30 @@ func TestTrackStartedKeepsTheSourceFormat(t *testing.T) {
 	}
 }
 
+// Once the stream is made again in another format, the track playing is
+// captured in it: after its take ended there too short to keep, the card
+// says the new format, not the one it started in (#1120). The next track
+// says its own, and with no track playing the change is nobody's.
+func TestTheCaptureFormatFollowsTheTrackPlaying(t *testing.T) {
+	m := New()
+	m.Apply(ev(t, proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: 16000, Channels: 1}}))
+	if c := m.Snapshot().Current; c != nil {
+		t.Fatalf("a format change made a track: %+v", c)
+	}
+	m.Apply(ev(t, proto.EventSessionState, proto.SessionStateEvent{State: proto.StateRecording}))
+	m.Apply(ev(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-001", Title: "A"}, Source: &proto.AudioSource{SampleRate: 44100, Channels: 1}}))
+	m.Apply(ev(t, proto.EventCaptureFormat, proto.CaptureFormatEvent{Source: proto.AudioSource{SampleRate: 48000, Channels: 2}}))
+	m.Apply(ev(t, proto.EventTrackSkipped, proto.TrackSkippedEvent{ID: "s-001", Reason: proto.SkipIncomplete}))
+	c := m.Snapshot().Current
+	if c == nil || c.ID != "s-001" || c.Status != Skipped || c.SourceRate != 48000 || c.SourceChannels != 2 {
+		t.Fatalf("after the change, current %+v; want s-001 skipped, 48000 Hz 2 ch", c)
+	}
+	m.Apply(ev(t, proto.EventTrackStarted, proto.TrackStartedEvent{Track: proto.Track{ID: "s-002", Title: "B"}, Source: &proto.AudioSource{SampleRate: 44100, Channels: 2}}))
+	if c := m.Snapshot().Current; c == nil || c.ID != "s-002" || c.SourceRate != 44100 || c.SourceChannels != 2 {
+		t.Fatalf("the next track, current %+v; want s-002 at 44100 Hz 2 ch", c)
+	}
+}
+
 // QA found the app taking a whole core while recording: every 10 Hz level
 // event ran a full redraw. Level events reach only the level listeners.
 func TestLevelEventsDoNotRedrawTheWindow(t *testing.T) {

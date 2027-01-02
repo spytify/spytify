@@ -16,6 +16,7 @@
     3010ms  log error: the capture is s16le 16000 Hz 1ch: tracks will sound like a phone call
     3010ms  error capture_low_quality "the capture is s16le 16000 Hz 1ch: tracks will sound like a phone call" source=16000/1
     3010ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 16000 Hz 1ch
+    3010ms  capture.format {Source:{SampleRate:16000 Channels:1}}
     3010ms  log debug: "A" starts at its first sound, 0 ms
     3010ms  take t-001 "A" start=0(0ms) length=56016(3501ms) partial format=16000/1
     6500ms  > audio silence, 8000(500ms)

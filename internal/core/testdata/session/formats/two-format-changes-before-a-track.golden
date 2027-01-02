@@ -14,10 +14,12 @@
     5500ms  > the stream is now s16le 48000 Hz 2ch
     5500ms  > audio silence, 14400(300ms)
     5510ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
+    5510ms  capture.format {Source:{SampleRate:48000 Channels:2}}
     5510ms  take t-001+ "A" start=0(0ms) length=0(0ms) provisional format=48000/2
     5800ms  > the stream is now s16le 44100 Hz 2ch
     5800ms  > audio silence, 13230(300ms)
     5810ms  log info: stream format changed from s16le 48000 Hz 2ch to s16le 44100 Hz 2ch
+    5810ms  capture.format {Source:{SampleRate:44100 Channels:2}}
     5810ms  take t-001++ "A" start=0(0ms) length=207270(4700ms) provisional
     6100ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 13230)
     6100ms  started t-002 "B" artist="Artist" album="Album" length=3000ms source=44100/2

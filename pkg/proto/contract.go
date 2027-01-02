@@ -44,6 +44,7 @@ var Events = []EventSpec{
 	{EventLevel, LevelEvent{}, "10 Hz while recording"},
 	{EventSettingsChanged, SettingsValues{}, "after any successful settings.set or settings.reset"},
 	{EventTargetState, TargetStateEvent{}, "player process appears or exits, or the output device it plays to, in output, changes or is no longer known: output is known while a session records, on Windows and macOS"},
+	{EventCaptureFormat, CaptureFormatEvent{}, "the capture is in another format from now on, in source: its stream was made again, or its first audio came in another format than the one guessed. The track playing, which track.started announced in the format before, is captured in it, whether its take goes on or ended there"},
 	{EventLog, LogEvent{}, "each log line, every level"},
 	{EventError, ErrorEvent{}, "capture, encoder or disk failure, or a warning such as capture_low_quality; one without msg withdraws the warning of its code. msg says what the recorder found, in English; capture_low_quality carries the capture's format in source, disk_full the megabytes left in free_mb, player_volume_low the player's volume in percent in volume"},
 }

@@ -83,7 +83,7 @@ func TestTheContractListsEachMethodAndEventOnce(t *testing.T) {
 		seen[e.Name] = true
 	}
 	for _, name := range []string{EventSessionState, EventTrackStarted, EventTrackFinished, EventTrackSkipped, EventTrackKeepable, EventTrackEncoding,
-		EventLevel, EventSettingsChanged, EventTargetState, EventLog, EventError} {
+		EventLevel, EventSettingsChanged, EventTargetState, EventCaptureFormat, EventLog, EventError} {
 		if !seen[name] {
 			t.Errorf("event %s is missing from Events", name)
 		}

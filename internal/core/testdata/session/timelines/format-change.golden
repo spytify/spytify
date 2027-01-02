@@ -14,6 +14,7 @@
      510ms  state recording
      510ms  take t-001 "Northern Lights - Live at the Harbor Hall" start=22063(500.29ms) length=264600(6000ms)
     6510ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
+    6510ms  capture.format {Source:{SampleRate:48000 Channels:2}}
     6510ms  take t-001+ "Northern Lights - Live at the Harbor Hall" start=0(0ms) length=0(0ms) provisional format=48000/2
     8400ms  > player TrackChanged "Episode 12: The Sound of Rain" id=/com/fake/episode/2 length=7000ms pos=0 (ring at 91200)
     8400ms  started t-002 "Episode 12: The Sound of Rain" artist="Morning Wire" album="Morning Wire" length=7000ms source=48000/2 cover

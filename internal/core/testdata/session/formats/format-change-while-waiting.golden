@@ -8,6 +8,7 @@
      300ms  > the stream is now s16le 48000 Hz 2ch
      300ms  > audio silence, 14400(300ms)
      310ms  log info: stream format changed from s16le 44100 Hz 2ch to s16le 48000 Hz 2ch
+     310ms  capture.format {Source:{SampleRate:48000 Channels:2}}
      600ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 14400)
      600ms  > audio silence, 9600(200ms)
      800ms  > audio music 2 at 0ms, 144000(3000ms)
