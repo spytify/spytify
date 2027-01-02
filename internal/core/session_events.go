@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/spytify/spytify/internal/meta"
+	"github.com/spytify/spytify/internal/settings"
 	"github.com/spytify/spytify/internal/tag"
 	"github.com/spytify/spytify/pkg/proto"
 )
@@ -269,6 +270,15 @@ func (s *Session) onTrack(info meta.TrackInfo, at int64, restart bool) {
 	// the last one is not this one's.
 	s.trackStarted, s.trackHeard = time.Now(), false
 	s.pend = s.plan(s.ring, s.cur, info, at, restart, s.status == meta.Paused)
+	// An ad is muted as the player names it, as Spytify 1 did: its cut is
+	// made now, with the audio heard so far, and the ad's take that starts
+	// there mutes the player. Left to its window, the cut would come up to
+	// 1.3 s later, the ad heard meanwhile (#1135). It comes before the
+	// volume goes to 0, as the capture records the player's zeros.
+	if v := s.deps.values(); v.Bool(settings.RecorderMuteAds) && isAd(info, v) {
+		s.deps.log.Debugf("%q is an ad, named at %d ms", info.Title, s.ring.Format().MsFromFrames(at))
+		s.tryResolve(true)
+	}
 }
 
 func (s *Session) onStatus(st meta.Status, positionMs, at int64, first bool) {

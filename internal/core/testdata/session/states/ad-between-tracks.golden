@@ -16,14 +16,15 @@
     1500ms  > audio music 1 at 1000ms, 88200(2000ms)
     3500ms  > audio silence, 13230(300ms)
     3800ms  > player TrackChanged "Sponsored" id=/x/ad/1 length=3000ms pos=0 (ring at 167580)
+    3800ms  log debug: "Sponsored" is an ad, named at 3800 ms
+    3800ms  log debug: cut for "Sponsored" at 3500 ms (kind 1, noticed at 3800 ms, window 3200..3801 ms)
+    3800ms  started t-002 "Sponsored" artist="Sponsor" album="" length=3000ms cut=boundary/silence offset=-300ms source=44100/2
+    3800ms  skipped t-002 ad
+    3800ms  state ad
+    3800ms  mute true
+    3800ms  log info: mute ads: on, 300 ms into the item's audio, 0 ms after the player named it, volume set in N ms
+    3800ms  take t-002 "Sponsored" start=154350(3500ms) length=132300(3000ms) no-file reason=ad
     3800ms  > audio music 9 at 0ms, 132300(3000ms)
-    3820ms  log debug: cut for "Sponsored" at 3500 ms (kind 1, noticed at 3800 ms, window 3200..3801 ms)
-    3820ms  started t-002 "Sponsored" artist="Sponsor" album="" length=3000ms cut=boundary/silence offset=-300ms source=44100/2
-    3820ms  skipped t-002 ad
-    3820ms  state ad
-    3820ms  mute true
-    3820ms  log info: mute ads: on, 320 ms into the item's audio, 20 ms after the player named it, volume set in N ms
-    3820ms  take t-002 "Sponsored" start=154350(3500ms) length=132300(3000ms) no-file reason=ad
     6800ms  > player TrackChanged "B" id=/x/b length=3000ms pos=0 (ring at 299880)
     6800ms  > audio music 9 at 3000ms, 8820(200ms)
     7000ms  > audio silence, 13230(300ms)
