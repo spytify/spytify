@@ -44,6 +44,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include "rate.h"
 
@@ -54,6 +55,7 @@
 // run them: the helper builds from the same code.
 #include "engine.h"
 #include "placement.h"
+#include "volume.h"
 
 // From audioclientactivationparams.h of the Windows SDK, which MinGW lacks.
 enum AUDIOCLIENT_ACTIVATION_TYPE {
@@ -221,35 +223,82 @@ static HRESULT eachSession(IMMDeviceEnumerator *devices, const std::set<DWORD> &
   return S_OK;
 }
 
-// sessionVolume reads (set false) or sets the master volume of every audio
-// session of the tree, on every active output device.
+static std::wstring defaultDeviceId(IMMDeviceEnumerator *devices) {
+  IMMDevice *device = nullptr;
+  if (FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device))) return {};
+  std::wstring out;
+  LPWSTR id = nullptr;
+  if (SUCCEEDED(device->GetId(&id))) {
+    out = id;
+    CoTaskMemFree(id);
+  }
+  device->Release();
+  return out;
+}
+
+// sessionVolume reads (set false) or sets the master volume of the player's
+// audio sessions on active output devices (volume.h).
 static int sessionVolume(DWORD pid, bool set, float value) {
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(hr)) return fail("CoInitializeEx", hr);
   IMMDeviceEnumerator *devices = nullptr;
   hr = CoCreateInstance(kMMDeviceEnumerator, nullptr, CLSCTX_ALL, kIMMDeviceEnumerator, reinterpret_cast<void **>(&devices));
   if (FAILED(hr)) return fail("MMDeviceEnumerator", hr);
-  int found = 0;
-  float first = 0;
-  hr = eachSession(devices, processTree(pid), [&](IMMDevice *, IAudioSessionControl *control) {
+  const std::wstring byDefault = defaultDeviceId(devices);
+  std::vector<SessionInfo> infos;
+  std::vector<ISimpleAudioVolume *> controls;
+  hr = eachSession(devices, processTree(pid), [&](IMMDevice *device, IAudioSessionControl *control) {
     ISimpleAudioVolume *volume = nullptr;
     if (FAILED(control->QueryInterface(kISimpleAudioVolume, reinterpret_cast<void **>(&volume)))) return;
-    if (set) {
-      volume->SetMasterVolume(value, nullptr);
-    } else if (found == 0) {
-      volume->GetMasterVolume(&first);
+    SessionInfo info;
+    LPWSTR id = nullptr;
+    if (SUCCEEDED(device->GetId(&id))) {
+      info.deviceId = id;
+      CoTaskMemFree(id);
     }
-    found++;
-    volume->Release();
+    AudioSessionState state = AudioSessionStateInactive;
+    if (SUCCEEDED(control->GetState(&state))) {
+      info.active = (state == AudioSessionStateActive);
+      info.expired = (state == AudioSessionStateExpired);
+    }
+    float v = -1.0f;
+    if (SUCCEEDED(volume->GetMasterVolume(&v))) info.volume = v;
+    infos.push_back(std::move(info));
+    if (set) {
+      controls.push_back(volume);
+    } else {
+      volume->Release();
+    }
   });
-  if (FAILED(hr)) return fail("EnumAudioEndpoints", hr);
-  devices->Release();
-  if (found == 0) {
-    fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
-    return 4;
+  if (FAILED(hr)) {
+    for (auto *v : controls) v->Release();
+    devices->Release();
+    return fail("EnumAudioEndpoints", hr);
   }
-  if (!set) printf("%.3f\n", first);
-  return 0;
+  int ret = 0;
+  if (infos.empty()) {
+    fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
+    ret = 4;
+  } else if (set) {
+    std::vector<size_t> targets = volumeTargets(infos, byDefault, value);
+    if (targets.empty()) {
+      fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
+      ret = 4;
+    } else {
+      for (size_t idx : targets) controls[idx]->SetMasterVolume(value, nullptr);
+    }
+  } else {
+    float v = pickSessionVolume(infos, byDefault);
+    if (v < 0) {
+      fprintf(stderr, "spytify-tap: process %lu has no audio session yet\n", (unsigned long)pid);
+      ret = 4;
+    } else {
+      printf("%.3f\n", v);
+    }
+  }
+  for (auto *v : controls) v->Release();
+  devices->Release();
+  return ret;
 }
 
 // An output device, its kind and state: Output, kindText, stateText,
@@ -277,25 +326,36 @@ static HRESULT defaultOutput(IMMDeviceEnumerator *devices, Output &o) {
 
 // treeDevices lists the devices the tree has audio sessions on, and the one
 // it plays to now, with an active session. volume, when given, gets the
-// master volume of the first session, as --get-volume reads it, or -1 when
-// the tree has none.
+// master volume of the session the player plays to (volume.h), as
+// --get-volume reads it, or -1 when the tree has none.
 static void treeDevices(IMMDeviceEnumerator *devices, const std::set<DWORD> &tree, std::wstring &playing,
                         std::vector<std::wstring> &sessions, float *volume = nullptr) {
-  if (volume) *volume = -1;
+  std::vector<SessionInfo> infos;
   eachSession(devices, tree, [&](IMMDevice *device, IAudioSessionControl *control) {
-    ISimpleAudioVolume *simple = nullptr;
-    if (volume && *volume < 0 && SUCCEEDED(control->QueryInterface(kISimpleAudioVolume, reinterpret_cast<void **>(&simple)))) {
-      float v = 0;
-      if (SUCCEEDED(simple->GetMasterVolume(&v))) *volume = v;
-      simple->Release();
-    }
     LPWSTR id = nullptr;
     if (FAILED(device->GetId(&id))) return;
     AudioSessionState state = AudioSessionStateInactive;
-    if (playing.empty() && SUCCEEDED(control->GetState(&state)) && state == AudioSessionStateActive) playing = id;
+    bool hasState = SUCCEEDED(control->GetState(&state));
+    if (playing.empty() && hasState && state == AudioSessionStateActive) playing = id;
     sessions.push_back(id);
+    if (volume) {
+      SessionInfo info;
+      info.deviceId = id;
+      if (hasState) {
+        info.active = (state == AudioSessionStateActive);
+        info.expired = (state == AudioSessionStateExpired);
+      }
+      ISimpleAudioVolume *simple = nullptr;
+      if (SUCCEEDED(control->QueryInterface(kISimpleAudioVolume, reinterpret_cast<void **>(&simple)))) {
+        float v = -1.0f;
+        if (SUCCEEDED(simple->GetMasterVolume(&v))) info.volume = v;
+        simple->Release();
+      }
+      infos.push_back(std::move(info));
+    }
     CoTaskMemFree(id);
   });
+  if (volume) *volume = pickSessionVolume(infos, defaultDeviceId(devices));
 }
 
 // The output the rate comes from: Source, pickRate and sourceChanged.
